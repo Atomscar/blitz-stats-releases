@@ -5,7 +5,7 @@
   "main": "main.js",
   "name": "blitz-stats",
   "private": true,
-  "version": "2.3.2",
+  "version": "2.3.3",
   "scripts": {
     "gates": "node tools/gates.cjs",
     "prepackage": "node tools/prepackage-check.cjs",
@@ -431,6 +431,7 @@
       "replay-pickle230.js",
       "replay-source-core230.js",
       "replay-source230.js",
+      "strict-num230.js",
       "renderer/replay-history230.js",
       "renderer/replay-analytics229-core.js",
       "renderer/replay-analytics229-stream.js",

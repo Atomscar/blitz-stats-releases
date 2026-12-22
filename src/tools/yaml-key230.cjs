@@ -31,4 +31,41 @@ function decodeYamlKey(token) {
   return out;
 }
 
-module.exports = { decodeYamlKey };
+// P3 QC 22 Dec 2026 15:17 CET: строгий разбор даты канала для
+// автономных sign/verify (скрипты копируются с этим соседом, фаза
+// 38; канон в упакованном приложении — ota-monotonic232.js, паритет
+// вердиктов держит ota-monotonic232.test.cjs). Несуществующая дата
+// (30 февраля, 31 апреля, час 24:00) — null поименно по компонентам
+// год/месяц/день/час/минута/секунда/смещение, без сдвига вперёд.
+function strictChannelDateMs(raw) {
+  if (typeof raw !== 'string') return null;
+  const m =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-]\d{2}:?\d{2})$/.exec(raw);
+  if (!m) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
+  const fracMs = m[7] ? Number(m[7].slice(1).padEnd(3, '0')) : 0;
+  let offsetMs = 0;
+  if (m[8] !== 'Z') {
+    const digits = m[8].slice(1).replace(':', '');
+    const offHour = Number(digits.slice(0, 2));
+    const offMinute = Number(digits.slice(2, 4));
+    if (offHour > 23 || offMinute > 59) return null;
+    offsetMs = (m[8][0] === '-' ? -1 : 1) * (offHour * 60 + offMinute) * 60000;
+  }
+  const probe = new Date(0);
+  probe.setUTCFullYear(year, month - 1, day);
+  probe.setUTCHours(hour, minute, second, fracMs);
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day ||
+    probe.getUTCHours() !== hour ||
+    probe.getUTCMinutes() !== minute ||
+    probe.getUTCSeconds() !== second
+  ) {
+    return null;
+  }
+  return probe.getTime() - offsetMs;
+}
+
+module.exports = { decodeYamlKey, strictChannelDateMs };

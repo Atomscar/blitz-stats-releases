@@ -388,15 +388,11 @@
           v,
         );
       if (isTrainingJ(e.mode) || isTrainingJ(e.roomType)) continue;
-      const atMs =
-        typeof e.at === 'string' || typeof e.date === 'string'
-          ? Date.parse(e.at || e.date)
-          : typeof e.ts === 'number'
-            ? e.ts < 1e12
-              ? e.ts * 1000
-              : e.ts
-            : null;
-      if (atMs != null && Number.isFinite(atMs) && atMs > nowMs0 + 300000) continue;
+      // QC1605-1222: момент журнала — та же строгая tsOf, что бои реплеев: несуществующая/словесная/наивная дата и битый ts не перекатываются сырым Date.parse в итог, запись отклоняется; без даты — legacy-запись считается.
+      const rawAt = [e.at, e.date].find((v) => typeof v === 'string' && v.trim()) || null;
+      const atMs = rawAt ? tsOf({ date: rawAt }) : typeof e.ts === 'number' ? tsOf(e) : null;
+      if ((rawAt || typeof e.ts === 'number') && atMs == null) continue;
+      if (atMs != null && atMs > nowMs0 + 300000) continue;
       if (e.credits != null && cappedSigned(e.credits, 10000000) == null) continue;
       if (e.xp != null && capped(e.xp, 100000) == null) continue;
       if (e.freeXp != null && capped(e.freeXp, 100000) == null) continue;

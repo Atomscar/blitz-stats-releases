@@ -88,6 +88,35 @@
   // (tank: undefined при наличии ключа), — неполная: исход не выдумываем.
   // Честный «танк неизвестен, исход известен» — tank: null.
   // Порядок — по ts/at, а не по порядку импорта, если время есть.
+  // Строгий ISO-момент тем же каноном, что strictIsoMs (strict-num230):
+  // реальный календарь, время только с зоной -12:00..+14:00. Сырой
+  // Date.parse катил 2026-02-31 и '31 Feb 2026' на 3 марта — несуществующий
+  // бой продлевал серию тренера (QC 22 Dec 2026 16:52 CET).
+  const strictIsoMs = (v) => {
+    if (typeof v !== 'string') return null;
+    const s = v.trim();
+    const m =
+      /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?([Zz]|[+-]\d{2}:?\d{2})?)?$/.exec(
+        s,
+      );
+    if (!m) return null;
+    const probe = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
+    probe.setUTCFullYear(+m[1]);
+    if (
+      probe.getUTCFullYear() !== +m[1] ||
+      probe.getUTCMonth() !== +m[2] - 1 ||
+      probe.getUTCDate() !== +m[3] ||
+      (m[4] !== undefined && (+m[4] > 23 || +m[5] > 59 || (m[6] !== undefined && +m[6] > 59))) ||
+      (m[4] !== undefined && m[7] === undefined)
+    )
+      return null;
+    if (m[7] && m[7] !== 'Z' && m[7] !== 'z') {
+      const off = /^[+-](\d{2}):?(\d{2})$/.exec(m[7]);
+      if (+off[2] > 59 || +off[1] * 60 + +off[2] > (m[7][0] === '+' ? 840 : 720)) return null;
+    }
+    const t = Date.parse(s.replace(/[Tt ](?=\d{2}:)/, 'T').replace(/z$/, 'Z'));
+    return Number.isFinite(t) ? t : null;
+  };
   function resultTs(r) {
     // ПBB-230: unix-секунды (1.7e9) нормализуем в мс, как tsOf
     // реплеев; иначе победа в секундах сортировалась раньше
@@ -95,9 +124,13 @@
     const normTs = (t) => (t != null && t > 0 && t < 100000000000 ? t * 1000 : t);
     const ts = num(r.ts);
     if (ts != null) return normTs(ts);
-    if (typeof r.at === 'string') {
-      const parsed = Date.parse(r.at);
-      if (Number.isFinite(parsed)) return parsed;
+    if (typeof r.at === 'string' && r.at.trim()) {
+      const parsed = strictIsoMs(r.at);
+      if (parsed != null) return parsed;
+      const n = num(r.at);
+      // Заданное, но несуществующее/не-ISO время боя — NaN-маркер:
+      // запись отклоняется целиком, а не встаёт в конец ленты без метки.
+      return n != null ? normTs(n) : NaN;
     }
     return normTs(num(r.at));
   }
@@ -221,6 +254,7 @@
       // 5 минут в будущее) — не бой тренера: битый импорт/откат часов не
       // продлевают серию несуществующим боем. Без метки — прежний контракт.
       const tsVal = resultTs({ ts: get('ts'), at: get('at') });
+      if (Number.isNaN(tsVal)) return; // несуществующая дата боя — не бой тренера
       if (tsVal != null && (tsVal < Date.UTC(2014, 0, 1) || tsVal > Date.now() + 5 * 60000)) return;
       const dmg = num(get('damage'));
       const survivedRaw = get('survived');

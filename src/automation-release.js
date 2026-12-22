@@ -7,6 +7,9 @@
 // для пары модулей, в публичный API automation.js не добавляются.
 // CW-D19: экспортируемые реестры/тексты глубоко заморожены — внешняя
 // FM13/FM14-230: бросающий геттер входного объекта — отсутствующее
+// P3 QC 22 Dec 2026 15:17 CET: даты flags/остановки тем же строгим
+// разбором, что дата канала, без молчаливого сдвига несуществующей.
+const { strictChannelDateMs } = require('./ota-monotonic232.js');
 function safeProp(obj, key) {
   try {
     return obj[key];
@@ -278,12 +281,13 @@ function rolloutDecisionForTarget(state, targetVersion, nowMs) {
     return null;
   const expiresAt = safeProp(state, 'expiresAt');
   if (expiresAt != null) {
-    const expMs = typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
+    // Несуществующая дата срока — битая (null), а не сдвинутая вперёд.
+    const expMs = strictChannelDateMs(expiresAt) ?? NaN;
     if (!Number.isFinite(expMs) || now > expMs) return null;
   }
   const fetchedAt = safeProp(state, 'fetchedAt');
   if (fetchedAt != null) {
-    const fetchedMs = typeof fetchedAt === 'string' ? Date.parse(fetchedAt) : NaN;
+    const fetchedMs = strictChannelDateMs(fetchedAt) ?? NaN;
     if (
       !Number.isFinite(fetchedMs) ||
       now - fetchedMs < 0 ||

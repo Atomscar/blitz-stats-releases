@@ -153,9 +153,36 @@ function assertInstallDirRepair(src) {
     tryPrev,
     /\$PrevRegisteredDir == ""[\s\S]*?FileExists\} "\$0\\Blitz Stats\.exe"[\s\S]*?StrCpy \$PrevRegisteredDir \$0[\s\S]*?StrCpy \$PrevRegisteredSource \$PrevDirSource[\s\S]*?Call IsSafeInstDirStructural/,
   );
+  // QC 22 Dec 2026 17:16 CET (P3): вторая запись после структурной
+  // проверки обязана быть под тем же условием пустоты, что первая.
+  // Без него второй живой кандидат из другого куста/вида реестра
+  // перезаписывал первую зарегистрированную папку владельца (HKLM
+  // на E:), и страж тихого переезда писал маркер результата во
+  // вторую копию. Первая запись побеждает, приоритет HKLM цел.
   assert.match(
     tryPrev,
-    /Call IsSafeInstDirStructural[\s\S]*?FileExists\} "\$0\\Blitz Stats\.exe"[\s\S]*?StrCpy \$PrevRegisteredDir \$0/,
+    /Call IsSafeInstDirStructural[\s\S]*?\$\{If\} \$PrevRegisteredDir == ""\n {2}\$\{AndIf\} \$\{FileExists\} "\$0\\Blitz Stats\.exe"\n {4}StrCpy \$PrevRegisteredDir \$0\n {4}StrCpy \$PrevRegisteredSource \$PrevDirSource\n {2}\$\{EndIf\}/,
+  );
+  assert.equal(
+    (tryPrev.match(/StrCpy \$PrevRegisteredDir \$0/g) || []).length,
+    2,
+    'записей PrevRegisteredDir в TryPrevDir не ровно две',
+  );
+  assert.equal(
+    (tryPrev.match(/StrCpy \$PrevRegisteredSource \$PrevDirSource/g) || []).length,
+    2,
+    'записей PrevRegisteredSource в TryPrevDir не ровно две',
+  );
+  // Приоритет HKLM: первый кандидат поиска прежней папки — HKLM,
+  // первый HKCU-кандидат идёт только после первого TryPrevDir.
+  const firstHklmSource = src.indexOf('StrCpy $PrevDirSource "HKLM"');
+  assert.ok(
+    firstHklmSource > 0 && firstHklmSource < src.indexOf('Call TryPrevDir'),
+    'первый кандидат прежней папки не HKLM',
+  );
+  assert.ok(
+    src.indexOf('StrCpy $PrevDirSource "HKCU"') > src.indexOf('Call TryPrevDir'),
+    'HKCU-кандидат раньше первого HKLM-кандидата',
   );
   const guard = fnBody(src, 'GuardSilentMove');
   // Страж только для тихого пути без принятой прежней папки и без
@@ -268,6 +295,7 @@ function assertInstallDirRepair(src) {
   const nameBlock = src.slice(nameStart, nameEnd);
   for (const reason of [
     'invalid-name-drive-letter',
+    'invalid-name-control-character',
     'invalid-name-forbidden-character',
     'invalid-name-ads-colon',
     'invalid-name-reserved-device',
@@ -280,12 +308,67 @@ function assertInstallDirRepair(src) {
   }
   assert.ok(nameBlock.includes("$8 == '\"'"), 'нет запрещённой кавычки');
   assert.ok(nameBlock.includes('$8 == ":"'), 'нет проверки второго двоеточия ADS');
-  for (const dev of ['CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM9', 'LPT1', 'LPT9']) {
+  // Управляющие символы 0-31 (QC 22 Dec 2026 14:30 CET): ordinal-
+  // сравнение каждого символа компонента с пробелом (код 32) внутри
+  // цикла символов, отказ поименной причиной; 2 = пробел и 3 = больше
+  // проходят, 1 (0-31) и 0 (ошибка API) — закрытый отказ. Проверка
+  // обязана стоять в цикле символов до его конца, а не после стража.
+  assert.ok(
+    nameBlock.includes(
+      'System::Call \'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9\'',
+    ),
+    'нет ordinal-проверки управляющих символов 0-31',
+  );
+  assert.match(
+    nameBlock,
+    /\$\{If\} \$9 != 2\n {6}\$\{AndIf\} \$9 != 3\n {8}StrCpy \$SafeDirReason "invalid-name-control-character"/,
+  );
+  assert.ok(
+    nameBlock.indexOf('CompareStringOrdinal') > nameBlock.indexOf('name_char_loop:') &&
+      nameBlock.indexOf('CompareStringOrdinal') < nameBlock.indexOf('name_char_done:'),
+    'проверка управляющих символов не внутри цикла символов компонента',
+  );
+  // Надстрочные COM¹-COM³/LPT¹-LPT³ (QC 22 Dec 2026 16:29 CET):
+  // Windows читает их как COM1-COM3/LPT1-LPT3, папку E:\COM¹ создать
+  // нельзя — поименно все устройства, а не выборочно COM1/COM9.
+  for (const dev of [
+    'CON',
+    'PRN',
+    'AUX',
+    'NUL',
+    'COM0',
+    'COM1',
+    'COM2',
+    'COM3',
+    'COM4',
+    'COM5',
+    'COM6',
+    'COM7',
+    'COM8',
+    'COM9',
+    'COM\u00b9',
+    'COM\u00b2',
+    'COM\u00b3',
+    'LPT0',
+    'LPT1',
+    'LPT2',
+    'LPT3',
+    'LPT4',
+    'LPT5',
+    'LPT6',
+    'LPT7',
+    'LPT8',
+    'LPT9',
+    'LPT\u00b9',
+    'LPT\u00b2',
+    'LPT\u00b3',
+  ]) {
     assert.ok(nameBlock.includes(`$8 == "${dev}"`), `нет зарезервированного имени ${dev}`);
   }
   // CONIN$/CONOUT$ в NSIS пишутся с $$, иначе $ съедается как переменная.
   assert.ok(nameBlock.includes('"CONIN$$"'), 'CONIN$ не экранирован для NSIS');
   assert.ok(nameBlock.includes('"CONOUT$$"'), 'CONOUT$ не экранирован для NSIS');
+  assert.ok(nameBlock.includes('"CLOCK$$"'), 'CLOCK$ не экранирован для NSIS');
   // Точка/пробел в конце компонента и база до первой точки (CON.txt).
   assert.match(nameBlock, /\$8 == "\."\n {4}\$\{OrIf\} \$8 == " "/);
   assert.match(nameBlock, /name_base_loop/);
@@ -310,14 +393,27 @@ function assertInstallDirRepair(src) {
   assert.match(verify, /Call IsSafeInstDirStructural/);
   const safeMsgAt = src.indexOf('MessageBox MB_OK|MB_ICONSTOP "$(MsgSafeDir)"');
   assert.ok(safeMsgAt > 0 && safeMsgAt < createStaging, 'отказ по папке не до staging');
-  // Тексты страницы и отказа называют недопустимые имена на 3 языках.
+  // Тексты страницы и отказа называют недопустимые имена на 3 языках,
+  // включая управляющие символы (QC 22 Dec 2026 14:30 CET).
+  const controlWord = {
+    LANG_RUSSIAN: /управляющие символы/,
+    LANG_ENGLISH: /control characters/,
+    LANG_UKRAINIAN: /керуючі символи/,
+  };
   for (const lang of ['LANG_RUSSIAN', 'LANG_ENGLISH', 'LANG_UKRAINIAN']) {
     const safeLine = new RegExp(`LangString MsgSafeDir \\$\\{${lang}\\} "([^"]*)"`).exec(src);
     assert.ok(safeLine, `нет MsgSafeDir ${lang}`);
     assert.match(safeLine[1], /CON\/PRN\/AUX\/NUL\/COM1-COM9\/LPT1-LPT9/);
+    assert.match(
+      safeLine[1],
+      /COM¹-COM³\/LPT¹-LPT³/,
+      `MsgSafeDir ${lang} без надстрочных устройств`,
+    );
+    assert.match(safeLine[1], controlWord[lang], `MsgSafeDir ${lang} без управляющих символов`);
     const topLine = new RegExp(`LangString MsgDirTop \\$\\{${lang}\\} "([^"]*)"`).exec(src);
     assert.ok(topLine, `нет MsgDirTop ${lang}`);
     assert.match(topLine[1], /Windows/);
+    assert.match(topLine[1], controlWord[lang], `MsgDirTop ${lang} без управляющих символов`);
   }
 }
 
@@ -409,6 +505,85 @@ test('2.3.1 seeded: старый отказ (строгий ACL в TryPrevDir/с
   );
   assert.notEqual(mutated12, installer, 'seeded-мутация 12 не применилась');
   assert.throws(() => assertInstallDirRepair(mutated12));
+  // Мутация 13: убрать ordinal-проверку управляющих символов 0-31
+  // (дефект QC 22 Dec 2026 14:30 CET: папка с управляющим символом
+  // проходила страж и падала при создании папок с общей причиной).
+  const mutated13 = installer.replace(
+    'System::Call \'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9\'',
+    '; seeded: без проверки управляющих символов',
+  );
+  assert.notEqual(mutated13, installer, 'seeded-мутация 13 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated13));
+  // Мутация 14: сдвинуть порог ordinal-сравнения с пробела (код 32)
+  // на '!' (код 33) — пробел внутри имени стал бы «управляющим», а
+  // диапазон 0-31 перестал бы быть точным.
+  const mutated14 = installer.replace(
+    'CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0)',
+    'CompareStringOrdinal(w r8, i 1, w "!", i 1, i 0)',
+  );
+  assert.notEqual(mutated14, installer, 'seeded-мутация 14 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated14));
+  // Мутация 15: убрать надстрочное COM¹ (дефект QC 22 Dec 2026
+  // 16:29 CET: E:\COM¹\\Blitz Stats проходила страж с активной
+  // «Далее» и падала при создании папок с общей причиной).
+  const mutated15 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "COM\u00b9"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "COMX"',
+  );
+  assert.notEqual(mutated15, installer, 'seeded-мутация 15 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated15));
+  // Мутация 16: убрать надстрочное LPT³ — конец списка, не начало.
+  const mutated16 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "LPT\u00b3"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "LPTX"',
+  );
+  assert.notEqual(mutated16, installer, 'seeded-мутация 16 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated16));
+  // Мутация 17: убрать CLOCK$ (остаток того же класса: канон
+  // JS-валидаторов его знает, установщик — не знал).
+  const mutated17 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "CLOCK$$"',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '${OrIf} $8 == "CLOCKX"',
+  );
+  assert.notEqual(mutated17, installer, 'seeded-мутация 17 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated17));
+  // Мутация 18: убрать условие пустоты у второй записи
+  // PrevRegisteredDir после структурной проверки (дефект QC 22 Dec
+  // 2026 17:16 CET: второй живой кандидат перезаписывал первую
+  // зарегистрированную папку владельца, маркер уходил во вторую копию).
+  const mutated18 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '  ${If} $PrevRegisteredDir == ""\n  ${AndIf} ${FileExists} "$0\\Blitz Stats.exe"\n    StrCpy $PrevRegisteredDir $0\n    StrCpy $PrevRegisteredSource $PrevDirSource\n  ${EndIf}\n  IfFileExists',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '  ${If} ${FileExists} "$0\\Blitz Stats.exe"\n    StrCpy $PrevRegisteredDir $0\n    StrCpy $PrevRegisteredSource $PrevDirSource\n  ${EndIf}\n  IfFileExists',
+  );
+  assert.notEqual(mutated18, installer, 'seeded-мутация 18 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated18));
+  // Мутация 19: первый кандидат прежней папки из HKCU вместо HKLM —
+  // приоритет куста владельца потерян, первая запись стала бы чужой.
+  const mutated19 = installer.replace(
+    'StrCpy $PrevDirSource "HKLM"',
+    'StrCpy $PrevDirSource "HKCU"',
+  );
+  assert.notEqual(mutated19, installer, 'seeded-мутация 19 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated19));
+  // Мутация 20: папка под условием пустоты, а куст перезаписывается
+  // безусловно вторым кандидатом — сообщение и лог стража назвали бы
+  // чужой куст для папки владельца.
+  const mutated20 = installer.replace(
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '    StrCpy $PrevRegisteredDir $0\n    StrCpy $PrevRegisteredSource $PrevDirSource\n  ${EndIf}\n  IfFileExists',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: фикстура NSIS дословно
+    '    StrCpy $PrevRegisteredDir $0\n  ${EndIf}\n  StrCpy $PrevRegisteredSource $PrevDirSource\n  IfFileExists',
+  );
+  assert.notEqual(mutated20, installer, 'seeded-мутация 20 не применилась');
+  assert.throws(() => assertInstallDirRepair(mutated20));
 });
 
 test('2.3.1: зеркало installer.nsi байт-в-байт как desktop (кроме src/)', () => {

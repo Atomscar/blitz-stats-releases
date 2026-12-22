@@ -99,6 +99,258 @@ test('старшая версия и мусор: отказ поименно, з
   assert.equal(M.sanitizeSeenChannelPair({ version: '2.3.2', pct: 101 }), null);
 });
 
+test('P3 QC 15:17: несуществующая дата — null поименно, без сдвига вперёд', () => {
+  for (const bad of [
+    '2026-02-30T00:00:00Z', // 30 февраля -> раньше 2 марта
+    '2026-04-31T00:00:00Z', // 31 апреля -> раньше 1 мая
+    '2026-02-29T00:00:00Z', // 2026 не високосный
+    '2026-12-22T24:00:00Z', // час 24 -> раньше полночь следующего дня
+    '2026-12-22T23:60:00Z',
+    '2026-12-22T23:59:60Z', // високосная секунда не изобретается
+    '2026-13-01T00:00:00Z',
+    '2026-12-22T00:00:00+24:00',
+    '2026-12-22T00:00:00+02:60',
+  ]) {
+    assert.equal(pair('2.3.2', bad, 100).releaseDateMs, null, bad + ' сдвинулась вперёд');
+    assert.equal(M.strictChannelDateMs(bad), null, bad);
+  }
+  // Настоящие даты не пострадали: високосный день, смещение, дробь.
+  assert.equal(pair('2.3.2', '2024-02-29T00:00:00Z', 100).releaseDateMs, Date.UTC(2024, 1, 29));
+  assert.equal(
+    M.strictChannelDateMs('2026-12-22T02:00:00+02:00'),
+    Date.parse('2026-12-22T00:00:00Z'),
+  );
+  assert.equal(
+    M.strictChannelDateMs('2026-12-22T00:00:00.883Z'),
+    Date.parse('2026-12-22T00:00:00.883Z'),
+  );
+  // Паритет автономной копии sign/verify (yaml-key230.cjs) с каноном.
+  const { strictChannelDateMs: toolStrict } = require('./yaml-key230.cjs');
+  for (const d of [
+    '2026-02-30T00:00:00Z',
+    '2026-04-31T00:00:00Z',
+    '2026-12-22T24:00:00Z',
+    '2024-02-29T00:00:00Z',
+    '2026-12-22T02:00:00+02:00',
+    'не-дата',
+  ]) {
+    assert.equal(toolStrict(d), M.strictChannelDateMs(d), 'паритет sign/verify: ' + d);
+  }
+});
+
+test('P3 QC 15:17: проба остановки — несуществующая дата остановку не снимает', () => {
+  const stop = pair('2.3.2', '2026-02-28T00:00:00Z', 0);
+  // Та же версия, процент 100, дата не существует: судит процент — отказ.
+  for (const bad of ['2026-02-30T00:00:00Z', '2026-04-31T00:00:00Z', '2026-02-28T24:00:00Z']) {
+    const verdict = M.decideChannelMonotonic(stop, pair('2.3.2', bad, 100));
+    assert.equal(verdict.ok, false, bad + ' сняла остановку сдвигом даты');
+    assert.equal(verdict.reason, 'stale-pct', bad);
+    assert.equal(verdict.remember, null, bad + ' откатила запомненную остановку');
+  }
+  // Настоящая более новая дата снятие остановки по-прежнему разрешает.
+  const genuine = M.decideChannelMonotonic(stop, pair('2.3.2', '2026-03-01T00:00:00Z', 100));
+  assert.equal(genuine.ok, true, 'настоящая новая дата отклонена');
+  assert.equal(genuine.reason, 'newer-release-date');
+});
+
+test('P3 QC 15:17: seeded-мутация возврата сдвига красная на пробе остановки', () => {
+  const src = fs.readFileSync(path.join(SRC, 'ota-monotonic232.js'), 'utf8');
+  // Мутация: убрать сверку месяца и дня — 30 февраля снова в март.
+  const mutated = src
+    .replace('probe.getUTCMonth() !== month - 1', 'false')
+    .replace('probe.getUTCDate() !== day', 'false');
+  assert.notEqual(mutated, src, 'мутация не применилась — детектор слеп');
+  const mod = { exports: {} };
+  const load = new Function('module', 'exports', 'require', mutated);
+  load(mod, mod.exports, (id) => require(path.join(SRC, id)));
+  const Mut = mod.exports;
+  const stop = Mut.signedChannelPair(yml('2.3.2', '2026-02-28T00:00:00Z', 0), staging(0));
+  const verdict = Mut.decideChannelMonotonic(
+    stop,
+    Mut.signedChannelPair(yml('2.3.2', '2026-02-30T00:00:00Z', 100), staging(100)),
+  );
+  // Мутант разрешает снятие остановки — значит проба выше его ловит.
+  assert.equal(verdict.ok, true, 'мутация сдвига не воспроизвелась — детектор нечувствителен');
+  assert.equal(verdict.reason, 'newer-release-date');
+});
+
+test('P3 QC 17:05: комментарий и якорь YAML в версии и дате — валидный документ разрешён', () => {
+  const O = require(path.join(SRC, 'ota-max230.js'));
+  const doc =
+    'version: 2.3.3 # аварийная публикация\n' +
+    'stagingPercentage: 100 # всем\n' +
+    'releaseDate: 2026-12-22T10:00:00.000Z # дата выпуска\n';
+  const staging = O.stagingFromYmlText(doc);
+  assert.equal(staging.kind, 'valid');
+  assert.equal(staging.pct, 100);
+  const p = M.signedChannelPair(doc, staging);
+  assert.equal(p.version, '2.3.3', 'хвост комментария попал в версию пары');
+  assert.equal(
+    p.releaseDateMs,
+    Date.parse('2026-12-22T10:00:00.000Z'),
+    'дата с комментарием потеряна',
+  );
+  assert.equal(M.decideChannelMonotonic(null, p).ok, true);
+  // Якорь перед версией и датой — та же валидная форма.
+  const anchored =
+    'version: &v 2.3.3\nstagingPercentage: 100\nreleaseDate: &d 2026-12-22T10:00:00.000Z\n';
+  const pa = M.signedChannelPair(anchored, O.stagingFromYmlText(anchored));
+  assert.equal(pa.version, '2.3.3', 'якорь попал в версию пары');
+  assert.equal(pa.releaseDateMs, Date.parse('2026-12-22T10:00:00.000Z'));
+  assert.equal(M.decideChannelMonotonic(null, pa).ok, true);
+  // Легитимное снятие остановки той же версии более новой датой
+  // с комментариями судится по дате, а не только по проценту.
+  const stop = pair('2.3.3', '2026-12-22T10:00:00.000Z', 0);
+  const liftDoc =
+    'version: 2.3.3 # та же версия\nstagingPercentage: 100 # сняли остановку\n' +
+    'releaseDate: 2026-12-23T10:00:00.000Z # новая дата\n';
+  const lift = M.signedChannelPair(liftDoc, O.stagingFromYmlText(liftDoc));
+  const verdict = M.decideChannelMonotonic(stop, lift);
+  assert.equal(verdict.ok, true, 'снятие остановки датой с комментарием отклонено');
+  assert.equal(verdict.reason, 'newer-release-date');
+});
+
+test('P3 QC 17:05: одна грамматика — все формы основного разбора читает и пара поименно', () => {
+  const O = require(path.join(SRC, 'ota-max230.js'));
+  const D = '2026-12-22T10:00:00.000Z';
+  const forms = [
+    ['plain', 'version: 2.3.3', 'releaseDate: ' + D, 'stagingPercentage: 100'],
+    ['comment', 'version: 2.3.3 # c', 'releaseDate: ' + D + ' # c', 'stagingPercentage: 100 # c'],
+    ['anchor', 'version: &v 2.3.3', 'releaseDate: &d ' + D, 'stagingPercentage: &s 100'],
+    ['tag-str', 'version: !!str 2.3.3', 'releaseDate: !!str ' + D, 'stagingPercentage: !!int 100'],
+    [
+      'anchor+tag',
+      'version: &v !!str 2.3.3',
+      'releaseDate: !!str &d ' + D,
+      'stagingPercentage: &s !!int 100',
+    ],
+    ['quoted', 'version: "2.3.3"', 'releaseDate: "' + D + '"', 'stagingPercentage: "100"'],
+    ['quoted-key', '"version": 2.3.3', '"releaseDate": ' + D, '"stagingPercentage": 100'],
+    ['sq-key', "'version': 2.3.3", "'releaseDate': " + D, "'stagingPercentage': 100"],
+    [
+      'escape-key',
+      '"vers\\u0069on": 2.3.3',
+      '"releaseDat\\u0065": ' + D,
+      '"stagingPercentag\\u0065": 100',
+    ],
+    ['key-anchor', '&k version: 2.3.3', '&k2 releaseDate: ' + D, '&k3 stagingPercentage: 100'],
+    ['key-tag', '!!str version: 2.3.3', '!!str releaseDate: ' + D, '!!str stagingPercentage: 100'],
+    ['explicit', '? version\n: 2.3.3', '? releaseDate\n: ' + D, '? stagingPercentage\n: 100'],
+    ['explicit-inline', '? version : 2.3.3', '? releaseDate : ' + D, '? stagingPercentage : 100'],
+    [
+      'alias',
+      'x: &v 2.3.3\nversion: *v',
+      'y: &d ' + D + '\nreleaseDate: *d',
+      'z: &s 100\nstagingPercentage: *s',
+    ],
+    [
+      'block-scalar',
+      'version: >-\n  2.3.3',
+      'releaseDate: >-\n  ' + D,
+      'stagingPercentage: >-\n  100',
+    ],
+    ['next-line', 'version:\n  2.3.3', 'releaseDate:\n  ' + D, 'stagingPercentage:\n  100'],
+    [
+      'comment-then-next',
+      'version: # c\n  2.3.3',
+      'releaseDate: # c\n  ' + D,
+      'stagingPercentage: # c\n  100',
+    ],
+    ['flow-doc', '{version: 2.3.3, releaseDate: ' + D + ', stagingPercentage: 100}', '', ''],
+    [
+      'merge',
+      'base: &b\n  version: 2.3.3\n  releaseDate: ' + D + '\n  stagingPercentage: 100\n<<: *b',
+      '',
+      '',
+    ],
+    ['indented', '  version: 2.3.3', '  releaseDate: ' + D, '  stagingPercentage: 100'],
+    ['doc-marker', '---\nversion: 2.3.3', 'releaseDate: ' + D, 'stagingPercentage: 100'],
+  ];
+  for (const [name, v, d, s] of forms) {
+    const doc = [v, d, s].filter(Boolean).join('\n') + '\n';
+    const staging = O.stagingFromYmlText(doc);
+    assert.equal(staging.kind, 'valid', name + ': основной разбор отклонил форму');
+    assert.equal(staging.pct, 100, name + ': процент основного разбора');
+    const p = M.signedChannelPair(doc, staging);
+    assert.equal(p.version, '2.3.3', name + ': версия пары разошлась с основным разбором');
+    assert.equal(p.releaseDateMs, Date.parse(D), name + ': дата пары потеряна');
+    assert.equal(M.decideChannelMonotonic(null, p).ok, true, name + ': решение блокирует');
+  }
+});
+
+test('P3 QC 17:05: дубли, чужой тег и битая дата с комментарием по-прежнему отказ', () => {
+  const O = require(path.join(SRC, 'ota-max230.js'));
+  const D = '2026-12-22T10:00:00.000Z';
+  const pairOf = (doc) => M.signedChannelPair(doc, O.stagingFromYmlText(doc));
+  // Дубль plain+quoted и дубль с комментариями версию не изобретают.
+  assert.equal(
+    pairOf('version: 2.3.3\n"version": 2.3.4\nstagingPercentage: 100\nreleaseDate: ' + D + '\n')
+      .version,
+    null,
+  );
+  assert.equal(
+    pairOf('version: 2.3.3 # a\nversion: 2.3.3 # b\nstagingPercentage: 100\n').version,
+    null,
+  );
+  // Неизвестный alias, пустая версия, чужой тег, только вложенная версия.
+  assert.equal(pairOf('version: *nope\nstagingPercentage: 100\n').version, null);
+  assert.equal(pairOf('version:\nstagingPercentage: 100\n').version, null);
+  assert.equal(pairOf('version: !!int 2.3.3\nstagingPercentage: 100\n').version, null);
+  assert.equal(pairOf('version: !foo 2.3.3\nstagingPercentage: 100\n').version, null);
+  assert.equal(
+    pairOf('files:\n  - version: 2.3.3\nstagingPercentage: 100\nreleaseDate: ' + D + '\n').version,
+    null,
+  );
+  // Битый документ (таб, второй документ) пару не доверяет.
+  assert.equal(pairOf('\tversion: 2.3.3\nstagingPercentage: 100\n').version, null);
+  assert.equal(
+    pairOf('version: 2.3.3\nstagingPercentage: 100\n---\nversion: 9.9.9\n').version,
+    null,
+  );
+  // Несуществующая дата с комментарием остановку не снимает.
+  const stop = pair('2.3.3', '2026-02-28T00:00:00Z', 0);
+  const badLift = pairOf(
+    'version: 2.3.3 # та же\nstagingPercentage: 100\nreleaseDate: 2026-02-30T00:00:00Z # комм\n',
+  );
+  assert.equal(badLift.releaseDateMs, null);
+  assert.equal(M.decideChannelMonotonic(stop, badLift).ok, false);
+  // Проводка: пара строится общим разбором, узкого regex в модуле нет.
+  const monoSrc = fs.readFileSync(path.join(SRC, 'ota-monotonic232.js'), 'utf8');
+  assert.match(monoSrc, /channelTopScalar232\(text, key\)/, 'пара не на общей грамматике');
+  assert.doesNotMatch(monoSrc, /topScalar/, 'узкий regex пары остался');
+});
+
+test('P3 QC 17:05: seeded-мутации комментария и якоря красные на пробах выше', () => {
+  const src = fs.readFileSync(path.join(SRC, 'ota-max230.js'), 'utf8');
+  const load = (code) => {
+    const mod = { exports: {} };
+    new Function('module', 'exports', 'require', code)(mod, mod.exports, (id) =>
+      id.startsWith('.') ? require(path.join(SRC, id)) : require(id),
+    );
+    return mod.exports;
+  };
+  // Мутация 1: комментарий вне кавычек не режется — хвост в версии.
+  const noComment = src.replace(
+    "ch === '#' && !inSingle && !inDouble && i > 0 && /\\s/.test(value[i - 1])",
+    'false',
+  );
+  assert.notEqual(noComment, src, 'мутация комментария не применилась — детектор слеп');
+  const MutC = load(noComment);
+  const tail = MutC.decodeChannelStringScalar232(
+    MutC.channelTopScalar232('version: 2.3.3 # комм\n', 'version').value,
+  );
+  assert.notEqual(tail, '2.3.3', 'мутация комментария не воспроизвелась');
+  // Мутация 2: префиксы скаляра не снимаются — якорь в версии.
+  const noPrefix = src.replace('for (let i = 0; i < 3; i++) {', 'for (let i = 0; i < 0; i++) {');
+  assert.notEqual(noPrefix, src, 'мутация якоря не применилась — детектор слеп');
+  const MutP = load(noPrefix);
+  assert.notEqual(
+    MutP.decodeChannelStringScalar232('&v 2.3.3'),
+    '2.3.3',
+    'мутация якоря не воспроизвелась',
+  );
+});
+
 function checkMainWiring(main, label) {
   assert.match(main, /lazyRequire\('\.\/ota-monotonic232\.js'\)/, label + ': модуль не подключён');
   assert.match(main, /channelSeen232/, label + ': памяти пары в store нет');

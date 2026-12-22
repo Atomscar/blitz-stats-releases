@@ -302,10 +302,17 @@
                   : trDrop('drop.noDate', ', дата экспорта не указана')) +
                 (accImport && accImport.nickname
                   ? trDrop('drop.account', ', аккаунт {name}', {
-                      name: cleanDropNameUL(accImport.nickname).slice(0, 64),
+                      name: Array.from(cleanDropNameUL(accImport.nickname))
+                        .slice(0, 64)
+                        .join('') /* кап ника по кодовым точкам, не UTF-16 */,
                     }) +
                     (accImport.region
-                      ? ' (' + cleanDropNameUL(accImport.region).slice(0, 8).toUpperCase() + ')'
+                      ? ' (' +
+                        Array.from(cleanDropNameUL(accImport.region))
+                          .slice(0, 8)
+                          .join('')
+                          .toUpperCase() +
+                        ')'
                       : '')
                   : ''),
             );

@@ -1,31 +1,28 @@
-// Blitz Stats 2.3.0 — экраны диагностики и лицензии (ППЕРФ230), из inline дословно (С13).
-// Глобалы (S, escHtml, diagRowHtml и др.) читаются в момент вызова из inline.
+// Экраны диагностики и лицензии (ППЕРФ230, С13); глобалы — в момент вызова.
 
 window.diagnosticsHtml = function diagnosticsHtml() {
   const d = S.diagnostics || {};
   const checks = Array.isArray(d.checks) ? d.checks.slice() : [];
-  // ПАW1-230: локальная проверка скорости открытия (perf230) — в общий список.
+  // ПАW1-230: perf230 — в общий список.
   try {
     if (__perf230 && typeof Perf230 !== 'undefined')
       checks.push(Perf230.diagnosticsCheck(__perf230.summary()));
   } catch (e) {
     noteSwallowedError(e);
   }
-  // Пакет 2: честная подпись статуса и действие по проблеме — в diagRowHtml.
+  // Пакет 2: подпись статуса — в diagRowHtml.
   const anomalyIds = diagAnomalyIds(checks);
   const rows = checks.length
     ? checks
         .map((c, i) => diagRowHtml(c, anomalyIds, i === 0))
         .join('') /* ПDH1439IP04: roving — одна Tab-остановка */
     : '<div class="hint">Проверка ещё не выполнялась — нажмите «Проверить сейчас».</div>';
-  // ПА 2.2.8: триаж — класс проблемы, причина и следующий шаг вместо
-  // сырой ошибки; самовосстановления и безопасный режим — честно здесь же.
+  // ПА 2.2.8: триаж — класс, причина, шаг; не сырая ошибка.
   const tri = d.triage && Array.isArray(d.triage.incidents) ? d.triage.incidents : [];
   const triHtml = tri.length
     ? `<div class="card" style="margin-top:10px;padding:10px 12px"><h2 class="lab">Что случилось и что делать</h2>${tri.map((x) => `<div style="margin-top:6px"><b>${escHtml(x.title || '')}</b><div class="hint" style="margin-top:2px">${escHtml(x.cause || '')}</div><div style="margin-top:2px">${escHtml(x.nextStep || '')}</div><div class="hint" style="margin-top:2px">Приложение само: ${escHtml(x.autoAction || '')}</div></div>`).join('')}</div>`
     : '';
-  // 2.3.0 ИИ-мониторинг: кластеры ошибок по тяжести (причина+действие,
-  // не сырой лог) и статус целостности файлов.
+  // ИИ-мониторинг: кластеры ошибок и целостность файлов.
   const mon = d.monitoring && typeof d.monitoring === 'object' ? d.monitoring : null;
   const monClusters = mon && Array.isArray(mon.clusters) ? mon.clusters.slice(0, 5) : [];
   const monHtml =
@@ -273,9 +270,9 @@ window.diagnosticsHtml = function diagnosticsHtml() {
 window.licenseHtml = function licenseHtml() {
   const lic = S.license;
   const rc = lic.revokedCheck;
-  // ПК1-230: импорт резервной копии доступен всегда, не только при активной лицензии.
+  // ПК1-230: импорт копии доступен всегда.
   const licImportBtn = `<button class="btn small" id="btnLicImport" data-tip="<b>Импорт лицензии</b><br>Восстановить PRO из файла резервной копии .blitz-license.">Импорт лицензии из резервной копии (.blitz-license)</button>`;
-  // 2.1.8: 'unavailable' — молча: ключ активен, канал недоступен; повтор на следующей проверке.
+  // 2.1.8: 'unavailable' — молча, повтор позже.
   const rcLine = !lic.activated
     ? ''
     : rc === 'pending'
@@ -285,17 +282,14 @@ window.licenseHtml = function licenseHtml() {
         : rc === 'revoked'
           ? '⚠ Этот ключ аннулирован продавцом.'
           : '';
-  // 2.2.7: остаток ключа — из licenseState() (licenseRemaining); старые
-  // записи без срока — бессрочные (kind 'perpetual').
+  // 2.2.7: остаток ключа — licenseState(); без срока — 'perpetual'.
   const rem = lic.licenseRemaining || {
     kind: 'perpetual',
     daysLeft: null,
     expiresAt: null,
     dateText: null,
   };
-  // П23BN-FT04/FT01: жёсткий статус сохранённого ключа называется своим
-  // именем до триальных веток (как в диагностике EL05), а не маскируется
-  // под «пробный период ещё не начат» с предложением сжечь триал.
+  // П23BN-FT04/FT01: жёсткий статус ключа — своим именем до триальных веток (EL05).
   const hardKeyLines = {
     frozen:
       '<b>Ключ временно заморожен.</b> Pro отключён — напишите продавцу. Пробный период при сохранённом ключе не начнётся и не сгорит.',
@@ -320,8 +314,7 @@ window.licenseHtml = function licenseHtml() {
       '<b>Бесплатные сбросы привязки закончились.</b> Pro отключён — напишите продавцу. Пробный период при сохранённом ключе не начнётся и не сгорит.',
     email_verification_required:
       '<b>Ключу нужна проверка email.</b> Pro отключён — подтвердите почту. Пробный период при сохранённом ключе не начнётся и не сгорит.',
-    // П25DH-RS04: словарь жёстких причин как ядро (OS04) — деактивация
-    // и истёкший триал не предлагают старт триала при сохранённом ключе.
+    // П25DH-RS04: словарь жёстких причин как ядро (OS04).
     deactivated:
       '<b>Ключ деактивирован на этом ПК.</b> Pro отключён — активируйте тот же ключ заново или введите другой. Пробный период при сохранённом ключе не начнётся и не сгорит.',
     already_deactivated:
@@ -403,7 +396,7 @@ window.licenseHtml = function licenseHtml() {
     <div class="hint" style="margin-top:6px">Ключ: <b>${lic.activated ? escHtml(maskKey(lic.key)) : '—'}</b><!-- П29QL29-QL09 -->${lic.activatedAt ? ' · Активирован: ' + fmtDateTime(lic.activatedAt) : ''}</div>
     ${lic.hwidShortId ? `<div class="hint" style="margin-top:6px">ID этого ПК: <b>${escHtml(lic.hwidShortId)}</b> · Привязка: по железу (2 из 3 компонентов) · Сбросов привязки осталось: <b>${escHtml(String(lic.resetsLeft))}</b></div>` : ''}
     ${rcLine && !hardKeyLine ? `<div class="hint" style="margin-top:6px">${rcLine}</div>` : ''}
-    ${S.activationMsg ? `<div class="hint" style="margin-top:6px"><span style="color:${S.activationMsg.kind === 'error' ? 'var(--loss)' : S.activationMsg.kind === 'ok' ? 'var(--win)' : ''};font-weight:700">${escHtml(S.activationMsg.text)}</span></div>` : ''}
+    ${S.activationMsg && (lic.activated || S.activationMsg.kind !== 'ok') ? `<div class="hint" style="margin-top:6px"><span style="color:${S.activationMsg.kind === 'error' ? 'var(--loss)' : S.activationMsg.kind === 'ok' ? 'var(--win)' : ''};font-weight:700">${escHtml(S.activationMsg.text)}</span></div>` : S.activationMsg ? '<div class="hint" style="margin-top:6px"><span style="font-weight:700">Ключ ранее был активирован, но сейчас Pro не активен — активируйте тот же ключ кнопкой ниже; пробный период не начинайте.</span></div>' : ''}
     ${
       !lic.activated
         ? `

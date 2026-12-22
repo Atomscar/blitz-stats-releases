@@ -221,7 +221,7 @@ function validateCareer(raw, ctx) {
     cap('recordFrags', 14); // DH1109D16-ZBM06 рекорд фрагов шире 7x7
     cap('recordDamage', 30000);
     cap('recordXp', 20000);
-    cap('wn8', 10000);
+    cap('wn8', 20000); // QC1732-1222 единый кап WN8, как формула
     cap('avgDamage', 15000);
     cap('ratedAvgDamage', 15000);
     cap('avgXp', 10000);

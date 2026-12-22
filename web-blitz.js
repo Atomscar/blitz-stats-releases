@@ -6037,14 +6037,12 @@ function wgApiErrorMessage(d, what) {
     return (
       'API не поддержало запрос (' +
       (what || 'статистика') +
-      ') — обновите приложение до последней версии.'
+      ') — это поломка на стороне API или набора полей, показаны сохранённые данные.'
     );
-  if (msg === 'INVALID_FIELDS' || msg === 'INVALID_FIELD')
-    return (
-      'Wargaming API отклонило запрос: неверные поля (' +
-      (/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(field) ? field : what || 'статистика') +
-      ') — обновите приложение до последней версии.'
-    );
+  if (msg === 'INVALID_FIELDS' || msg === 'INVALID_FIELD') {
+    const badField = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(String(e.value || '')) ? String(e.value) : field && field !== 'fields' ? field : '';
+    return 'Wargaming API отклонило запрос статистики: не принимает поле ' + (badField || '(имя поля API не назвало)') + '. Ключ и аккаунт в порядке, показаны сохранённые данные.'; /* П22FIELDS232 */
+  }
   if (msg === 'SOURCE_NOT_AVAILABLE' || code === '504')
     return 'Источник данных Wargaming временно недоступен — попробуйте ещё раз через несколько минут.';
   // ПDH0846-CN-Д1: сырой error.message/code API в текст не подставляем —
@@ -8164,7 +8162,7 @@ async function fetchAccountInfo(acc, key, opts) {
   // П27EX-VP02: INVALID_FIELDS — повтор урезанным набором без спорных
   // сезонных/клановых полей, как exe wgFieldsReduced (метка на 7 суток).
   wgFieldsReducedPruneLegacy(); const fieldsReducedActive = wgFieldsReducedActive(acc.region, key, false);
-  const reducedFields = 'nickname,clan_id,updated_at,last_battle_time,statistics.all.battles,statistics.all.wins,statistics.all.losses,statistics.all.damage_dealt,statistics.all.damage_received,statistics.all.frags,statistics.all.spotted,statistics.all.hits,statistics.all.shots,statistics.all.survived_battles,statistics.all.xp,statistics.rating.battles,statistics.rating.wins,statistics.rating.losses,statistics.rating.damage_dealt,statistics.rating.mm_rating';
+  const reducedFields = 'nickname,updated_at,last_battle_time,statistics.all.battles,statistics.all.wins,statistics.all.losses,statistics.all.damage_dealt,statistics.all.damage_received,statistics.all.frags,statistics.all.spotted,statistics.all.hits,statistics.all.shots,statistics.all.survived_battles,statistics.all.xp'; /* П22FIELDS232 без clan_id/rating */
   const fieldsFailKeyZBM = String(acc.region || '') + '|' + apiKeyHashWeb230(key); const fieldsFailActiveZBM = wgFieldsReducedFailKey === fieldsFailKeyZBM && wgFieldsReducedFailUntil > Date.now() && wgFieldsReducedFailUntil - Date.now() <= 3600000; /* DH1106D16-ZBM04 окно с границей отката часов */
   let body = await get(base + '&fields=' + (fieldsReducedActive || fieldsFailActiveZBM ? reducedFields : ACCOUNT_INFO_FIELDS), 12000);
   let d = bsWp(body);
@@ -8178,6 +8176,7 @@ async function fetchAccountInfo(acc, key, opts) {
     if (d && typeof d === 'object') d.__fieldsReduced = true;
   } else if (d && typeof d === 'object' && (fieldsReducedActive || fieldsFailActiveZBM)) d.__fieldsReduced = true;
   if (fieldsFailActiveZBM && d && d.status === 'ok' && !fieldsReducedActive) { wgFieldsReducedMark(acc.region, key, false); wgFieldsReducedFailUntil = 0; } else if (fieldsFailActiveZBM && d && d.status !== 'ok' && (errTok === 'INVALID_FIELDS' || errTok === 'INVALID_FIELD')) wgFieldsReducedFailUntil = Date.now() + 3600000; /* DH1106D16-ZBM04 один запрос в окне */
+  if (d && d.status !== 'ok' && d.error && /INVALID_FIELD/.test(String(typeof d.error === 'string' ? d.error : d.error.message || '').toUpperCase())) { const b3 = await get(base, 12000); const d3 = bsWp(b3); if (d3 && d3.status === 'ok') d = d3; } /* П22FIELDS232 откат без fields */
   if (!d || d.status !== 'ok') return d;
   const info = d.data && d.data[acc.account_id]; if (info && typeof info === 'object' && info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== acc.account_id) d.__partial = true; // П28OH28DH-OH02 класс центрально: чужой account/info не свежий успех
   if (info && (!info.statistics || !info.statistics.all || info.statistics.all.battles == null)) {
@@ -10860,9 +10859,9 @@ async function enrichCompareWeb(r, key) {
       avgDamage: avgOf(c.damageDealt, 20000, c.avgDamage, 50000), /* DH2124D16-ZJA04 */
       avgDamageExact: avgExactOf(c.damageDealt, 20000, c.avgDamage, 50000), // П27GO-WU06
       wn8:
-        typeof c.wn8 === 'number' && Number.isFinite(c.wn8) && c.wn8 >= 0 && c.wn8 <= 10000
+        typeof c.wn8 === 'number' && Number.isFinite(c.wn8) && c.wn8 >= 0 && c.wn8 <= 20000
           ? c.wn8
-          : null, /* ПDH0806D16-ZC06 WN8 стороны сравнения 0..10000, как exe wn8ok; отрицательный — честное «—» */
+          : null, /* QC1732-1222 WN8 стороны сравнения 0..20000, единый кап формулы и exe wn8ok; вне капа — честное «—» */
       // П26DZ-TQ07: покрытие WN8 валидируется, мусор — неизвестно.
       wn8Coverage: (() => {
         const cov0 = c.wn8Coverage && typeof c.wn8Coverage === 'object' ? c.wn8Coverage : null;

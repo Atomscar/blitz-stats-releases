@@ -37,7 +37,15 @@ const diagLicense = read(path.join('renderer', 'diag-license230.js'));
 function sliceFn(src, startMarker, endMarker) {
   const a = src.indexOf(startMarker);
   assert.ok(a >= 0, 'не найден маркер: ' + startMarker);
-  const b = src.indexOf(endMarker, a);
+  // Конец может быть RegExp: заголовки секций main.js уплотняются
+  // (число дефисов в комментарии меняется), точная строка хрупка.
+  let b = -1;
+  if (endMarker instanceof RegExp) {
+    const m = endMarker.exec(src.slice(a));
+    if (m) b = a + m.index;
+  } else {
+    b = src.indexOf(endMarker, a);
+  }
   assert.ok(b > a, 'не найден конец после: ' + startMarker);
   return src.slice(a, b);
 }
@@ -67,7 +75,10 @@ test('Ф57-Q3: setWidgetMode прячет главное окно (mainWin.hide)
 });
 
 test('Ф57-Q4: refreshStats — лицензионный гейт раньше ключа и сети', () => {
-  const fn = sliceFn(main, 'async function refreshStats(force)', '\n// ---------- Tracking');
+  // Уплотнение комментариев ужало заголовок секции Tracking с десяти
+  // дефисов до шести; main.js ровно на byteCap (cap = факт), маркер в
+  // прод не возвращаем — конец ищем по заголовку с любым числом дефисов.
+  const fn = sliceFn(main, 'async function refreshStats(force)', /\n\/\/ -+ Tracking\b/);
   const licAt = fn.indexOf('trialProAllowed');
   const keyAt = fn.indexOf('requireApiKey()');
   assert.ok(licAt >= 0 && keyAt > licAt, 'гейт триала обязан стоять до requireApiKey');

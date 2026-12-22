@@ -197,3 +197,136 @@ test('DH1158D22-ZMR01 канон полей аккаунта целиком в �
     true,
   );
 });
+
+test('П22ES232 сэмплы expected: канон, seeded чужой сэмпл не переживает смену владельца', () => {
+  const Pm = require(path.join(SRC, 'pm228.js'));
+  const W = require(path.join(SRC, 'section-a13-wn8.js'));
+  assert.deepStrictEqual(Pm.ACCOUNT_SCOPED_FIELDS.expectedSamples, []);
+  // явные пути поименно + seeded: удаление очистки краснит проверку
+  const paths = [
+    [
+      'clear',
+      seg("ipcMain.handle('clear-account'", "ipcMain.handle('set-mode'"),
+      "'expectedSamples'",
+    ],
+    [
+      'logout',
+      seg('async function wgLogout()', 'function wgAuthState()'),
+      "setStoreField('expectedSamples', [])",
+    ],
+    ['key', seg('keyChanged = true;', 'if (typeof s.gpuSafeMode'), "'expectedSamples'"],
+  ];
+  for (const [name, s, needle] of paths) {
+    assert.ok(s.includes(needle), name + ': сэмплы expected не чистятся');
+    assert.strictEqual(s.replace(needle, '').includes(needle), false, name + ' seeded');
+  }
+  const own = {
+    tankId: 1,
+    battles: 100,
+    wins: 55,
+    damageTotal: 150000,
+    frags: 100,
+    spotted: 100,
+    droppedCapture: 50,
+  };
+  const foreign = {
+    tankId: 1,
+    accountId: 999,
+    battles: 10000,
+    wins: 5000,
+    damage: 15000000,
+    frags: 10000,
+    spotted: 10000,
+    droppedCapture: 5000,
+  };
+  const tableOf = (store) => W.buildExpectedTable(W.samplesFromStore(store)).tanks['1'];
+  const seeded = () => ({
+    account: { account_id: 42, region: 'eu' },
+    accountScopedOwnerId: 42,
+    accountScopedOwnerRegion: 'eu',
+    topTanks: [own],
+    expectedSamples: [foreign],
+  });
+  // обычный перезапуск того же владельца сэмплы не теряет (данные владельца)
+  assert.deepStrictEqual([tableOf(seeded()).players, tableOf(seeded()).battles], [2, 10100]);
+  // читатель без доказанного владельца seeded-сэмплу не доверяет
+  for (const mutate of [
+    (st) => {
+      delete st.accountScopedOwnerId;
+    },
+    (st) => {
+      st.accountScopedOwnerId = 43;
+    },
+    (st) => {
+      st.accountScopedOwnerRegion = 'na';
+    },
+    (st) => {
+      st.account = null;
+    },
+  ]) {
+    const st = seeded();
+    mutate(st);
+    assert.deepStrictEqual([tableOf(st).players, tableOf(st).battles], [1, 100]);
+  }
+  // смена аккаунта: канон чистит, таблица следующего — только его танки
+  const st = seeded();
+  const res = Pm.resetAccountScoped(st, 43, 'eu');
+  assert.ok(res.cleared.includes('expectedSamples'), 'смена владельца не чистит сэмплы');
+  assert.deepStrictEqual(st.expectedSamples, []);
+  st.account = { account_id: 43, region: 'eu' };
+  st.topTanks = [own];
+  assert.deepStrictEqual([tableOf(st).players, tableOf(st).battles], [1, 100]);
+  // неизвестный владелец: сэмплы в карантин поименно, не усыновление по чужому id
+  const unmarked = { topTanks: [], expectedSamples: [foreign] };
+  const q = Pm.resetAccountScoped(unmarked, 43, 'eu');
+  assert.ok(q.quarantined.includes('expectedSamples'), 'немеченые сэмплы не в карантине');
+  assert.deepStrictEqual(unmarked.expectedSamples, []);
+});
+
+test('П22LBT232 метка лёгкой проверки: канон, смена владельца, карантин, явные пути', () => {
+  const Pm = require(path.join(SRC, 'pm228.js'));
+  assert.strictEqual(Pm.ACCOUNT_SCOPED_FIELDS.lastBattleTimeCheckedAt, null);
+  const seeded = () => ({
+    account: { account_id: 111, region: 'eu' },
+    accountScopedOwnerId: 111,
+    accountScopedOwnerRegion: 'eu',
+    lastBattleTimeCheckedAt: 1766400000000,
+  });
+  // тот же владелец метку не теряет
+  const own = seeded();
+  Pm.resetAccountScoped(own, 111, 'eu');
+  assert.strictEqual(own.lastBattleTimeCheckedAt, 1766400000000);
+  // смена владельца чистит поименно (seeded: до ремонта значение переживало)
+  const st = seeded();
+  const res = Pm.resetAccountScoped(st, 222, 'eu');
+  assert.ok(res.cleared.includes('lastBattleTimeCheckedAt'), 'смена владельца не чистит метку');
+  assert.strictEqual(st.lastBattleTimeCheckedAt, null);
+  // немеченый владелец: метка в карантин поименно, не усыновление
+  const unmarked = { lastBattleTimeCheckedAt: 1766400000000 };
+  const q = Pm.resetAccountScoped(unmarked, 222, 'eu');
+  assert.ok(q.quarantined.includes('lastBattleTimeCheckedAt'), 'немеченая метка не в карантине');
+  assert.strictEqual(unmarked.lastBattleTimeCheckedAt, null);
+  // явные пути поименно + seeded: удаление очистки краснит проверку
+  const needle = "setStoreField('lastBattleTimeCheckedAt', null)";
+  for (const [name, s] of [
+    ['clear', seg("ipcMain.handle('clear-account'", "ipcMain.handle('set-mode'")],
+    ['logout', seg('async function wgLogout()', 'function wgAuthState()')],
+    ['key', seg('keyChanged = true;', 'if (typeof s.gpuSafeMode')],
+  ]) {
+    assert.ok(s.includes(needle), name + ': метка проверки не чистится');
+    assert.strictEqual(s.replace(needle, '').includes(needle), false, name + ' seeded');
+  }
+  // списки слияния и пригодности копии несут поле канона (как lastFetchAt)
+  const boundLines = main
+    .split('\n')
+    .filter((l) => l.includes('ACCOUNT_BOUND_SECTIONS =') || l.includes('const boundZDH ='));
+  assert.strictEqual(boundLines.length, 2);
+  for (const l of boundLines) {
+    assert.ok(l.includes("'lastFetchAt', 'lastBattleTimeCheckedAt'"), 'список без метки проверки');
+    assert.strictEqual(
+      l.replace(", 'lastBattleTimeCheckedAt'", '').includes("'lastBattleTimeCheckedAt'"),
+      false,
+      'seeded список',
+    );
+  }
+});

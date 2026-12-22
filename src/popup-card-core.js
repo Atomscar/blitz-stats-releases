@@ -1,7 +1,7 @@
 // popup-card-core.js — карточка сессии (распил порция 20): очистка имён, лучший танк и данные карточки, форматтеры и SVG 1200×630. Дословно из popup-card.js; публичный API прежний — реэкспорт оттуда (===), настройки/шаблон попапа и разбор боя остались в popup-card.js.
 // biome-ignore format: компактно (модуль и до фронта >600 строк, П28MV28-MV02)
 const { strictNumLoose: strictNum, countInt, safeGet, parseWinBool, normalizeResult, scrubSecretText } = require('./obs-card.js'); // П28MV28-MV02
-const { TANK_TRANSLIT, pluralRu: plural } = require('./strict-num230.js'); // Ф38-A дедуп транслита
+const { TANK_TRANSLIT, pluralRu: plural, strictIsoMs } = require('./strict-num230.js');
 function cleanName(v) {
   if (typeof v !== 'string') return '';
   // JP29-230: невидимый префикс не съедает ник — читаем чанками, пока не наберётся 512 видимых символов (IJ12: дальше не сканируем).
@@ -315,7 +315,7 @@ function cardDateOk(v) {
             const n = Number(v.trim());
             return n > 0 ? (n < 100000000000 ? n * 1000 : n) : NaN;
           })()
-        : Date.parse(v);
+        : (strictIsoMs(v) ?? NaN);
   return Number.isFinite(ms) && ms >= Date.UTC(2010, 0, 1) && ms <= Date.now() + 300000;
 }
 // Данные карточки сессии — только реальные цифры из sessionStats(). Пустая сессия: {empty:true} — карточку с нулями не рисуем.
@@ -438,7 +438,7 @@ function sessionCardData(input) {
                 const n = Number(x.trim());
                 return n > 0 ? (n < 100000000000 ? n * 1000 : n) : NaN;
               })()
-            : Date.parse(x); // П26EA-TU03
+            : (strictIsoMs(x) ?? NaN); // П26EA-TU03
       const genMs = generatedAt != null ? msOf(generatedAt) : NaN;
       return Number.isFinite(genMs) && msOf(v) > genMs + 300000 ? null : v;
     })(),

@@ -675,13 +675,13 @@ function createP6(deps) {
           return null;
         }
       };
-      // GR22-230: повтор той же записи в пределах минуты — ретрай, не дубль.
+      // GR22-230: повтор в пределах минуты — ретрай.
       const lastEntry = store.ocrEconomy[store.ocrEconomy.length - 1];
       if (lastEntry && v.entry && String(lastEntry.accountId ?? lastEntry.account_id ?? '') === String(v.entry.accountId ?? '') && canonEconRegionZEM(lastEntry.region) === canonEconRegionZEM(v.entry.region) && ['tank', 'credits', 'xp', 'damage', 'win', 'durationMin', 'source'].every( (k) => (lastEntry[k] ?? null) === (v.entry[k] ?? null),)
       ) { /* DH1506D16-ZEM04 чужая/немаркированная запись ручную не дедупит */
-        const lt = Date.parse(lastEntry.at),
-          nt = Date.parse(v.entry.at);
-        // JS10-230: битое at старой записи не дедупит новый бой вечно.
+        const lt = d.SectionP6.strictAtMs?.(lastEntry.at) ?? NaN,
+          nt = d.SectionP6.strictAtMs?.(v.entry.at) ?? NaN;
+        // JS10-230 + QC1605-1222: битая/несуществующая дата не дедупит.
         if (Number.isFinite(lt) && Number.isFinite(nt) && Math.abs(nt - lt) < 60000) return { ok: true, entry: lastEntry, economy: safeEconomy(), deduped: true };
       }
       const prevEconomy = store.ocrEconomy;

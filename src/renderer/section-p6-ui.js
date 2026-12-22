@@ -302,7 +302,7 @@
               pct(ctx, wr) +
               ' · ср. урон ' +
               fmtCap(ctx, d.avgDamage, 20000) +
-              (capNum(d.wn8, 10000) != null ? ' · WN8 ' + fmt(ctx, d.wn8) : ''));
+              (capNum(d.wn8, 20000) != null ? ' · WN8 ' + fmt(ctx, d.wn8) : ''));
         return (
           padHtml +
           '<div data-cal-cell="1" data-cal-date="' + cell.date + '" tabindex="-1" role="img" aria-label="' +
@@ -650,13 +650,12 @@
       .map((r) => {
         // HR07-230: 150%/-5%/NaN/Infinity — «—», не факт; winner только
         // при обоих валидных значениях.
-        // П23BF-FB02: WN8 бывает отрицательным — честная цифра в капе
-        // модели (|WN8| <= 20000), а не «—» рядом с дельта-пилюлей.
+        // QC1732: WN8 в капе формулы/модели 0..20000, отрицательных нет.
         const valid = (v) =>
           r.kind === 'pct'
             ? pctOk(v)
             : r.key === 'wn8'
-              ? typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10000
+              ? typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20000
                 ? v
                 : null
               : typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e12

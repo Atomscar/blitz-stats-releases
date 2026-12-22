@@ -3,7 +3,16 @@
 // hardlink проверки), тело дословно из downloadDeltaInner.
 const fs = require('node:fs');
 const path = require('node:path');
-const { deltaError, noteSwallowedSafe } = require('./delta-blockmap.js');
+const {
+  deltaError,
+  noteSwallowedSafe,
+  parseBlockMap,
+  computePlan,
+  splitRanges,
+  formatBytes,
+  bytesWord,
+  DEFAULT_MAX_DOWNLOAD_RATIO,
+} = require('./delta-blockmap.js');
 const { sameFilePath } = require('./delta-io.js');
 const { ensureRegularPartFile } = require('./delta-opts.js');
 function prepareDeltaPartPaths(o) {
@@ -99,4 +108,78 @@ function prepareDeltaPartPaths(o) {
   }
   return { partPath, partStatePath };
 }
-module.exports = Object.freeze({ prepareDeltaPartPaths });
+// planDeltaDownload: валидация blockmap/кэша и план диапазонов,
+// тело дословно из downloadDeltaInner (ratchet: delta-update ≤600).
+function planDeltaDownload(o, expectedSize) {
+  const oldMap = parseBlockMap(o.oldBlockMap);
+  const newMap = parseBlockMap(o.newBlockMap);
+  if (expectedSize != null && newMap.totalSize !== expectedSize) {
+    throw deltaError(
+      'blockmap-size-mismatch',
+      'blockmap описывает ' +
+        newMap.totalSize +
+        ' ' +
+        bytesWord(newMap.totalSize) +
+        ', канал обещает ' +
+        expectedSize +
+        ' ' +
+        bytesWord(expectedSize), // П28OH28
+    );
+  }
+  let oldStat = null;
+  try {
+    oldStat = fs.statSync(o.oldInstallerPath);
+  } catch (_e) {
+    throw deltaError('cache-missing', 'старый установщик не найден в кэше дельты'); // GS16-230
+  }
+  if (!oldStat.isFile())
+    throw deltaError('cache-missing', 'старый установщик не обычный файл в кэше дельты'); // ПDH2254D16-ZKA11 каталог/FIFO размером с blockmap дельту не собирает
+  if (oldStat.size !== oldMap.totalSize) {
+    throw deltaError(
+      'cache-size-mismatch',
+      'кэш установщика ' +
+        oldStat.size +
+        ' ' +
+        bytesWord(oldStat.size) +
+        ', его blockmap описывает ' +
+        oldMap.totalSize +
+        ' ' +
+        bytesWord(oldMap.totalSize), // П28OH28
+    );
+  }
+  const plan = computePlan(oldMap, newMap, { mergeGapBytes: o.mergeGapBytes });
+  const rawRatio = Number(o.maxDownloadRatio);
+  const maxRatio =
+    o.maxDownloadRatio != null && Number.isFinite(rawRatio) && rawRatio >= 0 && rawRatio <= 1
+      ? rawRatio
+      : DEFAULT_MAX_DOWNLOAD_RATIO;
+  if (plan.downloadBytes > plan.newSize * maxRatio) {
+    const err = deltaError(
+      'delta-not-worth-it',
+      'дельта ' +
+        formatBytes(plan.downloadBytes) +
+        ' из ' +
+        formatBytes(plan.newSize) +
+        ' — полная загрузка честнее',
+    );
+    err.plan = plan;
+    throw err;
+  }
+  // AE5c: без expectedSize из подписанного канала повторный блок не
+  // должен раздувать файл на порядки (copy-амплификация): рост больше
+  // чем вдвое + 64 МБ без якоря размера — отказ, полная загрузка честнее.
+  if (expectedSize == null && plan.newSize > plan.oldSize * 2 + 64 * 1024 * 1024) {
+    throw deltaError(
+      'expected-size-required',
+      'без expectedSize дельта не раздувает установщик с ' +
+        plan.oldSize +
+        ' до ' +
+        plan.newSize +
+        ' ' +
+        bytesWord(plan.newSize), // П28OH28
+    );
+  }
+  const ranges = splitRanges(plan.ops, o.chunkBytes);
+  return { plan, ranges };
+}
+module.exports = Object.freeze({ prepareDeltaPartPaths, planDeltaDownload });

@@ -1,7 +1,7 @@
 // Blitz Stats 2.2.7, пакет 4б (п.15–21): чистые функции семи улучшений виджета — snap, цикл видов, цель дня, спарклайн, клик по цифре, текст статистики, приглушение. Без Electron/сети (tools/widget-extras.test.cjs).
-
-// ПВИД229: строгие цифры. Счётчик — целое неотрицательное, процент — 0–100, урон — неотрицательный; невозможное = null («—»/пропуск), не кламп и не выдуманный ноль. Строка/bool — не цифра.
-const { normalizeResult, looseBool, pluralRu, canonNumZLX } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+// biome-ignore format: компактно (ratchet модуля)
+// ПВИД229: строгие цифры; невозможное = null, не кламп и не ноль. Строка/bool — не цифра.
+const { normalizeResult, looseBool, pluralRu, canonNumZLX, strictIsoMs } = require('./strict-num230.js');
 const COUNT_MAX = 1000000000; // ПАQ230: счётчик больше миллиарда — не счётчик
 // Строгие снимки sg/pick и п.17 (виды/цикл) — widget-extras-core230.js (headroom-распил, дословно).
 const {
@@ -524,7 +524,7 @@ function sparklineData(battles) {
     }
     if (typeof v === 'number' && Number.isFinite(v)) return v;
     if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())) return Number(v.trim());
-    const t = typeof v === 'string' ? Date.parse(v) : NaN;
+    const t = typeof v === 'string' ? (strictIsoMs(v) ?? NaN) : NaN;
     return Number.isFinite(t) ? t : 0;
   };
   const snappedZZ = (() => {

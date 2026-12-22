@@ -463,3 +463,29 @@ test('распил 2.3.0: два core ≤600, API/порядок прежние,
     1841,
   );
 });
+
+test('QC 16:52: несуществующая дата боя не сдвигается в март и не продлевает серию', () => {
+  const out = C.sessionEvents(
+    [
+      { win: false, at: '2026-02-28T12:00:00Z' },
+      { win: false, at: '2026-03-01T12:00:00Z' },
+      { win: true, at: '2026-02-31T12:00:00Z' },
+      { win: true, at: '31 Feb 2026' },
+    ],
+    {},
+  );
+  assert.equal(out.battles, 2);
+  assert.deepEqual(out.streak, { win: false, length: 2 });
+  assert.equal(out.winrate, 0);
+  // Настоящий момент с зоной и epoch-секунды (число и строка) — прежний порядок.
+  const ok = C.sessionEvents(
+    [
+      { win: true, at: '2026-03-01T15:00:00+02:00' },
+      { win: false, at: 1772280000 },
+      { win: false, at: '1772366400' },
+    ],
+    {},
+  );
+  assert.equal(ok.battles, 3);
+  assert.deepEqual(ok.streak, { win: true, length: 1 });
+});

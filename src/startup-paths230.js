@@ -51,7 +51,10 @@ function hasWindowsBadSegment(s) {
     // GO01/GO02-230: запрещённые Windows символы и полный список
     // зарезервированных имён: CONIN$/CONOUT$/CLOCK$, COM0/LPT0 и
     // надстрочные COM¹..³/LPT¹..³ тоже устройства, не файлы.
-    if (/[<>"|?*]/.test(seg) || /[. ]$/.test(seg)) return true;
+    // QC 22 Dec 2026 14:30 CET: управляющие символы 0-31 — тот же
+    // запрещённый класс Windows; валидатор обязан отклонять их сам,
+    // а не только через normalizeRelPath у вызывающих.
+    if (/[<>"|?*]/.test(seg) || /[. ]$/.test(seg) || /\p{Cc}/u.test(seg)) return true;
     const stem = seg
       .split('.')[0]
       .replace(/[. ]+$/, '')

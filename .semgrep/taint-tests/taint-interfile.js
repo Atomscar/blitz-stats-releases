@@ -1,4 +1,5 @@
 // Тесты taint-правил (ПСЕК2): ruleid = должно ловиться, ok = чисто.
+// biome-ignore-all lint/correctness/noUnusedVariables: фикстуры semgrep --test, функции намеренно не вызываются (ruleid/ok).
 function badLog(cfg) {
   // ruleid: blitz-taint-wg-key-to-log
   console.log(cfg.apiKey);
@@ -15,17 +16,13 @@ function goodHtml(el, player) {
   // ok: blitz-taint-nickname-to-innerhtml
   el.innerHTML = esc(player.nickname);
 }
-function goodHtmlEscHtml(el, player) {
-  // ok: blitz-taint-nickname-to-innerhtml
-  el.innerHTML = escHtml(player.nickname);
-}
 function badReplay(meta) {
   // ruleid: blitz-taint-replay-path-to-fs
-  return fs.readFile(meta.replayPath, "utf8");
+  return fs.readFile(meta.replayPath, 'utf8');
 }
 function goodReplay(meta) {
   // ok: blitz-taint-replay-path-to-fs
-  return fs.readFile(safeJoin(meta.replayPath), "utf8");
+  return fs.readFile(safeJoin(meta.replayPath), 'utf8');
 }
 function badUpdate(info) {
   // ruleid: blitz-taint-update-url-to-open

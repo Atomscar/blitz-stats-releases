@@ -3,6 +3,8 @@
 # репозитория поименно (tools/ci-tools раньше не аудировался) и
 # LOCKFILE_AUDIT_STRICT=1 — недоступный npm audit в CI красный, а не
 # молчаливый пропуск (false-green).
+# Ф40 (Lockfile #86): audit endpoint — 3 попытки с диагностикой причины
+# в скрипте, strict не ослаблен.
 name: Lockfile audit
 on:
   push:

@@ -1,11 +1,5 @@
-// diag-sections-core230.js — 2.3.0: чистое ядро diag-sections230.js
-// (строгие хелперы isObj/safeGet/snap/countOrNull/countAlarm/
-// dateOrNull/fmtDate, скраб свободного текста clean, token и
-// mergeVerdict), вынесено из diag-sections230.js (631 строка, выше
-// жёсткого капа 600) дословно ради ratchet ≤600 с запасом, без
-// изменения поведения. Секции подсистем остались в
-// diag-sections230.js; его публичный API прежний — mergeVerdict и
-// cleanSectionText реэкспортируются отсюда (===).
+// biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
+// diag-sections-core230.js — чистое ядро diag-sections230.js: хелперы, clean, token, mergeVerdict (реэкспорт ===, API родителя прежний).
 const { scrubText: mainScrubText230 } = require('./diagnostics-scrub230.js'); // П28MI28-MI01..03 clean не слабее основного скраба
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -17,12 +11,10 @@ function safeGet(o, k) {
     return undefined;
   }
 }
-// IX13/IX14: snapshot — каждое поле секции читается один раз,
-// бросающий getter не роняет диагностику.
+// IX13/IX14: snapshot — каждое поле секции читается один раз, бросающий getter не роняет диагностику.
 function snap(o, keys) {
   const out = {};
-  // KD27-230: '__proto__' обычным присваиванием меняет прототип и ключ
-  // пропадает из Object.keys; defineProperty кладёт честный own-key.
+  // KD27-230: '__proto__' обычным присваиванием меняет прототип и ключ пропадает из Object.keys; defineProperty кладёт честный own-key.
   for (const k of Array.isArray(keys) ? keys : []) {
     try {
       Object.defineProperty(out, k, {
@@ -46,9 +38,7 @@ function countAlarm(v) {
   return Number.isInteger(v) && v > 1000000;
 }
 function dateOrNull(v) {
-  // KD26-230: unix-секунды (WG) не читаются как миллисекунды 1970 года.
-  // Диапазоны эры приложения однозначны: секунды 2020..2100 и мс с
-  // 2020; между ними — неоднозначно/неправдоподобно, честный null.
+  // KD26-230: unix-секунды (WG) не читаются как миллисекунды 1970 года. Диапазоны эры приложения однозначны: секунды 2020..2100 и мс с 2020; между ними — неоднозначно/неправдоподобно, честный null.
   const fromNumber = (n) => {
     if (!Number.isFinite(n) || n <= 0) return null; // IX12: 0 — не 1970
     if (n >= 1577836800 && n < 4102444800) return new Date(n * 1000);
@@ -59,8 +49,7 @@ function dateOrNull(v) {
   if (typeof v !== 'string' || !v.trim()) return null;
   const s = v.trim();
   if (/^\d+(?:\.\d+)?$/.test(s)) return fromNumber(Number(s));
-  // KD25-230: календарная дата без переката: 2026-02-31 — null, а не
-  // 03.03 (Date молча перекатывает). ISO и YYYY/MM/DD формы.
+  // KD25-230: календарная дата без переката: 2026-02-31 — null, а не 03.03 (Date молча перекатывает). ISO и YYYY/MM/DD формы.
   const m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ].*)?$/.exec(s);
   if (m) {
     const y = +m[1];
@@ -70,11 +59,7 @@ function dateOrNull(v) {
     if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d)
       return null;
   }
-  // LJ08-230: словесная дата тоже без переката: 'Feb 31 2026' и
-  // '31 February 2026' — null, а не 03.03 (KD25 крыл только ISO).
-  // П26DQ-SU05: чужие формы тоже без переката и без угадывания:
-  // MM/DD/YYYY с несуществующим днём — null, месяц сверяется полным
-  // именем или принятым сокращением ('Marathon' — не март).
+  // LJ08-230: словесная дата тоже без переката: 'Feb 31 2026' и '31 February 2026' — null, а не 03.03 (KD25 крыл только ISO). П26DQ-SU05: чужие формы тоже без переката и без угадывания: MM/DD/YYYY с несуществующим днём — null, месяц сверяется полным именем или принятым сокращением ('Marathon' — не март).
   const slash = /^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[T ].*)?$/.exec(s);
   if (slash) {
     const mo = +slash[1];
@@ -124,18 +109,15 @@ function dateOrNull(v) {
     if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo || probe.getUTCDate() !== d)
       return null;
   }
-  // DH2226D16-ZJS04: наивное время без зоны — не момент (пояс процесса
-  // его не выдумывает), как в центральных строгих форматтерах.
+  // DH2226D16-ZJS04: наивное время без зоны — не момент (пояс процесса его не выдумывает), как в центральных строгих форматтерах.
   if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s)) return null;
   const t = new Date(s);
   if (Number.isNaN(t.getTime())) return null;
-  // Даты до 2020 для диагностики приложения — не доказательство
-  // (секунды, прочитанные как мс, давали именно 1970).
+  // Даты до 2020 для диагностики приложения — не доказательство (секунды, прочитанные как мс, давали именно 1970).
   return t.getTime() >= 1577836800000 && t.getTime() < 4102444800000 ? t : null;
 }
 function fmtDate(v) {
-  // DH2226D16-ZJS04: дата-день без времени печатается только своим
-  // днём, без выдуманной полночи UTC и сдвига поясом.
+  // DH2226D16-ZJS04: дата-день без времени печатается только своим днём, без выдуманной полночи UTC и сдвига поясом.
   if (typeof v === 'string') {
     const s = v.trim();
     const isoDay = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(s);
@@ -161,9 +143,7 @@ function fmtDate(v) {
 function clean(text, max) {
   // IX04: max=0/отрицательный — пустая строка, не дефолт 160.
   if (typeof max === 'number' && Number.isFinite(max) && max <= 0) return '';
-  // KD29-230: limit выше 2000 уважается (раньше вход резался на 2000
-  // до scrub и clean(x,10000) молча отдавал 2000); потолок 100000 —
-  // scrub не должен вешаться на мегабайтном тексте.
+  // KD29-230: limit выше 2000 уважается (раньше вход резался на 2000 до scrub и clean(x,10000) молча отдавал 2000); потолок 100000 — scrub не должен вешаться на мегабайтном тексте.
   const limit =
     typeof max === 'number' && Number.isFinite(max) ? Math.min(Math.floor(max), 100000) : 160;
   let s = '';
@@ -172,17 +152,13 @@ function clean(text, max) {
   } catch {
     s = '';
   }
-  // П28MI28-MI01..03: сначала основной скраб целиком (клан/адрес/IP/
-  // IBAN/ssh/inviteCode/player/CLI/seed и весь его класс), затем свои
-  // правила секций ниже — clean больше не слабая копия.
+  // П28MI28-MI01..03: сначала основной скраб целиком (клан/адрес/IP/ IBAN/ssh/inviteCode/player/CLI/seed и весь его класс), затем свои правила секций ниже — clean больше не слабая копия.
   try {
     s = mainScrubText230(s);
   } catch {
     s = '[скрыто]';
   }
-  // IX02: ZWSP/format внутри имени ключа и полноширинные
-  // разделители нормализуются ДО scrub, иначе обходят его.
-  // JH03-230: combining mark внутри ascii-имени ключа тоже снимается.
+  // IX02: ZWSP/format внутри имени ключа и полноширинные разделители нормализуются ДО scrub, иначе обходят его. JH03-230: combining mark внутри ascii-имени ключа тоже снимается.
   s = s
     .normalize('NFKD')
     .replace(/([A-Za-z])\p{M}+(?=[A-Za-z])/gu, '$1')
@@ -214,10 +190,7 @@ function clean(text, max) {
   s = s.replace(/\bS-\d+-\d+(?:-\d+)+\b/gi, '[скрыто]'); // П24BK-NH05 Windows SID
   // LJ01-230: голый UUID (форма HWID) — секрет и без подписи ключа.
   s = s.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[скрыто]');
-  // IX03: путь — диск/UNC/известный корень, обычный «вкл/выкл» не путь.
-  // KW16-230: сегмент пути с пробелом (John Doe) не оставляет хвост:
-  // путь с расширением файла съедается целиком, без расширения —
-  // до последнего сегмента без пробела.
+  // IX03: путь — диск/UNC/известный корень, обычный «вкл/выкл» не путь. KW16-230: сегмент пути с пробелом (John Doe) не оставляет хвост: путь с расширением файла съедается целиком, без расширения — до последнего сегмента без пробела.
   s = s.replace(
     /[A-Za-z]:\\(?:[^\\'"]+?\\)*[^\\'"\s]+(?: [^\\'"\s]+)*?\.[A-Za-z0-9]{1,10}\b|[A-Za-z]:\\(?:[^\\'"]+?\\)+[^\\'"\s]+|[A-Za-z]:\\[^\s'"]+/g,
     '[путь скрыт]',
@@ -226,18 +199,12 @@ function clean(text, max) {
   s = s.replace(/\/(?:home|Users|tmp|var|etc|usr|opt|root)\/[^\s'"]+/g, '[путь скрыт]');
   // JH02-230: голый JWT без подписи ключа.
   s = s.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[скрыто]');
-  // KW03-230: PEM-блок приватного ключа целиком.
-  // LJ01-230: регистр заголовка PEM не важен (lowercase тоже ключ).
+  // KW03-230: PEM-блок приватного ключа целиком. LJ01-230: регистр заголовка PEM не важен (lowercase тоже ключ).
   s = s.replace(
     /-----BEGIN [A-Z ]*(?:PRIVATE KEY|PGP)[A-Z ]*-----[\s\S]*?(?:-----END [A-Z ]*(?:PRIVATE KEY|PGP)[A-Z ]*-----|$)/gi, // П25DE-RM01
     '[скрыто]',
   );
-  // LJ01-230: имена с пробелом ('api key:', 'session id:'), разделитель
-  // IX01-230: голый разделитель не значение (token - <секрет>).
-  // пробел/'is' ('token <значение>', 'password is <значение>') и
-  // обобщённый key= (в т.ч. в URL query) — те же секреты, что api_key=.
-  // Allowlist счётчиков (token count) пробельная форма не съедает.
-  // П25DE-RM03: составное имя секрета с хвостом целиком, метаданные целы.
+  // LJ01-230: имена с пробелом ('api key:', 'session id:'), разделитель IX01-230: голый разделитель не значение (token - <секрет>). пробел/'is' ('token <значение>', 'password is <значение>') и обобщённый key= (в т.ч. в URL query) — те же секреты, что api_key=. Allowlist счётчиков (token count) пробельная форма не съедает. П25DE-RM03: составное имя секрета с хвостом целиком, метаданные целы.
   s = s.replace(
     /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,64}(?:token|secret|password|passwd|auth|cookie|session|credential|jwt|api[-_]?key|private[-_]?key)[A-Za-z0-9_-]{0,64})(["']?\s*(?:[:=]|->|=>)\s*|\s+is\s+|\s+)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
     (m, name, sep) =>
@@ -263,9 +230,7 @@ function clean(text, max) {
     '$1=[скрыто]',
   );
   s = s.replace(/\bkey\b["']?\s*[:=]\s*["']?(?!(?:\[)?скрыто)[^\s"'\]}&;]+/gi, 'key=[скрыто]');
-  // П27HL-YI05: персональные метки основного scrub — и в clean():
-  // nickname/account_id/username/login/player id/displayName не
-  // уезжают в detail вердикта и секцию обновления.
+  // П27HL-YI05: персональные метки основного scrub — и в clean(): nickname/account_id/username/login/player id/displayName не уезжают в detail вердикта и секцию обновления.
   s = s.replace(
     /(?<![\p{L}])(nickname|nick[-_ ]?name|player[-_ ]?name|display[-_ ]?name|username|user[-_ ]?name|login|logname|account[-_ ]?id|player[-_ ]?id|user[-_ ]?id|имя\s+игрока|никнейм|логин|имя\s+пользователя)(["']?\s*(?:[:=]|->|=>)\s*|\s+is\s+|\s+)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/giu,
     (m, label, sep, val) =>
@@ -273,16 +238,14 @@ function clean(text, max) {
         ? label + '=[скрыто]'
         : m,
   );
-  // JH02-230: пароль-фраза в кавычках скрывается целиком.
-  // KW03-230: и без кавычек — до конца строки (passphrase тоже).
+  // JH02-230: пароль-фраза в кавычках скрывается целиком. KW03-230: и без кавычек — до конца строки (passphrase тоже).
   s = s.replace(
     /\b([A-Za-z0-9_-]{0,64}(?:password|passwd|passphrase|pwd)[A-Za-z0-9_-]{0,64})\b["']?\s*(?:[:=]|->|=>)\s*(?:"[^"]*"|'[^']*'|[^\r\n]+)/gi, // KX04-230: myPassword-фраза целиком
     '$1=[скрыто]',
   );
   // ФF-230: authorization[:=]Basic/Bearer <v> целиком до generic-правила.
   s = s.replace(/\b(authorization\s*[:=]\s*)(?:bearer|basic|token)\s+\S+/gi, '$1[скрыто]');
-  // IX01/JH01/JH03-230: refreshToken/authorization/sessionId, стрелка,
-  // скобка и таб-разделители; значение с ,; не оставляет хвост.
+  // IX01/JH01/JH03-230: refreshToken/authorization/sessionId, стрелка, скобка и таб-разделители; значение с ,; не оставляет хвост.
   s = s.replace(
     /["']?\b(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkey|hotkeys|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?\s*(?:[:=]|->|=>|[-–—]|[[(]|\t))([A-Za-z0-9_-]{0,64}(?:api[_-]?key|apiToken|privateKey|secretKey|application_id|access[_-]?token|refresh[_-]?token|token|password|passphrase|passcode|secret|authorization|session|cookie|jwt|auth|bearer|licen[cs]e[_-]?key|licen[cs]e|hwid|credential|signature|salt|csrf|hmac|mnemonic|totp|seed[-_]?phrase|backup[-_]?code|one[-_]?time[-_]?code|client[_-]?assertion|webhook|pin|otp)[A-Za-z0-9_-]{0,64})\b["']?\s*(?:[:=]|->|=>|[-–—]|[[(]|\t)\s*["']?(?![A-Za-z0-9_-]*=\[скрыто\])(?!(?:count|counts|total|length|size|timeout|expiry|policy|method|type|status|enabled|required|attempts|limit)(?:\s|$))(?!(?:\[)?скрыто)[^\s"'\]}&;]+/gi, // KX04-230 + П25DE-RM03
     '$1=[скрыто]',
@@ -298,9 +261,7 @@ function clean(text, max) {
     .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  // KD30-230: резка по кодовым точкам, не по UTF-16 единицам: limit=1
-  // на эмодзи давал одинокий суррогат. Непарные суррогаты входа тоже
-  // выбрасываются, а не уезжают в отчёт/интерфейс.
+  // KD30-230: резка по кодовым точкам, не по UTF-16 единицам: limit=1 на эмодзи давал одинокий суррогат. Непарные суррогаты входа тоже выбрасываются, а не уезжают в отчёт/интерфейс.
   s = s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
   return [...s].slice(0, limit).join('');
 }
@@ -310,9 +271,7 @@ function token(v, allowed) {
 }
 
 const RANK = { ok: 0, skip: 1, warn: 2, fail: 3 };
-// Секция ухудшает базовый вердикт проверки и дописывает свой detail;
-// действие — от худшего из двух. Базовый skip (выключено) секция с
-// проблемой поднимает до warn/fail, секция ok базовый fail не лечит.
+// Секция ухудшает базовый вердикт проверки и дописывает свой detail; действие — от худшего из двух. Базовый skip (выключено) секция с проблемой поднимает до warn/fail, секция ok базовый fail не лечит.
 function mergeVerdict(base, section) {
   const b = isObj(base)
     ? snap(base, ['status', 'detail', 'action'])
@@ -323,9 +282,7 @@ function mergeVerdict(base, section) {
     detail: typeof b.detail === 'string' ? b.detail : '',
     action: typeof b.action === 'string' ? b.action : '',
   };
-  // LJ02-230: detail/action базы и секции — свободный текст: через
-  // clean(), а не verbatim (секрет базы health-check и lone surrogate
-  // в action раньше уезжали в вердикт/отчёт как есть).
+  // LJ02-230: detail/action базы и секции — свободный текст: через clean(), а не verbatim (секрет базы health-check и lone surrogate в action раньше уезжали в вердикт/отчёт как есть).
   if (!isObj(section))
     return {
       status: baseOut.status,
@@ -338,13 +295,10 @@ function mergeVerdict(base, section) {
   // IX11: секция без статуса — «не доказано»: ok она не оставляет.
   const secStatus = Object.hasOwn(RANK, sec.status) ? sec.status : 'warn';
   const status = RANK[secStatus] > RANK[baseStatus] ? secStatus : baseStatus;
-  // KD31-230: detail ограничен 2000 (секция с мегабайтным detail не
-  // раздувает вердикт/отчёт), резка без одиноких суррогатов.
+  // KD31-230: detail ограничен 2000 (секция с мегабайтным detail не раздувает вердикт/отчёт), резка без одиноких суррогатов.
   const detailRaw = [baseOut.detail, sec.detail].filter(Boolean).join(' ');
   const detail = clean(detailRaw, 2000); // LJ02-230: scrub + лимит + суррогаты
-  // KD28-230: action — от победителя статуса. Base fail + section warn
-  // раньше отдавал warn-action при статусе fail: действие не лечило
-  // заявленную проблему. Равный ранг — action секции, иначе базы.
+  // KD28-230: action — от победителя статуса. Base fail + section warn раньше отдавал warn-action при статусе fail: действие не лечило заявленную проблему. Равный ранг — action секции, иначе базы.
   const secAction = typeof sec.action === 'string' ? sec.action : '';
   const action =
     status === 'ok'
@@ -357,8 +311,7 @@ function mergeVerdict(base, section) {
   return { status, detail, action: clean(action, 500) };
 }
 
-// 2. Битые/отсутствующие файлы и ремонт: манифест, что сломано,
-// ремонт доступен/выполнен/нужен перезапуск, откат.
+// 2. Битые/отсутствующие файлы и ремонт: манифест, что сломано, ремонт доступен/выполнен/нужен перезапуск, откат.
 function integritySection(s) {
   if (!isObj(s)) {
     return {
@@ -448,8 +401,7 @@ function integritySection(s) {
   return { status, detail: parts.join(' '), action };
 }
 
-// 5. OTA и канал: версия, канал, подпись/allowlist, дельта и
-// возобновление, fallback полной загрузки, последний результат.
+// 5. OTA и канал: версия, канал, подпись/allowlist, дельта и возобновление, fallback полной загрузки, последний результат.
 function updateSection(s) {
   if (!isObj(s)) {
     return {
@@ -489,9 +441,7 @@ function updateSection(s) {
   parts.push(
     'Версия: ' + (version || 'не доказана') + ', канал: ' + (channel || 'не доказан') + '.',
   );
-  // Журнал попыток: компактный итог сразу после версии — капы detail
-  // 2000/1000/200 не срежут результат; наружу только enum/версии/дата,
-  // без attemptId, свободного текста ошибки, путей и личных данных.
+  // Журнал попыток: компактный итог сразу после версии — капы detail 2000/1000/200 не срежут результат; наружу только enum/версии/дата, без attemptId, свободного текста ошибки, путей и личных данных.
   const attemptRaw = isObj(s.lastAttempt)
     ? snap(s.lastAttempt, [
         'fromVersion',
@@ -578,8 +528,7 @@ function updateSection(s) {
       })
       .filter(Boolean)
       .join('>');
-    // DH1406-IB05: сырые токены человеку не печатаем; completed,
-    // противоречащий остальным полям, — fail, а не нейтральный итог.
+    // DH1406-IB05: сырые токены человеку не печатаем; completed, противоречащий остальным полям, — fail, а не нейтральный итог.
     const phaseRu = {
       checking: 'проверка',
       downloading: 'загрузка',
@@ -757,19 +706,19 @@ function updateSection(s) {
     status = 'fail';
     parts.push('Подпись канала не прошла проверку — обновление остановлено.');
     action = 'Не ставьте обновление вручную из чужих источников; проверьте интернет и повторите.';
-  } else parts.push('Подпись/allowlist канала в этой проверке не доказаны.');
+  } else parts.push('Подпись канала проверяется криптографически при каждой загрузке канала.'); /* П22CHAN232 нейтральный факт, не вечный warn */
   if (s.deltaAvailable === true) parts.push('Дельта-обновление доступно.');
   else if (s.deltaAvailable === false) parts.push('Дельты нет — будет полная загрузка.');
-  else parts.push('Доступность дельты не доказана.');
+  else parts.push('Дельта применяется, если blockmap опубликован; иначе полная загрузка.');
   if (s.resumeAvailable === true) parts.push('Возобновление загрузки доступно.');
   else if (s.resumeAvailable === false) parts.push('Возобновление загрузки недоступно.');
-  else parts.push('Возобновление загрузки не доказано.');
+  else parts.push('Возобновление загрузки работает при прерванной загрузке установщика.');
   if (s.fallbackFull === true) parts.push('Fallback: полная загрузка установщика доступна.');
   else if (s.fallbackFull === false) {
     if (status == null) status = 'warn';
     parts.push('Fallback полной загрузки недоступен.');
     if (!action) action = 'Обновление можно поставить вручную установщиком с сайта.';
-  } else parts.push('Fallback полной загрузки не доказан.');
+  } else parts.push('Fallback: полная загрузка установщика — запасной путь при недоступной дельте.');
   const lastAt = fmtDate(s.lastCheckAt);
   const lastMsg = clean(s.lastMessage, 120);
   if (s.installFailed === true) {

@@ -6,8 +6,8 @@ const A13 = require('./section-a13.js');
 const Shot230 = require('./screenshot230.js');
 const OcrConsensus230 = require('./ocr-consensus230.js'); // П26DX-230 TL06
 const { createA13MainCore } = require('./section-a13-main-core.js');
-const { screenOwnerVerdict } = require('./section-a13-wn8-core230.js'); // П29QY29-QY01
-const { normalizeId, TANK_TRANSLIT } = require('./strict-num230.js'); // П29QY29-QY02
+const { screenOwnerVerdict } = require('./section-a13-wn8-core230.js');
+const { normalizeId, TANK_TRANSLIT, strictIsoMs } = require('./strict-num230.js');
 
 function createA13(deps) {
   const d = deps || {};
@@ -793,7 +793,7 @@ function createA13(deps) {
           now - lastSuccessAt < dupWindowMs &&
           (!lastPrelimCompat || compat(lastPrelimCompat.credits, lastPrelimCompat.tank))) ||
           prevList.some((e) => {
-            const at = e?.at ? Date.parse(e.at) : NaN;
+            const at = e?.at ? (strictIsoMs(e.at) ?? NaN) : NaN;
             return (
               e &&
               ownerProven(e.accountId, e.region) && // ПDH0426D16-UZ04 legacy без владельца и чужой регион не блокируют бой

@@ -1,3 +1,4 @@
+// biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
 // ipc-specs.js — вынесено из ipc-validate.js (ratchet ≤600): таблица
 // спецификаций аргументов IPC-каналов (реестр tools/ipc-registry.json).
 // API ipc-validate.js не меняется (реэкспорт IPC_SPECS/MAX_BIG_STRING).
@@ -156,7 +157,7 @@ const IPC_SPECS = {
   ] /* DH1804D16-ZGG01 ownerRegion IE02-230 третий аргумент preload/обработчика, арность=обработчик */,
   'search-clans': ['searchQuery', 'region?'], // П27FS-WG04 сырой ввод к нормализации поиска
   'search-players': ['searchQuery', 'region?'], // П27FS-WG04
-  'select-account': ['id', 'nickname', 'region?'], // FU2-230
+  'select-account': ['id', 'nickname?', 'region?'] /* П22SEL232 загрузка по ID без ника, ник придёт из account/info */, // FU2-230
   'wg-login': ['region?'],
   'wg-logout': NONE,
   'delete-all-data': NONE,

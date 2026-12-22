@@ -5,17 +5,16 @@
     module.exports = factory(require('./game-features-core.js'));
   else root.GameFeaturesCore2 = factory(root.GameFeaturesCore);
 })(typeof self !== 'undefined' ? self : this, (Core) => {
-  const { MIN_BATTLE_MS, NO_DATA, NO_REPLAYS, ONLY_REPLAYS, TANK_HASH, addBattle } = Core;
+  const { MIN_BATTLE_MS, NO_DATA, NO_REPLAYS, ONLY_REPLAYS, TANK_HASH, addBattle, pairOwnerOk } = Core;
   const { arrFrom, arrOrEmpty, boolLike, canonId, cleanReplayName, dateMs, dmgVal } = Core;
   const { fin, intIn, isArr, isNum, isStr, isValidDay, jStr, mMax, mRound, normResult } = Core; // WN01-WN03 канон исхода/урона
   const { newBucket, normTankId, nowMs, numIn, oKeys, pct2, pluralRu } = Core;
   const { round, seenOnce, str, tierOrNull, ymdLocal } = Core; /* DH0859D16-ZP03 sweep */
 
-  // ---------- П.4: взвод vs соло — только из реплеев ----------
-  // КАЧЕСТВО: взвод определяется по platoonId автора боя И наличию
-  // совзводного в той же команде (один platoonId без напарника в списке
-  // игроков — не взвод, а шум парсера). Без списка players — отказ.
-  function computePlatoonSplit(replays, accountId) {
+  // П.4 взвод vs соло: platoonId автора + совзводный той же команды.
+  function computePlatoonSplit(replays, accountId, region) {
+    // П21REG: чужая пара вне статистики, legacy своя.
+    var ownIdP = accountId && typeof accountId === 'object' ? accountId.accountId ?? accountId.account_id : accountId;
     var list = arrOrEmpty(replays);
     if (!list.length) return {
         available: false,
@@ -34,6 +33,7 @@
     var conflictArena = new Set(); var sigArena = new Map(); var arenaKeyYB = (r) => { var reg = isStr(r.region) ? r.region.trim().toLowerCase() : ''; if (reg === 'com') reg = 'na'; return canonId(r.arenaId) + '|' + (canonId(r.accountId) ?? '') + '|' + (['eu', 'na', 'asia', 'ru'] /* DH0026D17-ZKY05 ru — свой владелец */.includes(reg) ? reg : ''); }; // ПDH0759D16-YB06 тройка arena+account+регион
     list.forEach((r) => { if (!r || !isArr(r.players) || !r.players.length) return; var c = canonId(r.arenaId) == null ? null : arenaKeyYB(r); if (c == null) return; var sg = sigOf(r); var prev = sigArena.get(c); if (prev && ['res', 'dmg', 'at', 'players', 'tank', 'acc'].some((f) => prev[f] != null && sg[f] != null && prev[f] !== sg[f])) conflictArena.add(c); else if (!prev) sigArena.set(c, sg); else for (var f2 of Object.keys(sg)) if (prev[f2] == null) prev[f2] = sg[f2]; }); // WN03 конфликтный дубль arenaId — карантин целиком, не первый
     list.forEach((r) => {
+      if (r && typeof r === 'object' && !pairOwnerOk(r, accountId, region)) return; // П21REG
       if (!r || !isArr(r.players) || !r.players.length) {
         unknown++;
         return;
@@ -47,7 +47,7 @@
       var roomNumZIU = typeof r.roomTypeId === 'number' && Number.isFinite(r.roomTypeId) ? r.roomTypeId : isStr(r.roomTypeId) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(r.roomTypeId.trim()) ? Number(r.roomTypeId.trim()) : null; var trainReZIU = /(?<!не\s)(?<!не-)(?<!не)(?<!non-)(?<!non\s)(?<!non)(?<!not\s)(?:трениров|training)/i; var atMsZIU = preciseAt(r); if (atMsZIU == null && isStr(r.date)) { var dmZIU = Date.parse(r.date); atMsZIU = fin(dmZIU) ? dmZIU : null; } if (roomNumZIU === 2 || (isStr(r.roomType) && trainReZIU.test(r.roomType)) || (isStr(r.mode) && trainReZIU.test(r.mode)) || (r.roomTypeId != null && r.roomTypeId !== '' && (roomNumZIU == null || [0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54].indexOf(roomNumZIU) < 0)) || (isStr(r.roomType) && /^Тип \d+$/.test(r.roomType.trim())) || (atMsZIU != null && atMsZIU > nowMs() + 3600000)) { unknown++; return; } /* DH2114D16-ZIU01 тренировка/неизвестная комната/будущий бой — unknown, не взводная статистика, как карты/режимы RV */
       // ПРЕНД, C7: см. историю (size-limit dedup).
       var me = null;
-      var wantCanon = canonId(accountId ?? r.accountId);
+      var wantCanon = canonId(ownIdP ?? r.accountId);
       // LO07-230: первая строка своего игрока решает; поздний дубль
       // с другой командой не переворачивает solo/platoon (last-wins).
       r.players.forEach((p) => {

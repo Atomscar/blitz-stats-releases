@@ -30,113 +30,11 @@ const {
   TOAST_PENDING_FIELDS,
   toastPendingError,
   sanitizeToastPending,
+  badText,
+  REGIONS,
+  watchlistError,
+  recordBattleError,
 } = require('./ipc-validate-core230.js');
-function badText(v, max) {
-  const bad = typeof v !== 'string' || !v.trim() || v.length > max;
-  return bad || hasForbiddenChar(v) || !hasVisibleChar(v.trim());
-}
-const REGIONS = Object.freeze(['eu', 'na', 'asia']); // CL4: ru/com не храним молча как EU; ПDO12-230 заморожен
-function isPosId(v) {
-  if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0;
-  return typeof v === 'string' && /^[1-9]\d{0,15}$/.test(v) && Number.isSafeInteger(Number(v));
-}
-// AC3: вотчлист — каждый элемент объект с положительным id, непустым
-// ником и регионом из списка; [null]/отрицательный id/левый регион —
-// отказ валидатора, а не исключение в обработчике.
-function watchlistError(value) {
-  if (!Array.isArray(value)) return 'ожидался массив вотчлиста';
-  if (value.length > 10) return 'в вотчлисте максимум 10 игроков';
-  const budget = payloadBudgetError(value);
-  if (budget) return budget;
-  const seenIds = new Set();
-  for (const e of value) {
-    if (!isObj(e)) return 'элемент вотчлиста должен быть объектом';
-    // ПDK3-230 (DK10): только известные поля — лишнее (apiKey и т.п.)
-    // не едет в store через вотчлист, как уже закрыто в saveGoal.
-    for (const k of Object.keys(e)) {
-      if (!['account_id', 'accountId', 'nickname', 'name', 'region'].includes(k))
-        return 'лишнее поле вотчлиста: ' + msgLabel(k);
-    }
-    // ПEN1-230 (EN02): противоречивые alias — отказ.
-    if (e.account_id != null && !isPosId(e.account_id))
-      return 'account_id вотчлиста должен быть положительным целым';
-    if (e.accountId != null && !isPosId(e.accountId))
-      return 'account_id вотчлиста должен быть положительным целым';
-    if (e.account_id != null && e.accountId != null && Number(e.account_id) !== Number(e.accountId))
-      return 'противоречивые account_id/accountId в вотчлисте';
-    if (!isPosId(e.account_id != null ? e.account_id : e.accountId))
-      return 'account_id вотчлиста должен быть положительным целым';
-    // П25CV-QQ02: идентичность вотчлиста — регион+id (AP5), как ядро
-    // и web; запись без региона дублирует явный регион того же id (LF06).
-    const idNum = String(Number(e.account_id != null ? e.account_id : e.accountId));
-    const regKey =
-      typeof e.region === 'string'
-        ? e.region.trim().toLowerCase().replace(/^com$/, 'na')
-        : ''; /* DH0744D16-WZ04 канон региона вотчлиста как обработчик */
-    const idKey = regKey + ':' + idNum;
-    if (
-      seenIds.has(idKey) ||
-      seenIds.has(':' + idNum) ||
-      (regKey === '' && [...seenIds].some((k) => k.endsWith(':' + idNum)))
-    )
-      return 'дубликат account_id в вотчлисте';
-    seenIds.add(idKey);
-    if (e.nickname != null && e.name != null && e.nickname !== e.name)
-      return 'противоречивые nickname/name в вотчлисте';
-    const name = e.nickname != null ? e.nickname : e.name;
-    // ПEN1-230 (EN01): ник как validateNickname (bidi/newline/zero-width).
-    // JW12-230: ' nick ' не едет в store сырым — норма не выбрасывается.
-    if (validateNickname(name) === null || validateNickname(name) !== name)
-      return 'ник вотчлиста должен быть непустой строкой до 64 символов';
-    if (
-      e.region != null &&
-      !(typeof e.region === 'string' && (e.region.trim() === '' || REGIONS.includes(regKey)))
-    )
-      return 'неизвестный регион вотчлиста'; /* DH0744D16-WZ04 EU/com как обработчик */
-  }
-  return null;
-}
-// AC4: ручной бой — урон в человеческих границах (потолок с запасом
-// выше рекордов Blitz), win только boolean, танк короткой строкой.
-function recordBattleError(value) {
-  if (!isObj(value)) return 'ожидался объект боя';
-  const budget = payloadBudgetError(value);
-  if (budget) return budget;
-  // CL6d: только известные поля; frags/xp в человеческих границах.
-  for (const k of Object.keys(value)) {
-    if (!['win', 'damage', 'tank', 'recordId', 'frags', 'xp'].includes(k))
-      return 'лишнее поле боя: ' + msgLabel(k);
-  }
-  if (
-    value.frags != null &&
-    !(Number.isInteger(value.frags) && value.frags >= 0 && value.frags <= 7)
-  )
-    return 'frags боя вне диапазона 0..7';
-  if (value.xp != null && !(Number.isInteger(value.xp) && value.xp >= 0 && value.xp <= 100000))
-    return 'xp боя вне диапазона 0..100000';
-  // ПAP-230: {} не записывает ложное поражение — исход боя обязателен.
-  if (typeof value.win !== 'boolean') return 'win должен быть boolean';
-  // Урон — целое (числом или цифровой строкой из формы); дробный
-  // обработчик молча урезал бы parseInt'ом.
-  if (value.damage != null && value.damage !== '') {
-    const dmgOk =
-      (typeof value.damage === 'number' &&
-        Number.isInteger(value.damage) &&
-        value.damage >= 0 &&
-        value.damage <= 30000) ||
-      (typeof value.damage === 'string' &&
-        /^\d+$/.test(value.damage.trim()) &&
-        Number(value.damage) <= 30000);
-    if (!dmgOk) return 'урон боя вне диапазона 0..30000';
-  }
-  // ПEN1-230 (EN06): bidi/newline tank и recordId — отказ.
-  // П26DR-SP03: tank:'' из UI = отсутствие танка (как null целиком),
-  // а не битое название: ручная запись боя не отклоняется всегда.
-  if (value.tank != null && value.tank !== '' && badText(value.tank, 60))
-    return 'название танка недопустимо';
-  if (value.recordId != null && badText(value.recordId, 64)) return 'recordId недопустим';
-  return null;
-}
 // AC4b: цель — id обязателен, target конечный и в разумных границах,
 // метрика из списка UI, заголовок короткий.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие/bidi вырезаются намеренно, как normalizeGoal
@@ -708,14 +606,19 @@ function checkArg(spec, value, channel, mode) {
       }
       if (value.percent === undefined && value.detail === undefined)
         return 'ожидалось число или объект {percent,detail}';
+      // QC 22 Dec 14:51: percent=null — честно неизвестный процент
+      // (0 байт к скачиванию, сборка из кэша); без этого push с
+      // неизвестным процентом молча отклонялся и подпись этапа не
+      // доходила до интерфейса.
       if (
         value.percent !== undefined &&
+        value.percent !== null &&
         (typeof value.percent !== 'number' ||
           !Number.isFinite(value.percent) ||
           value.percent < 0 ||
           value.percent > 100)
       )
-        return 'percent должен быть в диапазоне 0..100';
+        return 'percent должен быть в диапазоне 0..100 или null';
       // IG07-230: cap длины detail ДО forbidden-скана.
       if (typeof value.detail === 'string' && value.detail.length > 512)
         return 'detail длиннее 512 символов';

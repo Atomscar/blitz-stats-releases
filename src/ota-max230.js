@@ -310,6 +310,27 @@ const decodeYamlQuotedZKZ = (v /* DH0026D17-ZKZ01 YAML-escape значения, 
     : v.length >= 2 && v[0] === "'" && v.endsWith("'")
       ? v.slice(1, -1).replace(/''/g, "'")
       : v;
+// Префиксы скаляра YAML (якорь &a, тег) — одна грамматика на процент,
+// версию и дату канала (P3 QC 22 Dec 2026 17:05 CET: узкий regex пары
+// монотонности блокировал валидный комментарий/якорь). Тип тега судит
+// вызывающий: процент — !!int/!!float, строка — !!str.
+function stripYamlScalarPrefixes232(v) {
+  const tags = [];
+  let rest = String(v == null ? '' : v).trim();
+  for (let i = 0; i < 3; i++) {
+    const m = rest.match(/^(&[A-Za-z0-9_-]+|!{1,2}[A-Za-z][A-Za-z0-9_-]*)\s+/);
+    if (!m) break;
+    if (m[1][0] === '!') tags.push(m[1]);
+    rest = rest.slice(m[0].length).trim();
+  }
+  return { value: rest, tags };
+}
+// Строковый скаляр канала (version/releaseDate): чужой тег — null.
+function decodeChannelStringScalar232(raw) {
+  const { value, tags } = stripYamlScalarPrefixes232(raw);
+  if (tags.some((t) => t !== '!!str')) return null;
+  return decodeYamlQuotedZKZ(value).trim() || null;
+}
 function classifyStagingPercentage(raw) {
   if (raw == null || (typeof raw === 'string' && raw.trim() === '')) {
     return { kind: 'absent', pct: null, message: '' };
@@ -320,19 +341,10 @@ function classifyStagingPercentage(raw) {
     // П23BO-FV08: валидные YAML-формы — anchor (&a 50), тег (!!int 50),
     // hex/octal/binary читает и js-yaml. DH1719-LP05: underscore-формы
     // (1_00) у js-yaml — строки, не числа; '50.' — число 50.
-    let v = raw.trim();
-    for (let i = 0; i < 3; i++) {
-      // П24AZ-MA09: тег !!str делает значение строкой, кастомный !foo
-      // js-yaml отвергает — числом остаётся только !!int/!!float.
-      const tag = v.match(/^(!{1,2}[A-Za-z][A-Za-z0-9_-]*)\s+/);
-      if (tag && tag[1] !== '!!int' && tag[1] !== '!!float') {
-        v = '';
-        break;
-      }
-      const stripped = v.replace(/^(?:&[A-Za-z0-9_-]+|!!(?:int|float))\s+/, '');
-      if (stripped === v) break;
-      v = stripped.trim();
-    }
+    // П24AZ-MA09: тег !!str делает значение строкой, кастомный !foo
+    // js-yaml отвергает — числом остаётся только !!int/!!float.
+    const stripped232 = stripYamlScalarPrefixes232(raw);
+    let v = stripped232.tags.some((t) => t !== '!!int' && t !== '!!float') ? '' : stripped232.value;
     // П28ND28-ND01: !!int "50" / !!float '50.0' js-yaml читает числом —
     // кавычки после тега/якоря снимаются, как в парсере дельты и на сайте.
     v = decodeYamlQuotedZKZ(v).trim(); /* DH0026D17-ZKZ01 */
@@ -369,20 +381,25 @@ function classifyStagingPercentage(raw) {
   return { kind: 'valid', pct, message: '' };
 }
 
-// stagingPercentage из текста подписанного yml: только top-level
-// ключ, дубль ключа — invalid (YAML-дубль не должен молча решать,
-// кому уйдёт обновление), вложенный под чужим ключом — не считается.
-function stagingFromYmlText(text) {
+// Top-level скаляр подписанного yml одной грамматикой YAML для всех
+// ключей канала (stagingPercentage, version, releaseDate — P3 QC
+// 22 Dec 2026 17:05 CET): комментарий, якорь/alias, тег, кавычки,
+// explicit-ключ, flow, merge, block scalar читаются одинаково;
+// дубль/битый документ/пустое — invalid. Возврат {kind, value, reason}.
+function channelTopScalar232(text, key) {
   const lines = String(text || '')
     .replace(/^\uFEFF/, '')
     .split(/\r\n|\r|\n/);
+  const keyRe232 = (src, flags) => new RegExp(src.replaceAll('@KEY@', key), flags);
+  const bad232 = (reason) => ({ kind: 'invalid', value: null, reason });
+  const blockKeyRe232 = keyRe232(String.raw`^['"]?@KEY@['"]?\s*:(?:\s+((?:\S(?:.*\S)?)?)\s*|\s*)$`);
+  const flowKeyRe232 = keyRe232(
+    String.raw`^(?:(?:!!?[^\s{[\],]+|&[^\s{[\],]+)\s+){0,2}(@KEY@|<<)\s*:(?:\s+|(?=[,}]))`,
+  );
   let found = null;
   let duplicates = 0;
-  // DH1459-IX04: YAML-anchor скаляры (x: &a 0) для alias
-  // stagingPercentage: *a — паритет парсера дельты.
-  // DH0206D17-ZLY01: переопределение anchor — alias видит последнее
-  // определение перед собой (семантика js-yaml), а не первое в документе:
-  // реестр хранит все определения, разрешение — по позиции alias.
+  // DH1459-IX04/DH0206D17-ZLY01: anchor-скаляры для alias; переопределение
+  // anchor — alias видит последнее определение перед собой (js-yaml).
   const anchors = new Map();
   const noteAnchorZLY = (map, name, entry) => {
     if (!map.has(name)) map.set(name, []);
@@ -407,15 +424,14 @@ function stagingFromYmlText(text) {
         line: idx,
       });
   });
-  /* DH1906D16-ZHD01 merge/explicit staging разрешается как js-yaml и
-     delta-парсер: явный ключ важнее merge, в merge-списке первый
-     источник со staging побеждает, неизвестный alias — invalid. */
+  /* DH1906D16-ZHD01 merge/explicit как js-yaml: явный ключ важнее merge,
+     в merge-списке первый источник с ключом побеждает, alias-битый — invalid. */
   let mergedValue = null;
   let mergeSeen = false;
   let mergeBad = false;
   const mapAnchors = new Map();
-  const stagingInFlowMap = (text, atLine, atPos) => {
-    const entries = flowStaging(text);
+  const keyInFlowMap = (text, atLine, atPos) => {
+    const entries = flowKeyEntries(text);
     const explicit = entries.filter((e) => e.kind === 'value');
     if (explicit.length > 1) return { bad: true };
     if (explicit.length === 1) return { value: explicit[0].value };
@@ -464,7 +480,7 @@ function stagingFromYmlText(text) {
       }
       return { value: foundMerge };
     }
-    if (value.startsWith('{') && value.endsWith('}')) return stagingInFlowMap(value, atLine, atPos);
+    if (value.startsWith('{') && value.endsWith('}')) return keyInFlowMap(value, atLine, atPos);
     const alias = value.match(/^\*([A-Za-z0-9_-]+)$/);
     if (alias) {
       const anchor = anchorAtZLY(mapAnchors, alias[1], atLine, atPos); // ZLY02
@@ -518,10 +534,15 @@ function stagingFromYmlText(text) {
   // DH1719-LP04: паритет с js-yaml — таб в отступе и второй документ
   // ('---' не в начале, содержимое после '...') js-yaml отвергает:
   // гейт fail-closed invalid, а не absent/valid по второму документу.
-  const nbspStagingZJZ =
-    /(?:^|[{,])[ \t]*(?:(?:!!?\S+|&\S+)[ \t]+){0,2}['"]?stagingPercentage['"]?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]|[ \t]*:[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+['"]?stagingPercentage|^[ \t]*\?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+|[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+)['"]?stagingPercentage|(?:^|[{,])[ \t]*<<(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*\"[^\"]*staging[^\"]*\"[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]/m.test(
-      lines.join('\n'),
-    ); /* DH2246D16-ZJZ05 NBSP/юникод-пробел разделителем staging — не YAML-пробел js-yaml, invalid как таб */
+  const n232 = String.raw`[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]`; // NBSP-класс ZJZ05
+  const nbspKeyZJZ = new RegExp(
+    String.raw`(?:^|[{,])[ \t]*(?:(?:!!?\S+|&\S+)[ \t]+){0,2}['"]?@KEY@['"]?(?:${n232}+:|[ \t]*:${n232}|[ \t]*:[ \t]+(?:!!?\S+|&\S+)${n232})|^[ \t]*${n232}+['"]?@KEY@|^[ \t]*\?(?:${n232}+|[ \t]+(?:!!?\S+|&\S+)${n232}+)['"]?@KEY@|(?:^|[{,])[ \t]*<<(?:${n232}+:|[ \t]*:${n232})|^[ \t]*\"[^\"]*@SUB@[^\"]*\"[ \t]*:${n232}`
+      .replaceAll('@KEY@', key)
+      .replaceAll('@SUB@', key === 'stagingPercentage' ? 'staging' : key),
+    'm',
+  ).test(
+    lines.join('\n'),
+  ); /* DH2246D16-ZJZ05 NBSP/юникод-пробел разделителем staging — не YAML-пробел js-yaml, invalid как таб */
   const badDoc = (() => {
     let seenContent = false;
     let ended = false;
@@ -586,14 +607,9 @@ function stagingFromYmlText(text) {
     }
     return false;
   })();
-  if (badDoc || nbspStagingZJZ)
+  if (badDoc || nbspKeyZJZ)
     /* DH2246D16-ZJZ05 */
-    return {
-      kind: 'invalid',
-      pct: null,
-      message:
-        'В канале обновлений документ YAML задан некорректно (отступ табом или несколько документов) — обновление остановлено, обратитесь к разработчику.',
-    };
+    return bad232('bad-doc');
   // CD-HB03: равномерно отступленный документ — валидный YAML: top-level
   // это минимальный отступ непустых строк, глубже — вложенное.
   let minIndent = Infinity;
@@ -626,7 +642,7 @@ function stagingFromYmlText(text) {
   // П24AZ-MA09: flow-ключи считаются только на глубине 1 верхнего
   // mapping: вложенный stagingPercentage внутри files:[{...}] — не
   // top-level и rollout не останавливает (паритет js-yaml).
-  const flowStaging = (text) => {
+  const flowKeyEntries = (text) => {
     const values = [];
     let depth = 0;
     let quote = null;
@@ -645,8 +661,7 @@ function stagingFromYmlText(text) {
               ? text.slice(i).match(/^"((?:[^"\\]|\\.)*)"\s*:(?:\s+|(?=[,}]))/)
               : text.slice(i).match(/^'((?:[^']|'')*)'\s*:(?:\s+|(?=[,}]))/); // ПDH0626D16-XE02 flow без пробела — не ключ
           const qm =
-            dqk &&
-            (ch === '"' ? decodeDqKey(dqk[1]) : dqk[1].replace(/''/g, "'")) === 'stagingPercentage'
+            dqk && (ch === '"' ? decodeDqKey(dqk[1]) : dqk[1].replace(/''/g, "'")) === key
               ? dqk
               : null;
           if (qm) {
@@ -662,14 +677,10 @@ function stagingFromYmlText(text) {
       }
       if (ch === '{' || ch === '[') depth++;
       else if (ch === '}' || ch === ']') depth--;
-      else if (depth === 1 && (ch === 's' || ch === '<' || ch === '!' || ch === '&')) {
+      else if (depth === 1 && (ch === key[0] || ch === '<' || ch === '!' || ch === '&')) {
         // П26DQ-SS01: тег/якорь перед ключом (!!str stagingPercentage,
         // &a stagingPercentage) — тот же ключ js-yaml, не absent.
-        const km = text
-          .slice(i)
-          .match(
-            /^(?:(?:!!?[^\s{[\],]+|&[^\s{[\],]+)\s+){0,2}(stagingPercentage|<<)\s*:(?:\s+|(?=[,}]))/,
-          ); // ПDH0626D16-XE02
+        const km = text.slice(i).match(flowKeyRe232); // ПDH0626D16-XE02
         const prev = text.slice(0, i).trimEnd().slice(-1);
         if (km && (prev === '{' || prev === ',')) {
           const rest = text.slice(i + km[0].length);
@@ -716,7 +727,7 @@ function stagingFromYmlText(text) {
       /^\s*[^#\n]*?:\s+(?:!!?[^\s]+\s+)?&([A-Za-z0-9_-]+)\s+(\{.*\})\s*(?:#.*)?$/,
     );
     if (flowAnchor) {
-      const r = stagingInFlowMap(flowAnchor[2], idx, null);
+      const r = keyInFlowMap(flowAnchor[2], idx, null);
       noteAnchorZLY(mapAnchors, flowAnchor[1], {
         value: r.bad ? undefined : r.value,
         line: idx,
@@ -740,7 +751,7 @@ function stagingFromYmlText(text) {
     let bad = false;
     for (const bl of blockLines) {
       if (bl.ind !== blockMin) continue;
-      const kv = bl.text.match(/^['"]?stagingPercentage['"]?\s*:(?:\s+((?:\S(?:.*\S)?)?)\s*|\s*)$/);
+      const kv = bl.text.match(blockKeyRe232);
       if (kv) {
         if (value != null) bad = true;
         value = kv[1] == null ? '' : kv[1];
@@ -776,10 +787,12 @@ function stagingFromYmlText(text) {
   };
   // CD-HB03: многострочный flow-mapping верхнего уровня читается целиком.
   const wholeTrimmed = stripFlowPrefix(lines.join('\n').trim());
+  let inFlow232 = false;
   if (wholeTrimmed.startsWith('{')) {
+    inFlow232 = true;
     /* DH1906D16-ZHD01 якоря карт внутри flow-документа */
     for (const am of wholeTrimmed.matchAll(/&([A-Za-z0-9_-]+)\s+(\{[^{}]*\})/g)) {
-      const r = stagingInFlowMap(am[2], null, am.index);
+      const r = keyInFlowMap(am[2], null, am.index);
       noteAnchorZLY(mapAnchors, am[1], {
         value: r.bad ? undefined : r.value,
         line: 0,
@@ -787,7 +800,7 @@ function stagingFromYmlText(text) {
         bad: !!r.bad,
       }); // ZLY02
     }
-    for (const entry of flowStaging(wholeTrimmed)) {
+    for (const entry of flowKeyEntries(wholeTrimmed)) {
       if (entry.kind === 'merge') {
         noteMerge(entry.value, null, entry.pos);
         continue;
@@ -808,190 +821,164 @@ function stagingFromYmlText(text) {
         noteValue(defs.length ? defs[defs.length - 1][1] : '');
       } else noteValue(flowValue);
     }
-    if (mergeBad || duplicates > 1 || found === '') {
-      return {
-        kind: 'invalid',
-        pct: null,
-        message:
-          'В канале обновлений stagingPercentage задан некорректно — обновление остановлено, обратитесь к разработчику.',
-      };
-    }
-    if (duplicates === 1) return classifyStagingPercentage(found);
-    if (mergeSeen && mergedValue != null)
-      return mergedValue === ''
-        ? {
-            kind: 'invalid',
-            pct: null,
-            message:
-              'В канале обновлений stagingPercentage задан без значения — обновление остановлено, обратитесь к разработчику.',
+  } else
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      if (!line.trim() || /^\s*#/.test(line)) continue;
+      if (line.match(/^[ \t]*/)[0].length > minIndent) continue;
+      const trimmed = stripFlowPrefix(line.trim()); // П27HL-YI01: префиксы и построчно
+      // IX28: flow-mapping {stagingPercentage: 0, ...} виден.
+      if (trimmed.startsWith('{')) {
+        // DH1009-EM01: merge-key в flow-форме — fail-closed invalid;
+        // KZ01-230: дубль в одной строке тоже invalid. П24AZ-MA09: только
+        // глубина 1, вложенные ключи top-level не считаются.
+        for (const entry of flowKeyEntries(trimmed)) {
+          if (entry.kind === 'merge') noteMerge(entry.value, li); /* DH1906D16-ZHD01 */
+          else noteValue(entry.value, li);
+        }
+        continue;
+      }
+      // KZ03/DH1009-EM01: explicit key и merge-key `<<: *a` могут нести
+      // stagingPercentage (rollout-stop) — fail-closed invalid, не absent.
+      // П26DQ-SS01: тег/якорь перед ключом его не прячет; дубль plain+tagged — invalid.
+      const keyLine = trimmed.replace(
+        keyRe232(String.raw`^(?:(?:!!?[^\s]+|&[^\s]+)\s+){1,2}(?=['"]?@KEY@['"]?\s*:|")`),
+        '',
+      ); // П29OR29-OR01: тег/якорь и перед dq-ключом с escape
+      const mergeLineZHD = keyLine.match(/^<<\s*:\s*(.*)$/); /* DH1906D16-ZHD01 */
+      const explMergeZHD = keyLine.match(/^\?\s+<<\s*(?::\s*(.*))?$/);
+      if (mergeLineZHD || explMergeZHD) {
+        let mergeRaw = mergeLineZHD ? mergeLineZHD[1] : explMergeZHD[1];
+        if (mergeRaw == null || !mergeRaw.trim()) {
+          const nx = li + 1 < lines.length ? lines[li + 1].trim().match(/^:\s*(.*)$/) : null;
+          if (nx) {
+            mergeRaw = nx[1];
+            li++;
           }
-        : classifyStagingPercentage(mergedValue);
-    return { kind: 'absent', pct: null, message: '' };
-  }
-  for (let li = 0; li < lines.length; li++) {
-    const line = lines[li];
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-    if (line.match(/^[ \t]*/)[0].length > minIndent) continue;
-    const trimmed = stripFlowPrefix(line.trim()); // П27HL-YI01: префиксы и построчно
-    // IX28: flow-mapping {stagingPercentage: 0, ...} виден.
-    if (trimmed.startsWith('{')) {
-      // DH1009-EM01: merge-key в flow-форме — fail-closed invalid;
-      // KZ01-230: дубль в одной строке тоже invalid. П24AZ-MA09: только
-      // глубина 1, вложенные ключи top-level не считаются.
-      for (const entry of flowStaging(trimmed)) {
-        if (entry.kind === 'merge') noteMerge(entry.value, li); /* DH1906D16-ZHD01 */
-        else noteValue(entry.value, li);
-      }
-      continue;
-    }
-    // KZ03/DH1009-EM01: explicit key и merge-key `<<: *a` могут нести
-    // stagingPercentage (rollout-stop) — fail-closed invalid, не absent.
-    // П26DQ-SS01: тег/якорь перед ключом его не прячет; дубль plain+tagged — invalid.
-    const keyLine = trimmed.replace(
-      /^(?:(?:!!?[^\s]+|&[^\s]+)\s+){1,2}(?=['"]?stagingPercentage['"]?\s*:|")/,
-      '',
-    ); // П29OR29-OR01: тег/якорь и перед dq-ключом с escape
-    const mergeLineZHD = keyLine.match(/^<<\s*:\s*(.*)$/); /* DH1906D16-ZHD01 */
-    const explMergeZHD = keyLine.match(/^\?\s+<<\s*(?::\s*(.*))?$/);
-    if (mergeLineZHD || explMergeZHD) {
-      let mergeRaw = mergeLineZHD ? mergeLineZHD[1] : explMergeZHD[1];
-      if (mergeRaw == null || !mergeRaw.trim()) {
-        const nx = li + 1 < lines.length ? lines[li + 1].trim().match(/^:\s*(.*)$/) : null;
-        if (nx) {
-          mergeRaw = nx[1];
-          li++;
         }
+        noteMerge(mergeRaw == null ? '' : mergeRaw, li);
+        continue;
       }
-      noteMerge(mergeRaw == null ? '' : mergeRaw, li);
-      continue;
-    }
-    const explStagingZHD = keyLine.match(
-      /^\?\s+(?:(?:!!?[^\s]+|&[^\s]+)\s+){0,2}['"]?stagingPercentage['"]?\s*(?::\s*(.*))?$/,
-    ); /* DH1906D16-ZHD01 explicit-ключ со значением */
-    if (explStagingZHD) {
-      let explRaw = explStagingZHD[1];
-      if (explRaw == null) {
-        const nx = li + 1 < lines.length ? lines[li + 1].trim().match(/^:\s*(.*)$/) : null;
-        if (nx) {
-          explRaw = nx[1];
-          li++;
+      const explKeyZHD = keyLine.match(
+        keyRe232(
+          String.raw`^\?\s+(?:(?:!!?[^\s]+|&[^\s]+)\s+){0,2}['"]?@KEY@['"]?\s*(?::\s*(.*))?$`,
+        ),
+      ); /* DH1906D16-ZHD01 explicit-ключ со значением */
+      if (explKeyZHD) {
+        let explRaw = explKeyZHD[1];
+        if (explRaw == null) {
+          const nx = li + 1 < lines.length ? lines[li + 1].trim().match(/^:\s*(.*)$/) : null;
+          if (nx) {
+            explRaw = nx[1];
+            li++;
+          }
         }
+        noteValue(explRaw == null ? '' : explRaw, li);
+        continue;
       }
-      noteValue(explRaw == null ? '' : explRaw, li);
-      continue;
-    }
-    // П29OR29-OR01: explicit dq-ключ с escape — то же значение, что plain.
-    const explDq = keyLine.match(
-      /^\?\s+(?:(?:!!?[^\s]+|&[^\s]+)\s+){0,2}"((?:[^"\\]|\\.)*)"\s*(?::\s*(.*))?$/,
-    );
-    if (explDq && decodeDqKey(explDq[1]) === 'stagingPercentage') {
-      let explRaw = explDq[2];
-      if (explRaw == null) {
-        const nx = li + 1 < lines.length ? lines[li + 1].trim().match(/^:\s*(.*)$/) : null;
-        if (nx) {
-          explRaw = nx[1];
-          li++;
-        }
-      }
-      noteValue(explRaw == null ? '' : explRaw, li);
-      continue;
-    }
-    // KZ02: double-quoted ключ с YAML-escape ("stagingPercentag\u0065")
-    // js-yaml декодирует в stagingPercentage — декодируем так же.
-    const dq = keyLine.match(/^"((?:[^"\\]|\\.)*)"\s*:(?:\s+((?:\S(?:.*\S)?)?)\s*|\s*)$/); // CD-HB03
-    if (dq) {
-      const decoded = decodeDqKey(dq[1]); // П29OR29-OR01: включая \UXXXXXXXX
-      if (decoded === 'stagingPercentage') noteValue(dq[2] == null ? '' : dq[2], li);
-      continue;
-    }
-    // IX28: key:value без пробела — не YAML-mapping.
-    const m = keyLine.match(/^['"]?stagingPercentage['"]?\s*:(?:\s+((?:\S(?:.*\S)?)?)\s*|\s*)$/); // CD-HB03
-    if (!m) continue;
-    // DH1459-IX04: block scalar (>- / | с цифрой на следующей
-    // отступленной строке) — паритет парсера дельты.
-    if (m[1] != null && /^[>|][+-]?\d?\s*(?:#.*)?$/.test(m[1].trim())) {
-      const parts = [];
-      while (li + 1 < lines.length) {
-        const next = lines[li + 1];
-        if (next.trim() && next.match(/^[ \t]*/)[0].length <= minIndent) break;
-        li++;
-        if (next.trim()) parts.push(next.trim());
-      }
-      noteValue(parts.join(' '), li);
-      continue;
-    }
-    // П24AZ-MA09 + П28ND28-ND02: отступленный скаляр следующей строкой
-    // (пустое значение, только тег/якорь или plain-продолжение «5»+«0»)
-    // — то же значение, что видит js-yaml; пустые/комментарии между
-    // ключом и скаляром его не отменяют, следующий top-level не съедается.
-    let plainValue = m[1] == null || /^\s*#/.test(m[1]) ? '' : m[1];
-    // DH0206D17-ZLY05: тег !!int/!!float без скаляра на строке ключа и
-    // plain-скаляр следующей строкой js-yaml отвергает; кавычечный
-    // скаляр следующей строкой валиден и читается как раньше.
-    const tagOnlyZLY = plainValue
-      .trim()
-      .replace(/\s+#.*$/, '')
-      .match(
-        /^(?:(?:&[A-Za-z0-9_-]+|!!(?:int|float))\s+){0,1}!!(?:int|float)(?:\s+&[A-Za-z0-9_-]+)?$/,
+      // П29OR29-OR01: explicit dq-ключ с escape — то же значение, что plain.
+      const explDq = keyLine.match(
+        /^\?\s+(?:(?:!!?[^\s]+|&[^\s]+)\s+){0,2}"((?:[^"\\]|\\.)*)"\s*(?::\s*(.*))?$/,
       );
-    if (!plainValue.trim() || !/^[[{>|'"]/.test(plainValue.trim())) {
-      for (;;) {
-        let j = li + 1;
-        while (j < lines.length && (!lines[j].trim() || /^\s*#/.test(lines[j]))) j++;
-        if (j >= lines.length || lines[j].match(/^[ \t]*/)[0].length <= minIndent) break;
-        li = j;
-        plainValue = plainValue.trim() ? plainValue + ' ' + lines[li].trim() : lines[li].trim();
+      if (explDq && decodeDqKey(explDq[1]) === key) {
+        let explRaw = explDq[2];
+        if (explRaw == null) {
+          const nx = li + 1 < lines.length ? lines[li + 1].trim().match(/^:\s*(.*)$/) : null;
+          if (nx) {
+            explRaw = nx[1];
+            li++;
+          }
+        }
+        noteValue(explRaw == null ? '' : explRaw, li);
+        continue;
       }
-      // Block scalar заголовком следующей строки — как тот же заголовок
-      // на строке ключа выше (содержимое склеено продолжением).
-      plainValue = plainValue.replace(/^[>|][+-]?\d?\s+(?=\S)/, '');
-      if (tagOnlyZLY) {
-        const contZLY = plainValue
-          .trim()
-          .replace(/^(?:(?:&[A-Za-z0-9_-]+|!!(?:int|float))\s+)+/, '');
-        if (contZLY && !/^['">|]/.test(contZLY)) plainValue = ''; // ZLY05 invalid
+      // KZ02: double-quoted ключ с YAML-escape ("stagingPercentag\u0065")
+      // js-yaml декодирует в stagingPercentage — декодируем так же.
+      const dq = keyLine.match(/^"((?:[^"\\]|\\.)*)"\s*:(?:\s+((?:\S(?:.*\S)?)?)\s*|\s*)$/); // CD-HB03
+      if (dq) {
+        const decoded = decodeDqKey(dq[1]); // П29OR29-OR01: включая \UXXXXXXXX
+        if (decoded === key) noteValue(dq[2] == null ? '' : dq[2], li);
+        continue;
       }
+      // IX28: key:value без пробела — не YAML-mapping.
+      const m = keyLine.match(blockKeyRe232); // CD-HB03
+      if (!m) continue;
+      // DH1459-IX04: block scalar (>- / | с цифрой на следующей
+      // отступленной строке) — паритет парсера дельты.
+      if (m[1] != null && /^[>|][+-]?\d?\s*(?:#.*)?$/.test(m[1].trim())) {
+        const parts = [];
+        while (li + 1 < lines.length) {
+          const next = lines[li + 1];
+          if (next.trim() && next.match(/^[ \t]*/)[0].length <= minIndent) break;
+          li++;
+          if (next.trim()) parts.push(next.trim());
+        }
+        noteValue(parts.join(' '), li);
+        continue;
+      }
+      // П24AZ-MA09 + П28ND28-ND02: отступленный скаляр следующей строкой
+      // (пустое значение, только тег/якорь или plain-продолжение «5»+«0»)
+      // — то же значение, что видит js-yaml; пустые/комментарии между
+      // ключом и скаляром его не отменяют, следующий top-level не съедается.
+      let plainValue = m[1] == null || /^\s*#/.test(m[1]) ? '' : m[1];
+      // DH0206D17-ZLY05: тег !!int/!!float без скаляра на строке ключа и
+      // plain-скаляр следующей строкой js-yaml отвергает; кавычечный
+      // скаляр следующей строкой валиден и читается как раньше.
+      const tagOnlyZLY = plainValue
+        .trim()
+        .replace(/\s+#.*$/, '')
+        .match(
+          /^(?:(?:&[A-Za-z0-9_-]+|!!(?:int|float))\s+){0,1}!!(?:int|float)(?:\s+&[A-Za-z0-9_-]+)?$/,
+        );
+      if (!plainValue.trim() || !/^[[{>|'"]/.test(plainValue.trim())) {
+        for (;;) {
+          let j = li + 1;
+          while (j < lines.length && (!lines[j].trim() || /^\s*#/.test(lines[j]))) j++;
+          if (j >= lines.length || lines[j].match(/^[ \t]*/)[0].length <= minIndent) break;
+          li = j;
+          plainValue = plainValue.trim() ? plainValue + ' ' + lines[li].trim() : lines[li].trim();
+        }
+        // Block scalar заголовком следующей строки — как тот же заголовок
+        // на строке ключа выше (содержимое склеено продолжением).
+        plainValue = plainValue.replace(/^[>|][+-]?\d?\s+(?=\S)/, '');
+        if (tagOnlyZLY) {
+          const contZLY = plainValue
+            .trim()
+            .replace(/^(?:(?:&[A-Za-z0-9_-]+|!!(?:int|float))\s+)+/, '');
+          if (contZLY && !/^['">|]/.test(contZLY)) plainValue = ''; // ZLY05 invalid
+        }
+      }
+      noteValue(plainValue, li);
     }
-    noteValue(plainValue, li);
-  }
-  if (mergeBad) {
-    return {
-      kind: 'invalid',
-      pct: null,
-      message:
-        'В канале обновлений stagingPercentage задан некорректно — обновление остановлено, обратитесь к разработчику.',
-    };
-  }
-  if (duplicates === 0) {
-    if (mergeSeen && mergedValue != null) {
-      if (mergedValue === '')
-        return {
-          kind: 'invalid',
-          pct: null,
-          message:
-            'В канале обновлений stagingPercentage задан без значения — обновление остановлено, обратитесь к разработчику.',
-        };
-      return classifyStagingPercentage(mergedValue); /* DH1906D16-ZHD01 */
-    }
-    return { kind: 'absent', pct: null, message: '' };
-  }
-  if (duplicates > 1) {
-    return {
-      kind: 'invalid',
-      pct: null,
-      message:
-        'В канале обновлений stagingPercentage задан несколько раз — обновление остановлено, обратитесь к разработчику.',
-    };
-  }
-  if (found === '') {
-    return {
-      kind: 'invalid',
-      pct: null,
-      message:
-        'В канале обновлений stagingPercentage задан без значения — обновление остановлено, обратитесь к разработчику.',
-    };
-  }
-  return classifyStagingPercentage(found);
+  // Финал один на flow и block; причины поименно для текстов выше.
+  if (mergeBad || (inFlow232 && (duplicates > 1 || found === ''))) return bad232('invalid');
+  if (duplicates > 1) return bad232('duplicate');
+  if (duplicates === 1)
+    return found === '' ? bad232('empty') : { kind: 'value', value: found, reason: null };
+  if (mergeSeen && mergedValue != null)
+    return mergedValue === ''
+      ? bad232('empty')
+      : { kind: 'value', value: mergedValue, reason: null }; /* DH1906D16-ZHD01 */
+  return { kind: 'absent', value: null, reason: null };
+}
+
+// stagingPercentage: та же грамматика, тексты отказа как раньше.
+function stagingFromYmlText(text) {
+  const r = channelTopScalar232(text, 'stagingPercentage');
+  if (r.kind === 'value') return classifyStagingPercentage(r.value);
+  if (r.kind === 'absent') return { kind: 'absent', pct: null, message: '' };
+  const what =
+    {
+      'bad-doc': 'документ YAML задан некорректно (отступ табом или несколько документов)',
+      duplicate: 'stagingPercentage задан несколько раз',
+      empty: 'stagingPercentage задан без значения',
+    }[r.reason] || 'stagingPercentage задан некорректно';
+  return {
+    kind: 'invalid',
+    pct: null,
+    message:
+      'В канале обновлений ' + what + ' — обновление остановлено, обратитесь к разработчику.',
+  };
 }
 
 module.exports = Object.freeze({
@@ -1000,6 +987,8 @@ module.exports = Object.freeze({
   downloadErrorRetryable,
   verifyChannelSignatureText,
   classifyStagingPercentage,
+  channelTopScalar232,
+  decodeChannelStringScalar232,
   stagingFromYmlText,
   stagedRolloutMessage,
   clampProgressPercent,

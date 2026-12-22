@@ -40,7 +40,7 @@ const ACCOUNT_SCOPED_FIELDS = Object.freeze({
   duo: null,
   clanStats: null,
   cmpSnapshots: null,
-  preliminaryBattles: [],
+  preliminaryBattles: [], expectedSamples: [], // П22ES232 сэмплы expected принадлежат владельцу store, как предварительные бои
   seasonArchive: [],
   sessionArchive: [],
   aiAnalysis: null,
@@ -50,7 +50,7 @@ const ACCOUNT_SCOPED_FIELDS = Object.freeze({
   aiAccountAnalysis: null,
   aiAccountError: null,
   aiCoach: null,
-  lastBattleTime: null,
+  lastBattleTime: null, lastBattleTimeCheckedAt: null, // П22LBT232 метка лёгкой проверки принадлежит аккаунту, как время последнего боя (читателя пока нет — чужому не переезжает)
   lastServerSnapsFetchAt: null,
   serverSnapsStatus: null, // ID05-230: статус снимков — тоже аккаунтный
   // ПCG5-230: топ танков и сессия принадлежат аккаунту, как история.
@@ -296,85 +296,38 @@ function resetAccountScoped(store, newId, newRegion) {
     }
   };
   if ((known && known !== next) || regionChanged) {
-    clearAll();
-    // П25CV-QO01 + П21LEG: legacy пол по голому ID — исторический eu:
-    // смена региона его не усыновляет чужим регионом и НЕ удаляет,
-    // запись остаётся владельцу eu (парный ключ прежнего региона цел).
+    clearAll(); // П21LEG: голый legacy пол — eu, смена региона не удаляет и не усыновляет
   } else if (known === next) {
     cleanForeignLabels();
   } else if (!known) {
-    // П21UNM232: доказательство того же владельца — метки внутри scoped-данных:
-    // все найденные владельцы = новый ID, регионы не чужие, хоть одна метка есть.
+    // П21UNM232: доказательство владельца — метки внутри данных (все = новый ID,
+    // регионы не чужие, хоть одна есть); вотчлист/взвод/клан/сравнение не доказательство.
     const evidenceOwners = new Set();
-    for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
-      // Вотчлист/взвод/клан/сравнение законно несут чужие ID — не доказательство.
-      if (['watchlist', 'duo', 'clanStats', 'cmpSnapshots'].includes(field)) continue;
-      scopedOwners(safeGet(s, field), evidenceOwners);
-    }
-    const provenOwn =
-      evidenceOwners.size === 1 &&
-      evidenceOwners.has(next) &&
-      !Object.keys(ACCOUNT_SCOPED_FIELDS).some((f) => hasForeignRegionLabel(safeGet(s, f)));
-    if (provenOwn) {
-      adoptedProven = true;
-      cleanForeignLabels();
-    } else {
-      // Недоказанное: непустые scoped-поля — в карантин поименно, не в нового
-      // владельца и не в небытие; seasonArchive живёт фильтром вида (П28JC-ZS06).
+    for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) if (!['watchlist', 'duo', 'clanStats', 'cmpSnapshots', 'expectedSamples'].includes(field)) scopedOwners(safeGet(s, field), evidenceOwners);
+    const provenOwn = evidenceOwners.size === 1 && evidenceOwners.has(next) && !Object.keys(ACCOUNT_SCOPED_FIELDS).some((f) => hasForeignRegionLabel(safeGet(s, f)));
+    if (provenOwn) { adoptedProven = true; cleanForeignLabels(); } else {
+      // Недоказанное непустое — в карантин поименно; seasonArchive живёт фильтром вида.
       const parked = {};
       for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
         if (field === 'seasonArchive') continue;
         const v = safeGet(s, field);
-        const empty =
-          v == null ||
-          v === 0 ||
-          (Array.isArray(v) && v.length === 0) ||
-          (typeof v === 'object' &&
-            !Array.isArray(v) &&
-            Object.keys(v).length === 0) ||
-          (field === 'dailyGoals' &&
-            v &&
-            typeof v === 'object' &&
-            !v.targetBattles &&
-            !v.targetWinrate);
+        const empty = v == null || v === 0 || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) || (field === 'dailyGoals' && v && typeof v === 'object' && !v.targetBattles && !v.targetWinrate);
         if (!empty) parked[field] = v;
       }
       if (Object.keys(parked).length) {
         const prevQ = safeGet(s, 'accountScopedQuarantine232');
-        const entries =
-          prevQ && Array.isArray(prevQ.entries) ? prevQ.entries.slice(-4) : [];
-        entries.push({
-          at: new Date().toISOString(),
-          reason: 'unmarked-owner',
-          fields: parked,
-        });
-        if (setField('accountScopedQuarantine232', { entries: entries })) {
-          for (const field of Object.keys(parked))
-            if (setField(field, emptyScoped(field))) {
-              cleared.push(field);
-              quarantined.push(field);
-            }
-        } else {
-          // Карантин не записался (frozen store) — данные не трогаем вовсе:
-          // молчаливая потеря хуже отложенного сброса, метку владельца не ставим.
-          return { changed: false, cleared: [], quarantined: [], adopted: false };
-        }
+        const entries = prevQ && Array.isArray(prevQ.entries) ? prevQ.entries.slice(-4) : [];
+        entries.push({ at: new Date().toISOString(), reason: 'unmarked-owner', fields: parked });
+        if (setField('accountScopedQuarantine232', { entries })) {
+          for (const field of Object.keys(parked)) if (setField(field, emptyScoped(field))) { cleared.push(field); quarantined.push(field); }
+        } else return { changed: false, cleared: [], quarantined: [], adopted: false }; // frozen: данные не трогаем, метку не ставим
       }
       cleanForeignLabels();
     }
   }
-  const ownerChanged =
-    safeGet(s, 'accountScopedOwnerId') !== id && setField('accountScopedOwnerId', id);
-  const regionMarkChanged =
-    !!nextRegion &&
-    safeGet(s, 'accountScopedOwnerRegion') !== nextRegion &&
-    setField('accountScopedOwnerRegion', nextRegion);
-  return {
-    changed: cleared.length > 0 || ownerChanged || regionMarkChanged,
-    cleared: cleared,
-    quarantined: quarantined, // П21UNM232 поименно, не стёрто и не усыновлено
-    adopted: adoptedProven,
-  };
+  const ownerChanged = safeGet(s, 'accountScopedOwnerId') !== id && setField('accountScopedOwnerId', id);
+  const regionMarkChanged = !!nextRegion && safeGet(s, 'accountScopedOwnerRegion') !== nextRegion && setField('accountScopedOwnerRegion', nextRegion);
+  return { changed: cleared.length > 0 || ownerChanged || regionMarkChanged, cleared, quarantined, adopted: adoptedProven }; // П21UNM232
 }
 
 // ---------- п.3: кэш averages, единая схема ----------

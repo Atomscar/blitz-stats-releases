@@ -32,7 +32,8 @@ test('реэкспорт из celebrate.js — те же ссылки (===), п�
     'newAchievementEvents',
     'fireCelebration',
     'canonicalKeyPart', // ПDH0949-YD02: main дедуплицирует pending по канону
-    'ownerCelebrationKey', // П21UNM232: ключ празднования несёт владельца ID+регион
+    'ownerCelebrationKey', // П21UNM232
+    'prepareCelebrationKey', // П22MAIN232 вынос из main под ratchet
     'cleanLabel',
     'unclaimCelebration', // П28NH28DH NH04 снятие фактического claim цели
   ]);
@@ -46,8 +47,17 @@ test('реэкспорт из celebrate.js — те же ссылки (===), п�
   assert.equal(C.reducedMotionOn, Core.reducedMotionOn);
   assert.equal(C.burstsFor, Core.burstsFor);
   assert.equal(C.canonicalKeyPart, Core.canonicalKeyPart);
-  assert.equal(C.ownerCelebrationKey, Core.ownerCelebrationKey); // П21UNM232
   assert.equal(C.cleanLabel, Core.cleanLabel);
+  assert.equal(C.ownerCelebrationKey, Core.ownerCelebrationKey);
+  assert.equal(C.prepareCelebrationKey, Core.prepareCelebrationKey);
+  assert.deepEqual(C.prepareCelebrationKey({}, 'win', 'b1', 1, 'eu'), {
+    key: C.ownerCelebrationKey(1, 'eu', 'b1'),
+    legacyDuplicate: false,
+  });
+  assert.deepEqual(C.prepareCelebrationKey({}, 'bad', 'b1', null, 'eu'), {
+    key: '',
+    legacyDuplicate: false,
+  });
   assert.equal(Core.MAX_CELEBRATED_KEYS, 300);
   assert.ok(Object.isFrozen(Core.BLITZ_CONFETTI_COLORS));
 });

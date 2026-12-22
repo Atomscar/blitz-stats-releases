@@ -1,13 +1,11 @@
-// main-core230.js — чистые функции/константы main (распил main.js
-// порция 1, 2.3.0): дословно, без Electron-состояния.
+// main-core230.js — чистые функции main (распил порция 1): без Electron.
 // biome-ignore-all format: дословный вынос из main.js (formatter там выкл).
 const { normalizeResult, looseBool } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 const fs = require('node:fs'); const path = require('node:path'); const { system32Dir } = require('./system-root232.js'); // П22SYS232 доверенный корень
 const noteSwallowedError = (e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }; // ПBF16-230
 // AC7c: ник в имени файла экспорта — только безопасные символы.
 function safeFilePart(v, fallback) {
-  // ПBQ-GA08: как wiring-diag sanitizeFilePart — объект без toString не бросает,
-  // NFKC (COM\u00b9 -> COM1), суррогат на обрезке не режется, reserved Windows.
+  // ПBQ-GA08: как wiring-diag sanitizeFilePart — объект без toString не бросает, NFKC (COM\u00b9 -> COM1), суррогат на обрезке не режется, reserved Windows.
   const clean = (x) => {
     const raw = typeof x === 'string' ? x : typeof x === 'number' && Number.isFinite(x) ? String(x) : '';
     const full = raw.normalize('NFKC').replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '-').replace(/(^|[-_])\p{M}+/gu, '$1').replace(/^-+|-+$/g, ''); /* DH1859D16-ZGZ05 комбинирующие знаки письма целы, знак без базы имя не открывает */
@@ -28,21 +26,15 @@ function escapeHtmlText(v) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/`/g, '&#96;');
 }
 
-// 2.2.6 (D-M1, п.16): русское склонение — тот же алгоритм, что
-// plural() в renderer/index.html и renderer/toast.html
-// (1 победа / 2 победы / 5 побед; 1 новая медаль / 2 новые медали /
-// 5 новых медалей).
+// 2.2.6 (D-M1, п.16): русское склонение, как plural() в renderer.
 function plural(n, one, few, many) { if (typeof n !== 'number' || !Number.isFinite(n)) return many; if (!Number.isInteger(n)) return few; const a = Math.abs(n) % 100, b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; } // П23J-AZ: дробное — few, мусор — many
-// П23AB-BR01/BR02: числа и окончания main-процесса (трей, OS-уведомления)
-// следуют языку UI, а не всегда ru-RU: en — точка и запятая тысяч,
-// uk — запятая и украинская группировка. Язык уже нормализован uiLang().
+// П23AB-BR01/BR02: числа и окончания main-процесса (трей, OS-уведомления) следуют языку UI, а не всегда ru-RU: en — точка и запятая тысяч, uk — запятая и украинская группировка. Язык уже нормализован uiLang().
 const normLangZLV0144 = (v) => { const l = typeof v === 'string' ? v.trim().toLowerCase().split(/[-_]/)[0] : ''; return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru'; }; // ПDH0144D17-ZLV02 BCP47/ua/регистр — тот же язык, как normalizeLang
 function localeForLang(lang) { const l = normLangZLV0144(lang); return l === 'en' ? 'en-US' : l === 'uk' ? 'uk-UA' : 'ru-RU'; }
 function fmtIntLang(lang, v) { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e12) return '—'; if (v > 0 && v < 0.5) return '<1'; const r = Math.round(v); return (r === 0 ? 0 : r).toLocaleString(localeForLang(lang)); } // П23CK-HK06: «-0» не печатается; ПDH1659D15-NF04: отрицательный/абсурдный счётчик — «—» как fmt рендерера, малое ненулевое среднее — «<1», не ложный ноль
 function fmtPctLang(lang, v, digits) { // П23CK-HK06: digits валидируется (битый не бросает RangeError), «-0,00» нет, округление не фабрикует ровно 100/0 при неидеальной статистике
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
-  // П26DJ-RY15: процент вне -100..100 — «—» (дельта -100..100 допустима);
-  // малая отрицательная дельта сохраняет знак симметрично положительной.
+  // П26DJ-RY15: процент вне -100..100 — «—» (дельта -100..100 допустима); малая отрицательная дельта сохраняет знак симметрично положительной.
   if (v < -100 || v > 100) return '—';
   const d = Number.isInteger(digits) ? Math.max(0, Math.min(6, digits)) : 2;
   const unit = 10 ** -d;
@@ -56,37 +48,20 @@ function fmtPctLang(lang, v, digits) { // П23CK-HK06: digits валидируе
 function battlesWordLang(lang, n) { const l = normLangZLV0144(lang); return l === 'en' ? (n === 1 ? 'battle' : 'battles') : l === 'uk' ? plural(n, 'бій', 'бої', 'боїв') : plural(n, 'бой', 'боя', 'боёв'); }
 function winsWordLang(lang, n) { const l = normLangZLV0144(lang); return l === 'en' ? (n === 1 ? 'win' : 'wins') : l === 'uk' ? plural(n, 'перемога', 'перемоги', 'перемог') : plural(n, 'победа', 'победы', 'побед'); }
 
-// ---------- Medal icons (2.2.1, 1:1 с сайта web 2.1.9.4) ----------
-// Запасные иконки наград — настоящие картинки медалей из файлов игры.
-// Цепочка показа: картинка WG из энциклопедии (normalizeAchImage переписывает
-// её в локальный путь) -> локальная запасная (ACH_IMG_FALLBACK ниже) ->
-// локальный SVG-силуэт медали. Сети здесь нет вообще (11 дек 2026,
-// «всё наше, без внешних ссылок»). «Совместной победы» (jointVictory),
-// «Мстителя» (avenger) и «Стычек» (medalSkirmish) нет ни в wg/, ни в
-// wikia/ — для них собственные иконки Blitz Stats (achievements/own/).
+// ---------- Medal icons (2.2.1, 1:1 с сайта web 2.1.9.4) ---------- Запасные иконки наград — настоящие картинки медалей из файлов игры. Цепочка показа: картинка WG из энциклопедии (normalizeAchImage переписывает её в локальный путь) -> локальная запасная (ACH_IMG_FALLBACK ниже) -> локальный SVG-силуэт медали. Сети здесь нет вообще (11 дек 2026, «всё наше, без внешних ссылок»). «Совместной победы» (jointVictory), «Мстителя» (avenger) и «Стычек» (medalSkirmish) нет ни в wg/, ни в wikia/ — для них собственные иконки Blitz Stats (achievements/own/).
 function localAchPath(kind, file) {
   try {
     const p = path.join(__dirname, 'assets', 'offline', 'achievements', kind, file);
     return fs.existsSync(p) ? '../assets/offline/achievements/' + kind + '/' + file : null;
   } catch (_e) { return null; }
 }
-// 2.2.6: запасные иконки — ТОЛЬКО локальные файлы комплекта
-// (assets/offline/achievements/: wikia/<id>.webp, wg/<имя>.png), без сети
-// («всё наше», 11 дек 2026). Цепочка: картинка WG (локальный путь) ->
-// запасная -> SVG-силуэт (achImgErr). «Мастер» — wikia/markOfMastery.webp
-// (не Ace_Tanker.png — другая награда); jointVictory/avenger — own/.
+// 2.2.6: запасные иконки — ТОЛЬКО локальные файлы комплекта (assets/offline/achievements/: wikia/<id>.webp, wg/<имя>.png), без сети («всё наше», 11 дек 2026). Цепочка: картинка WG (локальный путь) -> запасная -> SVG-силуэт (achImgErr). «Мастер» — wikia/markOfMastery.webp (не Ace_Tanker.png — другая награда); jointVictory/avenger — own/.
 const { ACH_IMG_FALLBACK, ACH_NAME_RU, ACH_DESC_RU, achNameRu, achDescRu } = require('./medals-catalog230.js'); // П23BX-GQ04 // единый источник каталога медалей (134), реэкспорт ниже тот же объект
 const FULL_W = 1120, FULL_H = 780;
-// Widget 2.1.7: a narrow horizontal strip (like a system-monitor bar),
-// not a tall card. Width fits 3 stats + controls; height is set by content.
-// 2.1.8: three sizes (compact/medium/wide) + background opacity, both
-// remembered in settings and applied live to the widget window.
+// Widget 2.1.7: a narrow horizontal strip (like a system-monitor bar), not a tall card. Width fits 3 stats + controls; height is set by content. 2.1.8: three sizes (compact/medium/wide) + background opacity, both remembered in settings and applied live to the widget window.
 const WIDGET_H = 48;
 const WIDGET_SIZES = { compact: 360, medium: 440, wide: 560 };
-// ---------- widget-v2: pure helpers (no Electron deps, unit-tested) ----------
-// p.8: scale 0.9..2.0 (UX 13 Dec) (step 0.05 in the UI). p.9: ordered widget rows.
-// p.11: tilt-free hides winrate + streak. p.15: 9-cell snap grid.
-// p.19: session streak from the last battles (W/L order, newest last).
+// ---------- widget-v2: pure helpers (no Electron deps, unit-tested) ---------- p.8: scale 0.9..2.0 (UX 13 Dec) (step 0.05 in the UI). p.9: ordered widget rows. p.11: tilt-free hides winrate + streak. p.15: 9-cell snap grid. p.19: session streak from the last battles (W/L order, newest last).
 const WIDGET_SCALE_MIN = 0.9, WIDGET_SCALE_MAX = 2.0; // UX владельца 13 Dec: ниже 90% цифры/кнопки нечитаемы (widget-ux230.js)
 function clampWidgetScale(v) {
   // ПВИД2-229: null/''/bool — не 0 (Number(null)=0 сжимал виджет до 0.5).
@@ -106,8 +81,7 @@ const WIDGET_ROW_DEFS = [
   { id: 'survival', label: 'Выжив.', icon: '🛡️' },
   { id: 'streak', label: 'Серия', icon: '🔥' },
   { id: 'sessionBattles', label: 'Бои сессии', icon: '⏱️' },
-  // 2.2.7 (12 Dec, запрос пользователя): новые выбираемые метрики.
-  // Все по умолчанию ВЫКЛЮЧЕНЫ — свежий store по-прежнему 3 колонки.
+  // 2.2.7 (12 Dec, запрос пользователя): новые выбираемые метрики. Все по умолчанию ВЫКЛЮЧЕНЫ — свежий store по-прежнему 3 колонки.
   { id: 'accuracy', label: 'Точность', icon: '🏹' },
   { id: 'frags', label: 'Фраги', icon: '💀' },
   { id: 'lifetime', label: 'Время жизни', icon: '⏳' },
@@ -153,8 +127,7 @@ const geoBoundPos = (p) => ({ x: Math.max(-200000, Math.min(200000, Math.round(p
 // 9-cell grid: 0..8 = TL,TC,TR, ML,MC,MR, BL,BC,BR inside a workArea.
 function widgetGridPos(waRaw, wRaw, hRaw, cell) {
   const wa = geoWa(waRaw) || { x: 0, y: 0, width: 1920, height: 1040 };
-  // П28NU28-NU04: неположительный/астрономический размер — честный
-  // фолбэк, иначе правая/нижняя ячейка уводила плашку за workArea.
+  // П28NU28-NU04: неположительный/астрономический размер — честный фолбэк, иначе правая/нижняя ячейка уводила плашку за workArea.
   const wN = geoNum(wRaw); const hN = geoNum(hRaw);
   const w = Number.isFinite(wN) && wN > 0 && wN <= 200000 ? wN : 480;
   const h = Number.isFinite(hN) && hN > 0 && hN <= 200000 ? hN : 256;
@@ -162,8 +135,7 @@ function widgetGridPos(waRaw, wRaw, hRaw, cell) {
   const col = c % 3, row = Math.floor(c / 3), m = 12;
   let x = col === 0 ? wa.x + m : col === 1 ? wa.x + Math.round((wa.width - w) / 2) : wa.x + wa.width - w - m;
   let y = row === 0 ? wa.y + m : row === 1 ? wa.y + Math.round((wa.height - h) / 2) : wa.y + wa.height - h - m;
-  // Окно шире/выше workArea: позиция не уходит в минус за экран —
-  // левый/верхний край остаётся достижимым.
+  // Окно шире/выше workArea: позиция не уходит в минус за экран — левый/верхний край остаётся достижимым.
   x = Math.max(wa.x, Math.min(wa.x + Math.max(0, wa.width - w), x));
   y = Math.max(wa.y, Math.min(wa.y + Math.max(0, wa.height - h), y));
   return geoBoundPos({ x, y }); /* DH1924D16-ZHI04 целые DIP; DH2239D16-ZJW03 результат в капе 200000 */
@@ -180,8 +152,7 @@ function nearestGridCell(wa, w, h, xRaw, yRaw, thresholdRaw) {
   return bestD <= threshold ? best : -1;
 }
 function clampWidgetPos(pRaw, wRaw, hRaw, displays) {
-  // П28JG-ZQ01/02 класс: неконечные/астрономические входы и битая
-  // workArea не дают «видимой» позиции вакуумно. NC01: строки-числа — числа.
+  // П28JG-ZQ01/02 класс: неконечные/астрономические входы и битая workArea не дают «видимой» позиции вакуумно. NC01: строки-числа — числа.
   const p = { x: geoGet(pRaw, 'x'), y: geoGet(pRaw, 'y') }; const w = geoNum(wRaw); const h = geoNum(hRaw);
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || !Array.isArray(displays)) return null;
   for (const d of displays) {
@@ -197,24 +168,14 @@ function clampWidgetPos(pRaw, wRaw, hRaw, displays) {
   }
   return null;
 }
-// 2.2.7 (пакет 1, позиция): позиция целиком внутри workArea БЛИЖАЙШЕГО
-// дисплея (по расстоянию от центра окна до центра workArea). В отличие
-// от clampWidgetPos выше не возвращает null для далёкой позиции:
-// монитор отключили — виджет обязан вернуться в видимую область, а не
-// остаться за краем экрана. Чистая функция, юнит-тестируется.
+// 2.2.7 (пакет 1, позиция): позиция целиком внутри workArea БЛИЖАЙШЕГО дисплея (по расстоянию от центра окна до центра workArea). В отличие от clampWidgetPos выше не возвращает null для далёкой позиции: монитор отключили — виджет обязан вернуться в видимую область, а не остаться за краем экрана. Чистая функция, юнит-тестируется.
 function clampWidgetPosNearest(pRaw, wRaw, hRaw, displays) {
   const p = { x: geoGet(pRaw, 'x'), y: geoGet(pRaw, 'y') }; const w = geoNum(wRaw); const h = geoNum(hRaw); // NC01
   if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || !Array.isArray(displays) || !displays.length) return null;
-  // П23S-BC07: окно целиком видимо в ОБЪЕДИНЕНИИ workArea (перекрывает
-  // границу двух мониторов) — не утягивать в один дисплей: display-
-  // событие соседнего монитора не должно прыгать видимым окном.
-  // Покрытие проверяем точно: режем прямоугольник краями всех workArea,
-  // центр каждой ячейки обязан лежать хоть в одной workArea.
+  // П23S-BC07: окно целиком видимо в ОБЪЕДИНЕНИИ workArea (перекрывает границу двух мониторов) — не утягивать в один дисплей: display- событие соседнего монитора не должно прыгать видимым окном. Покрытие проверяем точно: режем прямоугольник краями всех workArea, центр каждой ячейки обязан лежать хоть в одной workArea.
   let areas = displays.map((d) => { try { return geoWa(d?.workArea); } catch { return null; } }).filter(Boolean);
   if (!areas.length && displays.some((d) => { try { return geoWaBogusOffset(d?.workArea); } catch { return false; } })) areas = [{ x: 0, y: 0, width: 1920, height: 1040 }]; /* DH2239D16-ZJW03 */
-  // П28JG-ZQ01: при p.x+w===p.x (шаг double шире окна) ячейки
-  // схлопываются и covered вакуумно true — покрытие не проверяем,
-  // идём в кламп к ближайшему живому дисплею.
+  // П28JG-ZQ01: при p.x+w===p.x (шаг double шире окна) ячейки схлопываются и covered вакуумно true — покрытие не проверяем, идём в кламп к ближайшему живому дисплею.
   if (areas.length && p.x + w > p.x && p.y + h > p.y) {
     const xs = [p.x, p.x + w], ys = [p.y, p.y + h];
     for (const wa of areas) {
@@ -244,9 +205,7 @@ function clampWidgetPosNearest(pRaw, wRaw, hRaw, displays) {
     y: Math.max(best.y, Math.min(best.y + Math.max(0, best.height - h), p.y)),
   }); /* DH2239D16-ZJW03 */
 }
-// Сохранённая позиция целевого монитора: целиком видимая в объединении
-// workArea и пересекающаяся с целевым монитором позиция на стыке не
-// телепортируется в один дисплей; чужая/невидимая клампится в целевой.
+// Сохранённая позиция целевого монитора: целиком видимая в объединении workArea и пересекающаяся с целевым монитором позиция на стыке не телепортируется в один дисплей; чужая/невидимая клампится в целевой.
 function clampWidgetPosForDisplay(pRaw, wRaw, hRaw, displays, target) {
   if (!target) return clampWidgetPosNearest(pRaw, wRaw, hRaw, displays);
   const union = clampWidgetPosNearest(pRaw, wRaw, hRaw, displays);
@@ -258,10 +217,7 @@ function clampWidgetPosForDisplay(pRaw, wRaw, hRaw, displays, target) {
     && p.x + w > wa.x && p.x < wa.x + wa.width && p.y + h > wa.y && p.y < wa.y + wa.height) return union;
   return clampWidgetPosNearest(pRaw, wRaw, hRaw, [target]);
 }
-// 2.2.7: лимит перезапусков виджета — 3 за 5 минут, задержки 1/3/9 с.
-// После лимита честный отказ, не цикл; attempts — epoch-ms перезапусков.
-// ПБК3/6-230: системные exe только абсолютным System32 (голое имя —
-// PATH/CWD подмена). DAY_MS — 24 ч, не календарные сутки (DST).
+// 2.2.7: лимит перезапусков виджета — 3 за 5 минут, задержки 1/3/9 с. После лимита честный отказ, не цикл; attempts — epoch-ms перезапусков. ПБК3/6-230: системные exe только абсолютным System32 (голое имя — PATH/CWD подмена). DAY_MS — 24 ч, не календарные сутки (DST).
 const SYSTEM32_DIR = system32Dir(process.env.SystemRoot); // П22SYS232: корень не из непроверенного окружения
 const POWERSHELL_EXE = path.join(SYSTEM32_DIR, 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -274,15 +230,9 @@ function widgetRestartDecision(attempts, now) {
   if (recent.length >= WIDGET_RESTART_LIMIT) return { allow: false, delayMs: 0, recent: recent.length };
   return { allow: true, delayMs: WIDGET_RESTART_DELAYS_MS[Math.min(recent.length, WIDGET_RESTART_DELAYS_MS.length - 1)], recent: recent.length };
 }
-// Streak: consecutive equal results at the end of the battle list.
-// battles: [{win:boolean}] oldest..newest. -> {kind:'W'|'L'|null, n:0}
+// Streak: consecutive equal results at the end of the battle list. battles: [{win:boolean}] oldest..newest. -> {kind:'W'|'L'|null, n:0}
 function sessionStreak(battles) {
-  // DH1554-JR04: ничья — своя серия 'D', неизвестный исход серию рвёт,
-  // а не считается поражением (как wg-accuracy streakKind).
-  // DH1649-KX05: один словарь исхода с session-core230 outcomeOf:
-  // регистронезависимые win/victory, loss/defeat, draw; противоречие
-  // result и win — неизвестный исход (серию рвёт), ничья с win:false
-  // остаётся ничьей.
+  // DH1554-JR04: ничья — своя серия 'D', неизвестный исход серию рвёт, а не считается поражением (как wg-accuracy streakKind). DH1649-KX05: один словарь исхода с session-core230 outcomeOf: регистронезависимые win/victory, loss/defeat, draw; противоречие result и win — неизвестный исход (серию рвёт), ничья с win:false остаётся ничьей.
   const kindOf = (b) => {
     if (!b || typeof b !== 'object') return null;
     const res = typeof b.result === 'string' ? b.result.trim().toLowerCase() : '';
@@ -293,9 +243,7 @@ function sessionStreak(battles) {
     return byResult || byFlag;
   };
   if (!Array.isArray(battles) || !battles.length) return { kind: null, n: 0 };
-  // Тот же канон серии, что у wg-accuracy sessionStreak: дубли одного
-  // боя по id/at — один бой, будущее серию не образует, хронология по
-  // at. Записи без id и at (голый {win}) не дедупятся и не сортируются.
+  // Тот же канон серии, что у wg-accuracy sessionStreak: дубли одного боя по id/at — один бой, будущее серию не образует, хронология по at. Записи без id и at (голый {win}) не дедупятся и не сортируются.
   const atMsOf = (b) => {
     const v = b?.at;
     if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.round(v < 100000000000 ? v * 1000 : v);
@@ -334,12 +282,7 @@ function sessionStreak(battles) {
   }
   return { kind: last, n };
 }
-// ---------- 2.2.4: игровой день (05:00 местного времени) ----------
-// Wargaming Blitz: игровой день начинается в 05:00 местного времени.
-// «Сегодня», база дня, снимки и сессия раньше считались по UTC
-// (toISOString().slice(0, 10)): с 00:00 до 05:00 «сегодня» уже
-// переключалось, а бои до 05:00 попадали в «завтра». Единая функция
-// gameDayStr() — везде вместо UTC-даты; gameDayShift() — сдвиг дня.
+// ---------- 2.2.4: игровой день (05:00 местного времени) ---------- Wargaming Blitz: игровой день начинается в 05:00 местного времени. «Сегодня», база дня, снимки и сессия раньше считались по UTC (toISOString().slice(0, 10)): с 00:00 до 05:00 «сегодня» уже переключалось, а бои до 05:00 попадали в «завтра». Единая функция gameDayStr() — везде вместо UTC-даты; gameDayShift() — сдвиг дня.
 const GAME_DAY_HOUR = 5;
 function gameDayStr(ms) {
   /* П26EH-UR06: только конечное число миллисекунд или отсутствие;
@@ -349,46 +292,27 @@ function gameDayStr(ms) {
   if (!Number.isFinite(d.getTime())) return '';
   d.setHours(d.getHours() - GAME_DAY_HOUR);
   if (!Number.isFinite(d.getTime()) || d.getFullYear() < 0 || d.getFullYear() > 9999) return '';
-  // ПЧАС2-230: год всегда 4 цифры — иначе лексикографические
-  // сравнения дат ('999-06-15' > '2026-...') сыплются.
+  // ПЧАС2-230: год всегда 4 цифры — иначе лексикографические сравнения дат ('999-06-15' > '2026-...') сыплются.
   return String(d.getFullYear()).padStart(4, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 function gameDayShift(dateStr, days) {
-  // ПЧАС2-230: валидация входа — '2026-02-31' не превращается молча
-  // в март, год 0099 не становится 1999 (конструктор Date 0–99),
-  // days=NaN не даёт 'NaN-NaN-NaN'.
+  // ПЧАС2-230: валидация входа — '2026-02-31' не превращается молча в март, год 0099 не становится 1999 (конструктор Date 0–99), days=NaN не даёт 'NaN-NaN-NaN'.
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
   if (!m) return '';
   const d = new Date(0);
   d.setHours(12, 0, 0, 0);
   d.setFullYear(+m[1], +m[2] - 1, +m[3]);
   if (d.getFullYear() !== +m[1] || d.getMonth() !== +m[2] - 1 || d.getDate() !== +m[3]) return '';
-  // П28LY28-MB06: дробный/строковый/мусорный сдвиг — честная пустота,
-  // как битая дата, а не trunc до +1 дня и не ноль молча.
+  // П28LY28-MB06: дробный/строковый/мусорный сдвиг — честная пустота, как битая дата, а не trunc до +1 дня и не ноль молча.
   if (!Number.isSafeInteger(days)) return '';
   const shift = days;
   d.setDate(d.getDate() + shift);
-  // П23CK-HK07: результат вне представимого диапазона дат — честная
-  // пустота, не «0NaN-NaN-NaN» и не год из пяти цифр.
+  // П23CK-HK07: результат вне представимого диапазона дат — честная пустота, не «0NaN-NaN-NaN» и не год из пяти цифр.
   if (!Number.isFinite(d.getTime()) || d.getFullYear() < 0 || d.getFullYear() > 9999) return '';
   return String(d.getFullYear()).padStart(4, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 const { isStoreLike, assignStoreSafe, STORE_SCHEMA_VERSION, migrateStore, defaultWidgetRows } = require('./main-store230.js');
-// Wargaming API error -> clear Russian explanation. d.error is
-// {field, message, code, value}; known codes are mapped, unknown ones are
-// shown verbatim so the user (or support) sees the real reason.
-//
-// CAREFUL (fixed in 2.1.7): Wargaming reuses code 407 for SEVERAL different
-// errors — INVALID_APPLICATION_ID *and* REQUEST_LIMIT_EXCEEDED (and
-// ACCOUNT_ID_LIST_LIMIT_EXCEEDED) all come back as code 407. The code
-// alone NEVER proves a bad key; only the message (or field) does. The old
-// code checked `code === '407'` first, so every rate-limit error was
-// reported as "key invalid" — while the main stats (account/info,
-// requested a moment earlier with the SAME key) loaded fine. The old
-// limit branch below it was dead code: execution never reached it.
-// Rule: message first (limit, then invalid key), code only as a fallback
-// for messages we do not recognise — and those are shown verbatim,
-// never relabelled as a key problem.
+// Wargaming API error -> clear Russian explanation. d.error is {field, message, code, value}; known codes are mapped, unknown ones are shown verbatim so the user (or support) sees the real reason. CAREFUL (fixed in 2.1.7): Wargaming reuses code 407 for SEVERAL different errors — INVALID_APPLICATION_ID *and* REQUEST_LIMIT_EXCEEDED (and ACCOUNT_ID_LIST_LIMIT_EXCEEDED) all come back as code 407. The code alone NEVER proves a bad key; only the message (or field) does. The old code checked `code === '407'` first, so every rate-limit error was reported as "key invalid" — while the main stats (account/info, requested a moment earlier with the SAME key) loaded fine. The old limit branch below it was dead code: execution never reached it. Rule: message first (limit, then invalid key), code only as a fallback for messages we do not recognise — and those are shown verbatim, never relabelled as a key problem.
 function wgApiErrorMessage(d, what) {
   // ПDX29-wgapi: error бывает строкой, message — в нижнем регистре.
   const rawErr = d?.error;
@@ -403,13 +327,12 @@ function wgApiErrorMessage(d, what) {
   if (msg === 'ACCOUNT_ID_LIST_LIMIT_EXCEEDED') return 'Слишком длинный список аккаунтов в запросе — список нужно сократить.';
   if (msg === 'INVALID_APPLICATION_ID' || (code === '407' && field === 'application_id')) return 'Ключ Wargaming API неверный или отозван — проверьте ключ — поле ключа на экране входа (в «Варианте 2») и в настройках; сам ключ — в кабинете разработчика Wargaming.';
   if (msg === 'INVALID_SEARCH' || msg === 'SEARCH_NOT_SPECIFIED' || msg === 'INVALID_SEARCH_STRING') return 'Недопустимый запрос поиска: в нике и теге клана допустимы латиница, цифры и подчёркивание.'; // DH0804-BI12
-  // П23BO-FX03: 402 трактуется по message/field — «аккаунт не найден»
-  // только для account_id, не для клана/лимита.
+  // П23BO-FX03: 402 трактуется по message/field — «аккаунт не найден» только для account_id, не для клана/лимита.
   if (msg === 'INVALID_ACCOUNT_ID' || (code === '402' && field === 'account_id')) return 'Аккаунт не найден в Wargaming API — выберите аккаунт заново через поиск по нику.';
   if (msg === 'INVALID_CLAN_ID' || (code === '402' && field === 'clan_id')) return 'Клан не найден в Wargaming API — выберите клан заново через поиск по названию или тегу.';
   if (msg === 'INVALID_LIMIT' || (code === '402' && field === 'limit')) return 'Wargaming API отклонило запрос: недопустимый размер выдачи — попробуйте ещё раз.';
-  if (msg === 'METHOD_NOT_FOUND' || code === '404') return 'API не поддержало запрос (' + (what || 'статистика') + ') — обновите приложение до последней версии.';
-  if (msg === 'INVALID_FIELDS' || msg === 'INVALID_FIELD') return 'Wargaming API отклонило запрос: неверные поля (' + (/^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(field) ? field : what || 'статистика') + ') — обновите приложение до последней версии.';
+  if (msg === 'METHOD_NOT_FOUND' || code === '404') return 'API не поддержало запрос (' + (what || 'статистика') + ') — это поломка на стороне API или набора полей приложения, показаны сохранённые данные.'; /* П22FIELDS232 */
+  if (msg === 'INVALID_FIELDS' || msg === 'INVALID_FIELD') { const badField = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(String(e.value || '')) ? String(e.value) : /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(field) && field !== 'fields' ? field : ''; return 'Wargaming API отклонило запрос статистики: не принимает поле ' + (badField || '(имя поля API не назвало)') + '. Ключ и аккаунт в порядке, показаны сохранённые данные.'; } /* П22FIELDS232 имя поля из error.value, не «обновите приложение» при последней версии */
   // ПDX30-wgapi: 504 SOURCE_NOT_AVAILABLE — русское действие, не токен.
   if (msg === 'SOURCE_NOT_AVAILABLE' || code === '504') return 'Источник данных Wargaming временно недоступен — попробуйте ещё раз через несколько минут.';
   // ПDH0846-CN-Д1: сырой error.message/code в текст не подставляем.
@@ -419,13 +342,7 @@ function wgApiErrorMessage(d, what) {
   if (msgRaw) return 'Ошибка Wargaming API' + (safeCode ? ' (код ' + safeCode + ')' : '') + ' — попробуйте ещё раз.';
   return 'API не вернуло данные (' + (what || 'статистика') + ').';
 }
-// Last WG API failure, kept in state so the UI (and one user screenshot)
-// shows the TRUE cause instead of a generic phrase. {at, method, code,
-// message, retryable}. Set by recordApiError; cleared on the next success.
-// 2.2.4: вид ошибки — «нет сети» / «API лежит» / «ключ неверный» /
-// «лимит» — определяется по сути, а не одной фразой. kind попадает в
-// store.lastApiError и показывается в UI вместе с баннером
-// «Показаны данные от HH:MM».
+// Last WG API failure, kept in state so the UI (and one user screenshot) shows the TRUE cause instead of a generic phrase. {at, method, code, message, retryable}. Set by recordApiError; cleared on the next success. 2.2.4: вид ошибки — «нет сети» / «API лежит» / «ключ неверный» / «лимит» — определяется по сути, а не одной фразой. kind попадает в store.lastApiError и показывается в UI вместе с баннером «Показаны данные от HH:MM».
 function wgApiBodyError(d, what) { const rawErr = d?.error; const e = rawErr && typeof rawErr === 'object' ? rawErr : {}; const err = new Error(wgApiErrorMessage(d, what)); const token = (typeof rawErr === 'string' ? rawErr : typeof e.message === 'string' ? e.message : '').trim().toUpperCase(); /* DH1519D16-ZEQ08 */ if (/^[A-Z][A-Z0-9_]{2,63}$/.test(token)) err.wgErrorMessage = token; const codeNum = Number.isInteger(e.code) ? e.code : typeof e.code === 'string' && /^\+?\d+$/.test(e.code.trim()) ? Number(e.code.trim()) : NaN; if (Number.isInteger(codeNum) && codeNum >= 100 && codeNum <= 599) err.wgErrorCode = codeNum; if (typeof e.field === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(e.field.trim())) err.wgErrorField = e.field.trim(); /* DH1334D16-ZDK02 код WG тела — не HTTP-статус */ const raSec = typeof e.retry_after === 'number' ? e.retry_after : typeof e.retry_after === 'string' && /^\d+(\.\d+)?$/.test(e.retry_after.trim()) ? Number(e.retry_after.trim()) : NaN; if (Number.isFinite(raSec) && raSec >= 0) err.retryAfterMs = Math.min(raSec * 1000, 300000); err.wgBodyError = true; return err; } // ПDH1149D16-ZCF01 типизированная ошибка телом: токен/код/retry_after доходят до классификатора и паузы
 function classifyApiError(err, data) {
   const rawErr = data?.error;
@@ -441,10 +358,7 @@ function classifyApiError(err, data) {
   if (/^Wargaming API временно ограничило запросы/.test(phraseZCF)) return 'rate-limit'; // ПDH1149D16-ZCF01
   if (/^Ключ Wargaming API неверный или отозван/.test(phraseZCF)) return 'bad-key'; // ПDH1149D16-ZCF01
   if (msg === 'SOURCE_NOT_AVAILABLE' || code === '504') return 'api-down'; // П27HP-ZE03/ZE10 код тела раньше статуса
-  // 2.2.6 (D-M1-fix, п.102): HTTP-статус — явно, а не catch-all.
-  // fetchJson кладёт статус в err.statusCode и в текст 'HTTP NNN'.
-  // Раньше 429 шёл в api-down, а 404/401 и любая неизвестная ошибка —
-  // в no-network («Нет сети» при JSON-парсе или 404).
+  // 2.2.6 (D-M1-fix, п.102): HTTP-статус — явно, а не catch-all. fetchJson кладёт статус в err.statusCode и в текст 'HTTP NNN'. Раньше 429 шёл в api-down, а 404/401 и любая неизвестная ошибка — в no-network («Нет сети» при JSON-парсе или 404).
   const m = String((err?.message) || '');
   // П25DG-RP02: статус — только целое 100–599 одинаково во всех классификаторах; дробный statusCode статусом не является.
   const httpStatus = (err?.wgBodyError) ? 0 : (err && ((Number.isInteger(err.statusCode) /* DH1334D16-ZDK02 тело WG не HTTP */ && err.statusCode >= 100 && err.statusCode <= 599) || (typeof err.statusCode === 'string' && /^\d{3}$/.test(err.statusCode.trim()) && Number(err.statusCode.trim()) >= 100 && Number(err.statusCode.trim()) <= 599))) ? Number(String(err.statusCode).trim()) : (() => { const mm = /HTTP (\d{3})(?!\d|\.\d)/i.exec(m); const v = mm ? parseInt(mm[1], 10) : 0; return v >= 100 && v <= 599 ? v : 0; })(); // П28MD28-MG03 строковый/текстовый статус вне 100-599 и дробный — не HTTP
@@ -454,8 +368,7 @@ function classifyApiError(err, data) {
   if (httpStatus === 401 || httpStatus === 403) return 'bad-key';
   if (httpStatus >= 500) return 'api-down';
   if (httpStatus >= 400) return 'api-error'; // 404 и прочие 4xx — ошибка API, не «нет сети»
-  // DH1449-IT03: Chromium-коды системного стека и err.code — та же сеть,
-  // что ENOTFOUND primary; битое gzip-тело — не «Ошибка Wargaming API».
+  // DH1449-IT03: Chromium-коды системного стека и err.code — та же сеть, что ENOTFOUND primary; битое gzip-тело — не «Ошибка Wargaming API».
   const errCode = String((err?.code) || '');
   if (/bad compressed body/i.test(m)) return 'api-error';
   if (String((err?.code) || '') === 'ABORT_ERR' || ((err && err.name === 'AbortError') && !/timeout|timed out/i.test(m))) return 'aborted'; /* DH1519D16-ZEQ07 */
@@ -469,8 +382,7 @@ function classifyApiError(err, data) {
   return 'api-error';
 }
 const API_ERROR_KIND_TEXT = { 'no-network': 'Нет сети — проверьте интернет', 'api-down': 'Сервер Wargaming временно недоступен — попробуйте позже', 'bad-key': 'Ключ Wargaming API неверный или отозван — проверьте ключ — поле ключа на экране входа (в «Варианте 2») и в настройках; сам ключ — в кабинете разработчика Wargaming', 'rate-limit': 'Wargaming API временно ограничило запросы — подождите минуту и попробуйте снова' /* П28NM28-NM09 поиск сам не повторяется */, timeout: 'Wargaming API не ответил вовремя — проверьте интернет и попробуйте ещё раз', 'api-error': 'Ошибка Wargaming API', aborted: 'Запрос отменён' }; // ПDH0126D16-TC01
-// Перевод старого kind из store.lastApiError в новый словарь
-// classifyError (для S.lastError в getState).
+// Перевод старого kind из store.lastApiError в новый словарь classifyError (для S.lastError в getState).
 function mapApiErrorKindToNew(kind) {
   if (kind === 'no-network') return 'network';
   if (kind === 'bad-key') return 'auth';
@@ -480,9 +392,7 @@ function mapApiErrorKindToNew(kind) {
   if (kind === 'api-error') return 'api-error'; // П28MD28-MG01 детерминированная ошибка не повторяемый server
   return 'api-error'; // DH0109D17-ZLO08 мусорный вид — не выдуманный повторяемый server
 }
-// Новый kind из записи store.lastApiError: свежие записи несут
-// newKind/messageRu из recordApiError; старые (с прошлых версий,
-// без newKind) — через mapApiErrorKindToNew.
+// Новый kind из записи store.lastApiError: свежие записи несут newKind/messageRu из recordApiError; старые (с прошлых версий, без newKind) — через mapApiErrorKindToNew.
 function apiErrorNewKind(rec) {
   if (!rec) return null;
   if (rec.newKind) {
@@ -493,22 +403,12 @@ function apiErrorNewKind(rec) {
   }
   return mapApiErrorKindToNew(rec.kind);
 }
-// 2.2.4: повторы с экспоненциальной задержкой — 1 с, 4 с, 16 с
-// (попытки 1/2/3). После третьей неудачи повторы останавливаются до
-// следующего ручного/автообновления: бесконечный цикл повторов при
-// мёртвой сети только долбит API. Счётчик — в store.refreshRetryAttempt,
-// время следующей попытки — в store.refreshRetryAt (UI показывает
-// «Повторная попытка в HH:MM:SS · попытка N/3»). Повтор идёт с
-// force=true, иначе троттлинг refreshStats (по умолчанию 60 с)
-// душил бы retry через 1 с — так было и со старым retry через 15 с.
+// 2.2.4: повторы с экспоненциальной задержкой — 1 с, 4 с, 16 с (попытки 1/2/3). После третьей неудачи повторы останавливаются до следующего ручного/автообновления: бесконечный цикл повторов при мёртвой сети только долбит API. Счётчик — в store.refreshRetryAttempt, время следующей попытки — в store.refreshRetryAt (UI показывает «Повторная попытка в HH:MM:SS · попытка N/3»). Повтор идёт с force=true, иначе троттлинг refreshStats (по умолчанию 60 с) душил бы retry через 1 с — так было и со старым retry через 15 с.
 const STATS_RETRY_DELAYS_MS = [1000, 4000, 16000];
 const WG_RATE_LIMIT_DELAYS_MS = [2000, 8000, 30000]; // п.281: только для лимита WG
-// 2.2.6 (D-M1, R-WG-02): джиттер ±30% — повторы не бьют в WG синхронно
-// (толпа клиентов после сбоя иначе ложится на API одной волной).
+// 2.2.6 (D-M1, R-WG-02): джиттер ±30% — повторы не бьют в WG синхронно (толпа клиентов после сбоя иначе ложится на API одной волной).
 function jitteredDelay(ms) { const baseZJI = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.min(ms, 300000) : 1000; return Math.max(100, Math.round(baseZJI * (0.7 + Math.random() * 0.6))); } /* DH2159D16-ZJI01 NaN/Infinity/мусор — конечный бэкофф, не переполнение setTimeout в 1 мс */
-// П23U-BG03: replaySeenSig защищён — прунится по папкам LRU в a12-main, не целиком.
-// DH0514-AV3: неизвестное огромное поле верхнего уровня — в карантин
-// по имени; защищённые/известные секции не трогаем никогда.
+// П23U-BG03: replaySeenSig защищён — прунится по папкам LRU в a12-main, не целиком. DH0514-AV3: неизвестное огромное поле верхнего уровня — в карантин по имени; защищённые/известные секции не трогаем никогда.
 const STORE_PROTECTED_KEYS = new Set(['settings', 'license', 'wgAuth', 'snapshots', 'tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'battleHistory', 'replayArchive', 'replayFeed', 'replayQuarantine', 'topTanks', 'session', 'sessionBattles', 'sessionArchive', 'seasonArchive', 'account', 'career', 'achievements', 'achMeta', 'achSections', 'goals', 'watchlist', 'celebrated', 'masteryByTank', 'dailyGoals', 'dailyBase', 'tracking', 'recentNicks', 'preliminaryBattles', 'expectedSamples', 'encycloInfo', 'averagesCache', 'averagesMeta', 'clanStats', 'medalsFull', 'aiCoach', 'wgFieldWatch', 'replayStreamSources', 'replaySeenSig', 'crashDumpsSentAt', 'careerFloorByAccount', 'unknownFieldsQuarantined', 'storeLoadWarnings', 'channelSeen232']); /* DH0026D17-ZLA01 */
 function pruneUnknownStoreFields(store) {
   if (!store || typeof store !== 'object') return [];
@@ -525,9 +425,7 @@ function pruneUnknownStoreFields(store) {
       if (!headFirst) kept.reverse(); store[k] = kept; continue;
     }
     if (size > cap && store[k] && typeof store[k] === 'object' && !Array.isArray(store[k])) {
-      // Секция-объект сверх капа урезается по тяжёлым полям, как при
-      // загрузке: идентичность (ник/ключ) не карантинится с соседями,
-      // карта мелких записей урезается по записям, текущий аккаунт первым.
+      // Секция-объект сверх капа урезается по тяжёлым полям, как при загрузке: идентичность (ник/ключ) не карантинится с соседями, карта мелких записей урезается по записям, текущий аккаунт первым.
       const val = store[k];
       const fieldSize = (f) => { try { return Buffer.byteLength(JSON.stringify(f)) + 1 + Buffer.byteLength(JSON.stringify(val[f]) || ''); } catch (e) { noteSwallowedError(e); return Infinity; } };
       const sectionSize = () => { let total = 2; const fs2 = Object.keys(val); for (const f of fs2) { const b = fieldSize(f); if (b === Infinity) return Infinity; total += b; } return fs2.length > 1 ? total + fs2.length - 1 : total; };
@@ -573,8 +471,7 @@ function pruneUnknownStoreFields(store) {
       dropped.push(qk);
     }
   }
-  // Позиции виджета по мониторам — кап 16 новейших, как при загрузке и
-  // в рантайме: синк/RDP-история не растёт без границы.
+  // Позиции виджета по мониторам — кап 16 новейших, как при загрузке и в рантайме: синк/RDP-история не растёт без границы.
   if (store.widgetPosByDisplay && typeof store.widgetPosByDisplay === 'object' && !Array.isArray(store.widgetPosByDisplay)) {
     const posEntries = Object.entries(store.widgetPosByDisplay);
     if (posEntries.length > 16) {
@@ -584,9 +481,7 @@ function pruneUnknownStoreFields(store) {
       dropped.push('widgetPosByDisplay-trimmed');
     }
   }
-  // Суммарный бюджет store 8 МБ принуждается и при записи: сначала
-  // самые тяжёлые неизвестные поля, затем тяжёлые подполя известных
-  // секций; идентичность и настройки не трогаются.
+  // Суммарный бюджет store 8 МБ принуждается и при записи: сначала самые тяжёлые неизвестные поля, затем тяжёлые подполя известных секций; идентичность и настройки не трогаются.
   const TOTAL_BUDGET = 8 * 1024 * 1024;
   const protectedKeys = new Set(['settings', 'account', 'wgAuth', 'license', 'schemaVersion', 'storeRev', 'unknownFieldsQuarantined', 'storeLoadWarnings']);
   const shortKey = (k) => (String(k).length > 128 ? String(k).slice(0, 125) + '...' : String(k));
@@ -606,8 +501,7 @@ function pruneUnknownStoreFields(store) {
       dropped.push(qk);
     }
   }
-  // DH0054D17-ZLL06 sweep: тот же бюджет при записи без квадратичной
-  // сериализации — размеры подполей один раз, сортировка по числам.
+  // DH0054D17-ZLL06 sweep: тот же бюджет при записи без квадратичной сериализации — размеры подполей один раз, сортировка по числам.
   const subBytesZLL = new Map();
   const subSizeZLL = (k, f) => {
     let m = subBytesZLL.get(k);

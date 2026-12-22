@@ -1,12 +1,7 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
 // Blitz Stats 2.2.8, пакет П6 (№119–123, 132–134): чистые модели
-// Честность цифр: невозможное/отсутствующее — null («—» в UI), без
-// clamp вместо честности; производные пересчитываются из тоталов.
-// Распил 2.3.0: хелперы и модели №119–121 — section-p6-core.js
-// (грузится перед этим файлом в браузере, в Node подключается
-// require ниже), здесь №123 медали, №122 экономика, №133
-// спарклайн, №134 меню, PNG-карточки и прежний публичный API
-// (реэкспорт ===).
+// Невозможное/отсутствующее — null, без clamp. Распил 2.3.0:
+// №119–121 — section-p6-core.js, здесь №123/122/133/134, API прежний.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./section-p6-core.js'), require('./advice-validate230.js'));
@@ -305,20 +300,16 @@
         message: 'Длительность боя — больше 0 и не более 60 минут.', // HD19-230
       };
     }
-    // HD07-230: запись из будущего не принимается (допуск на часы ПК).
-    if (typeof nowIso === 'string' && Number.isFinite(Date.parse(nowIso))) {
-      if (Date.parse(nowIso) > Date.now() + 5 * 60000)
-        return { ok: false, reason: 'date-future', message: 'Дата записи — в будущем.' };
-    }
+    // HD07-230 + QC1605-1222: будущее — по строгому разбору, несуществующая/словесная дата не перекатывается.
+    const nowMs = strictAtMs(nowIso);
+    if (nowMs != null && nowMs > Date.now() + 5 * 60000)
+      return { ok: false, reason: 'date-future', message: 'Дата записи — в будущем.' };
     const fromText = typeof i.text === 'string' && i.text.trim().length > 0;
     return {
       ok: true,
       entry: {
-        // FE08: мусорный nowIso не записывается как дата записи.
-        at:
-          typeof nowIso === 'string' && Number.isFinite(Date.parse(nowIso))
-            ? nowIso
-            : new Date().toISOString(),
+        // FE08 + QC1605-1222: мусорная/несуществующая дата не записывается.
+        at: nowMs != null ? nowIso : new Date().toISOString(),
         tank: trunc(strOr(i.tank, ''), 48) || null, // HD19-230: объект — не имя танка
         credits: credits,
         xp: xp,
@@ -332,9 +323,11 @@
   }
   // П29PL29-PL08/PL09: кредиты записи — целое −1e6..1e6.
   const signedCreditsOk = (v) => Number.isSafeInteger(v) && v >= -1000000 && v <= 1000000;
+  function strictAtMs(v) { const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(v.trim()) : null; if (!m) return null; const p = new Date(Date.UTC(2000, +m[2] - 1, +m[3])); p.setUTCFullYear(+m[1]); const bad = p.getUTCFullYear() !== +m[1] || p.getUTCMonth() !== +m[2] - 1 || p.getUTCDate() !== +m[3] || (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59) || !m[7])) || (m[7] && m[7] !== 'Z' && (+m[7].slice(-2) > 59 || +m[7].slice(1, 3) * 60 + +m[7].slice(-2) > (m[7][0] === '+' ? 840 : 720))); const t = bad ? NaN : Date.parse(v.trim()); return Number.isFinite(t) ? t : null; } // QC1605-1222 строгий календарь журнала как tsOf pek228
+  const journalDateOk = (e) => { const raw = [e.at, e.date].find((v) => typeof v === 'string' && v.trim()); const ms = raw ? strictAtMs(raw) : typeof e.ts === 'number' && Number.isFinite(e.ts) && e.ts > 0 ? (e.ts < 1e11 ? e.ts * 1000 : e.ts) : null; return raw || typeof e.ts === 'number' ? ms != null && (raw || ms >= Date.UTC(2000, 0, 1)) && ms <= Date.now() + 300000 : true; }; // QC1605-1222 будущее/эпоха — как pek228
   function economyModel(entries) {
     const list = (Array.isArray(entries) ? entries : []).filter(
-      (e) => e && (signedCreditsOk(e.credits) || capInt(e.xp, 100000) != null),
+      (e) => e && (signedCreditsOk(e.credits) || capInt(e.xp, 100000) != null) && journalDateOk(e),
     );
     // ПBB-230: танк '__proto__'/'constructor' не загрязняет прототип.
     const byTank = Object.create(null);
@@ -460,10 +453,7 @@
         if (max == null || v > max) max = v;
       }
     if (min == null) return { available: false, segments: [], min: null, max: null };
-    // DH1614-KC09: прореживание корзинами min/max — экстремум не
-    // теряется stride-выборкой; null внутри корзины рвёт сегмент.
-    // П27FX-WJ03: выборка несёт исходный индекс (x по исходному ряду,
-    // не по выборке), min=max — одна точка, плоский сегмент не фабрикуется.
+    // DH1614-KC09/П27FX-WJ03: корзины min/max, исходный индекс, null рвёт сегмент.
     const sampled = [];
     if (vals.length <= 1000)
       vals.forEach((v, i) => {
@@ -487,7 +477,7 @@
           if (bucket[j] > bucket[mxJ]) mxJ = j;
         }
         const picks = mnJ === mxJ ? [mnJ] : mnJ < mxJ ? [mnJ, mxJ] : [mxJ, mnJ];
-        // П29RD29-RD05 пропуск до/между/после выбранных точек корзины рвёт линию в своём месте, а не после обеих
+        // П29RD29-RD05 пропуск рвёт линию в своём месте
         if (valuedIdx[0] > 0 && sampled.length && sampled[sampled.length - 1] != null) sampled.push(null);
         picks.forEach((j, pj) => {
           if (pj && bucket.slice(picks[pj - 1] + 1, j).includes(null)) sampled.push(null);
@@ -495,9 +485,7 @@
         });
         if (valuedIdx[valuedIdx.length - 1] < bucket.length - 1) sampled.push(null);
       }
-      // ПDH0214D16-TN03: первая и последняя известные точки ряда всегда
-      // в выборке, как web QB04/QB10, — нарисованный ряд начинается и
-      // кончается краями данных, а не экстремумами крайних корзин.
+      // ПDH0214D16-TN03: крайние известные точки всегда в выборке.
       const firstI = vals.findIndex((v) => v != null);
       let lastI = vals.length - 1;
       while (lastI > 0 && vals[lastI] == null) lastI--;
@@ -599,28 +587,22 @@
     const selection = selectionRaw.trim();
     // DH1029D16-ZAX04: в редактируемом поле пробельное выделение законно.
     if (selection || (p.isEditable === true && selectionRaw.length > 0)) items.push({ id: 'copy-selection', label: L('menu.copySelection', 'Копировать выделенное') });
-    // П29QT29-QT01: адрес ссылки копируется из меню (только безопасные
-    // схемы; javascript:/file:/data: меню не предлагает).
+    // П29QT29-QT01: только безопасные схемы ссылок.
     if (isSafeCopyLinkWD(p.linkURL))
       items.push({ id: 'copy-link', label: L('menu.copyLink', 'Копировать адрес ссылки') });
     if (p.isEditable === true) {
-      // HD06-230: строка 'false' — не editable.
-      // П23AV-EB02: editFlags честно гасят пункты (как keyboard-меню):
-      // cut без выделения и paste при пустом буфере не предлагаются.
+      // HD06-230/П23AV-EB02: editFlags гасят пункты честно.
       const flags = p.editFlags && typeof p.editFlags === 'object' ? p.editFlags : {};
       if (flags.canCut !== false && selectionRaw.length > 0) items.push({ id: 'cut', label: L('menu.cut', 'Вырезать') });
       if (flags.canPaste !== false) items.push({ id: 'paste', label: L('menu.paste', 'Вставить') });
       if (flags.canSelectAll !== false) items.push({ id: 'select-all', label: L('menu.selectAll', 'Выделить всё') });
     }
-    // П23R-BA04: copy/save обещает только то, что main умеет — локальный
-    // file-ассет приложения с растровым расширением. https/blob/data main
-    // не читает (SSRF/чужие байты), меню их не предлагает.
+    // П23R-BA04: copy/save — только локальный растровый file-ассет.
     if (p.mediaType === 'image' && isAppImageUrlWD(p.srcURL, appRoots)) { // ПDH0609D16-WD03 + П23AV-EB02 bmp/ico main читает
       items.push({ id: 'copy-image', label: L('menu.copyImage', 'Копировать картинку') });
       items.push({ id: 'save-image', label: L('menu.saveImage', 'Сохранить картинку…') });
     }
-    // DH1449-IS06: в editable-контексте статистика экрана не предлагается —
-    // пустое поле честно показывает отключённое редактирование.
+    // DH1449-IS06: в editable статистика экрана не предлагается.
     if (!items.length && p.isEditable !== true)
       items.push({ id: 'copy-page-stats', label: L('menu.copyPageStats', 'Копировать статистику экрана') });
     if (isDev) items.push({ id: 'inspect', label: 'Inspect (dev)' });
@@ -714,7 +696,7 @@
     const opp = m.opp && typeof m.opp === 'object' ? m.opp : {};
     // ПDH0849-WO04: -0,4 округляется в «0», не «-0» (класс отр. нуля).
     const fmtSigned = (v) =>
-      typeof v === 'number' && Number.isFinite(v)
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20000
         ? (Math.round(v) === 0 ? 0 : Math.round(v)).toLocaleString(uiLoc())
         : '—';
     return cardSvg(
@@ -724,7 +706,7 @@
         .filter((r) => r && typeof r === 'object')
         .slice(0, 8) // П29RK29-RK08 все 8 строк модели, «Средний опыт» не теряется молча
         .map((r) => {
-          // WN8 отрицательный печатается честно, fmtInt его резал в «—».
+          // WN8 в капе 0..20000 (QC1732), вне — «—».
           const f = r.kind === 'pct' ? fmtPct : r.key === 'wn8' ? fmtSigned : fmtInt;
           return [safeStr(r.label), f(r.me) + '  ·  ' + f(r.opp)];
         }),
@@ -773,6 +755,7 @@
     medalsModel: medalsModel,
     validateEconomyEntry: validateEconomyEntry,
     economyModel: economyModel,
+    strictAtMs: strictAtMs,
     sparklineModel: sparklineModel,
     contextMenuModel: contextMenuModel,
     validateRussianAdvice:

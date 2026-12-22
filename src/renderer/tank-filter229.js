@@ -138,6 +138,30 @@
     const n = Number(idStr);
     return Number.isSafeInteger(n) ? n : idStr;
   }
+  const strictDateMs = (s) => {
+    // П27FQ-XI05: время без зоны — не момент (как трекер знаков
+    // UR04), зона обязательна при времени; date-only допустим.
+    const m =
+      /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(
+        s.trim(),
+      );
+    if (!m) return NaN;
+    const chk = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
+    chk.setUTCFullYear(+m[1]);
+    if (
+      chk.getUTCFullYear() !== +m[1] ||
+      chk.getUTCMonth() !== +m[2] - 1 ||
+      chk.getUTCDate() !== +m[3]
+    )
+      return NaN;
+    if (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59))) return NaN;
+    if (m[7] && m[7] !== 'Z') {
+      const off = /^[+-](\d{2}):?(\d{2})$/.exec(m[7]);
+      const mins = +off[1] * 60 + +off[2];
+      if (+off[2] > 59 || mins > (m[7][0] === '+' ? 840 : 720)) return NaN;
+    }
+    return Date.parse(s);
+  };
   function gunMarksWindow(battles, windowSize) {
     const size = Number.isInteger(windowSize) && windowSize > 0 ? windowSize : 50;
     // II11/12/19/20-230: снимок полей через safeGet (бросающий getter
@@ -180,31 +204,6 @@
         const dateRaw = safeGet(b, 'date');
         // DH1519-JB07: только строгая ISO-дата с календарной проверкой;
         // словесная 'Feb 31 2026' не перекатывается в март.
-        const strictDateMs = (s) => {
-          // П27FQ-XI05: время без зоны — не момент (как трекер знаков
-          // UR04), зона обязательна при времени; date-only допустим.
-          const m =
-            /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(
-              s.trim(),
-            );
-          if (!m) return NaN;
-          const chk = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
-          chk.setUTCFullYear(+m[1]);
-          if (
-            chk.getUTCFullYear() !== +m[1] ||
-            chk.getUTCMonth() !== +m[2] - 1 ||
-            chk.getUTCDate() !== +m[3]
-          )
-            return NaN;
-          if (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59)))
-            return NaN;
-          if (m[7] && m[7] !== 'Z') {
-            const off = /^[+-](\d{2}):?(\d{2})$/.exec(m[7]);
-            const mins = +off[1] * 60 + +off[2];
-            if (+off[2] > 59 || mins > (m[7][0] === '+' ? 840 : 720)) return NaN;
-          }
-          return Date.parse(s);
-        };
         let ts =
           tsRaw != null
             ? strictNum(tsRaw)
@@ -326,39 +325,37 @@
     const cs = vals.map(canonAccountId);
     return cs.every((c) => c != null && c === cs[0]) ? cs[0] : false;
   } /* DH1814D16-ZGH03 все формы владельца, конфликт/битая — false */
-  function ownAccountFeed(feed, accountId) {
+  // П21REG: владелец ленты — пара номер+регион (com=na); битая/конфликтная
+  // форма региона — foreign, не legacy; без номера и региона — legacy.
+  // biome-ignore format: компактно (ratchet модуля)
+  function canonRegion230(v) { const t = typeof v === 'string' ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }
+  // biome-ignore format: компактно (ratchet модуля)
+  function regionCanon230(r) { const vals = ['region', 'ownerRegion', 'owner_region'].map((k) => safeGet(r, k)).filter((v) => v != null && !(typeof v === 'string' && v.trim() === '')); if (!vals.length) return null; const cs = vals.map(canonRegion230); return cs.every((c) => c != null && c === cs[0]) ? cs[0] : false; }
+  // biome-ignore format: компактно (ratchet модуля)
+  function ownerPair230(accountId, region) { const obj = accountId && typeof accountId === 'object' ? accountId : null; const idRaw = obj ? obj.account_id ?? obj.accountId ?? obj.ownerAccountId : accountId; const regRaw = region ?? (obj ? obj.region ?? obj.ownerRegion : null); return { idRaw, own: idRaw == null || idRaw === '' ? null : canonAccountId(idRaw), region: canonRegion230(regRaw), regionBad: regRaw != null && !(typeof regRaw === 'string' && regRaw.trim() === '') && canonRegion230(regRaw) == null }; }
+  // biome-ignore format: компактно (ratchet модуля)
+  function replayOwnerState(r, accountId, region) { if (!r || typeof r !== 'object') return 'foreign'; const pair = ownerPair230(accountId, region); if (pair.regionBad || pair.own == null) return 'foreign'; const oc = ownerCanon230(r); const rc = regionCanon230(r); if (oc === false || rc === false) return 'foreign'; if (oc !== null && oc !== pair.own) return 'foreign'; if (rc !== null && pair.region && rc !== pair.region) return 'foreign'; return oc === null && rc === null ? 'legacy' : 'own'; }
+  function ownAccountFeed(feed, accountId, region) {
     const list = Array.isArray(feed) ? feed : [];
-    if (accountId == null || accountId === '') return list.slice();
-    const own = canonAccountId(accountId);
-    // П25CG-PB03: невалидный accountId (мусор/0/отрицательное) — чужая
-    // лента закрыта пустым результатом, как replayDegreeMarks, а не
-    // вся лента целиком.
-    if (own == null) return [];
-    return list.filter((r) => {
-      if (!r || typeof r !== 'object') return false;
-      const oc = ownerCanon230(r);
-      return (
-        oc === own || oc === null
-      ); /* DH2209D16-ZJN01 без метки — legacy свои, конфликт false режется */
-    });
+    const pair = ownerPair230(accountId, region);
+    if (pair.idRaw == null || pair.idRaw === '') return list.slice();
+    // П25CG-PB03 + П21REG: битый номер/регион вызывающего — пусто, не вся лента.
+    if (pair.own == null || pair.regionBad) return [];
+    return list.filter((r) => replayOwnerState(r, accountId, region) !== 'foreign');
   }
-  // П23AB-BT01: степени знаков I–III/Master из уже импортированных
-  // реплеев (лента + архив): максимум по танку, только свой аккаунт.
-  // Знак показывается настоящей иконкой один раз через masteryVerdict —
-  // здесь только источник степени, не вторая плашка.
-  function replayDegreeMarks(feed, archive, accountId) {
+  // П23AB-BT01: степени знаков из реплеев (лента+архив), максимум по танку, только своя пара.
+  function replayDegreeMarks(feed, archive, accountId, region) {
     const out = {};
-    if (accountId == null || accountId === '') return out;
-    const own = canonAccountId(accountId); // П25CE-OU06
-    if (own == null) return out;
+    const pair = ownerPair230(accountId, region);
+    if (pair.idRaw == null || pair.idRaw === '') return out;
+    if (pair.own == null || pair.regionBad) return out; // П21REG пара
     for (const list of [feed, archive]) {
       if (!Array.isArray(list)) continue;
       for (let i = 0; i < list.length; i++) {
         const r = safeGet(list, i);
         if (!r || typeof r !== 'object') continue;
-        const ocZJN = ownerCanon230(r);
-        if (ocZJN !== own && ocZJN !== null)
-          continue; /* DH2209D16-ZJN01 legacy-степень своя, чужая/конфликт — нет */
+        if (replayOwnerState(r, accountId, region) === 'foreign')
+          continue; /* П21REG степень только своей пары, legacy своя */
         // П25CE-OU05: строковые tankId и степень знака из store — тот
         // же факт, что принимают gunMarksByTank/retainReplayFeed:
         // строгая числовая канонизация, знак I/II/III/Мастер не теряется.
@@ -387,10 +384,11 @@
         r && typeof r === 'object' ? tankIdOfRecordZGA(r) || '?' : null; /* DH1746D16-ZGA04 */
       if (id == null) continue;
       const ocRet = ownerCanon230(r);
+      const rcRet = regionCanon230(r);
       const acc =
-        ocRet === false
+        ocRet === false || rcRet === false
           ? '!conflict'
-          : ocRet || '?'; /* DH2209D16-ZJN04 конфликт не делит ведро и кап с legacy */
+          : (ocRet || '?') + '@' + (rcRet || ''); /* П21REG ведро — пара */
       const key = acc + '|' + id;
       counts[key] = (counts[key] || 0) + 1;
       if (counts[key] === 1) tankCountsByAcc[acc] = (tankCountsByAcc[acc] || 0) + 1;
@@ -530,7 +528,7 @@
           const sArenaId = safeGet(r, 'arenaId');
           const sId = safeGet(r, 'id');
           let rts =
-            sTs != null ? strictNum(sTs) : typeof sDate === 'string' ? Date.parse(sDate) : NaN;
+            sTs != null ? strictNum(sTs) : typeof sDate === 'string' ? strictDateMs(sDate) : NaN;
           if (Number.isFinite(rts) && rts > 0 && rts < 100000000000) rts *= 1000;
           if (Number.isFinite(rts) && rts > nowMs + 300000)
             cacheValidUntil = Math.min(cacheValidUntil, rts - 300000);
@@ -669,6 +667,7 @@
   for (const v of Object.values(MASTERY)) Object.freeze(v);
   Object.freeze(MASTERY);
   Object.freeze(ROMAN);
+  // biome-ignore format: компактно (ratchet модуля)
   return Object.freeze({
     ROMAN,
     TIERS,
@@ -690,9 +689,9 @@
     gunMarksWindow,
     gunMarksByTank,
     gunMarkEligibleBattle,
-    retainReplayFeed,
-    ownAccountFeed,
+    retainReplayFeed, ownAccountFeed,
     ownerCanon230 /* DH1814D16-ZGH03 */,
+    canonRegion230, regionCanon230, replayOwnerState, // П21REG
     replayDegreeMarks,
   });
 });

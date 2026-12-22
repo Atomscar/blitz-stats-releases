@@ -27,7 +27,9 @@ test('GZ02/GZ03: гейт канала сверяет checksums с байтам�
   // (sha256 падал на реальном артефакте Build & release #33, блок #0).
   assert.match(verify, /function blake2b18\(\)/);
   assert.ok(!/crypto\.createHash\('sha256'\)/.test(verify), 'sha256 блока вернулся');
-  assert.match(verify, /Date\.parse\(rd\[1\]\) > Date\.now\(\)/);
+  // Строгий разбор даты канала + отказ будущей (допуск 24 ч на часы CI).
+  assert.match(verify, /strictChannelDateMs\(rd\[1\]\)/);
+  assert.match(verify, /rdMs > Date\.now\(\) \+ 24 \* 60 \* 60 \* 1000/);
   // Seeded negative: мусорный checksum той же формы не равен blake2b-18
   // блока (вектор посчитан независимым hashlib.blake2b digest_size=18).
   const real = 'gj9BcbjCrFRYBbtwWiKZ977m'; // blake2b-18('installer-block-bytes')

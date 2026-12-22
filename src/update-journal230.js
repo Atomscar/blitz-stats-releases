@@ -1018,17 +1018,11 @@ function createJournal(options) {
       // П25DE-RM08: дата строкой ISO или null, объект из битого store не едет.
       lastCheckAt: (() => {
         const v = safeGet(extras, 'lastCheckAt');
-        // П28LW28-LZ05: несуществующий день (2026-02-31) не перекатывается в другой — null, как KD25.
-        // biome-ignore format: компактно (лимит строк модуля)
-        const cal = typeof v === 'string' ? /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ].*)?$/.exec(v.trim()) : null;
-        // biome-ignore format: компактно (лимит строк модуля)
-        const calBad = cal && (() => { const pr = new Date(Date.UTC(+cal[1], +cal[2] - 1, +cal[3])); return pr.getUTCFullYear() !== +cal[1] || pr.getUTCMonth() !== +cal[2] - 1 || pr.getUTCDate() !== +cal[3]; })();
+        // П28LW28-LZ05 + QC1605-1222: строгий ISO-календарь: несуществующий/словесный день не перекатывается — null.
         const t =
           typeof v === 'number' && Number.isFinite(v) && v > 0
             ? v
-            : typeof v === 'string' && v.trim() && !calBad
-              ? Date.parse(v)
-              : NaN;
+            : (require('./strict-num230.js').strictIsoMs(v) ?? NaN);
         // П26DZ-TR05: дата из будущего сверх допуска 5 минут — не факт.
         return Number.isFinite(t) && t > 0 && t <= rawNow() + 5 * 60 * 1000
           ? new Date(t).toISOString()

@@ -3,7 +3,7 @@
 // дословно; захват экрана и таймер — в родителе, контекст передаёт createA13.
 
 const A13 = require('./section-a13.js');
-const { wn8Coverage232 } = require('./section-a13-reconcile232.js'); // 2.3.2 покрытие WN8
+const { wn8Coverage232 } = require('./section-a13-reconcile232.js');
 const Shot230 = require('./screenshot230.js');
 const { strictCount, strictNum, strictIsoMs } = require('./strict-num230.js');
 const { isWholePng } = require('./png-whole230.js'); // П26DJ-SB04 целый PNG, как экспорт картинки
@@ -160,7 +160,7 @@ function createA13MainCore(ctx) {
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (e?.status !== 'preliminary' || foreignOwner(e)) continue; // П28JP-KA05
-        const at = e.at ? Date.parse(e.at) : NaN;
+        const at = e.at ? (strictIsoMs(e.at) ?? NaN) : NaN;
         if (!Number.isFinite(at) || at > battleAt + 5 * 60 * 1000) continue;
         list[i] = Object.assign({}, e, {
           status: 'expired',
@@ -503,7 +503,7 @@ function createA13MainCore(ctx) {
 
   // DH0909-DG05: ярлык WN8 по шкале WN8_SCALE в p1 (от округлённой цифры).
   function wn8LabelOwn(v) {
-    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return null;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 20000) return null; // QC1732-1222 кап WN8
     // biome-ignore format: компактно
     const scale = [[2900, 'Супер-единорог'], [2450, 'Единорог'], [2000, 'Отлично'], [1600, 'Очень хорошо'], [1200, 'Хорошо'], [900, 'Выше среднего'], [650, 'Средне'], [450, 'Ниже среднего'], [300, 'Плохо'], [0, 'Очень плохо']];
     for (const [min, label] of scale) if (v >= min) return label;

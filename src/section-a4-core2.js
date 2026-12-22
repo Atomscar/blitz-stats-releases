@@ -6,8 +6,15 @@ function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 function num(v) {
-  // ПА4-ВАЛ230: строгое число — Number(null)===0 маскировал battles:null.
+  // ПА4-ВАЛ230: строгое число — null/строка не маскируются нулём/цифрой.
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+// П22TYPE232: WG сменил тип battle_life_time на строку-цифры — только
+// это поле валидатор принимает строкой, как потребители cnt(); num строг.
+function statFieldNum(f, v) {
+  return f === 'battle_life_time' && typeof v === 'string' && /^\d+$/.test(v.trim())
+    ? +v.trim()
+    : num(v);
 }
 // JX07-230: Symbol/BigInt в сообщении ошибки — String(), не конкатенация.
 function fmtVal(v) {
@@ -45,7 +52,7 @@ function checkStatBlock(errors, path, block, required, warnings, extraKnown) {
         errors.push({ path: path + '.' + f, message: 'поле пропало' });
       continue;
     }
-    const n = num(block[f]);
+    const n = statFieldNum(f, block[f]);
     if (n == null || n < 0 || !Number.isInteger(n) || n > Number.MAX_SAFE_INTEGER) {
       errors.push({
         path: path + '.' + f,
@@ -119,7 +126,7 @@ function checkStatBlock(errors, path, block, required, warnings, extraKnown) {
       shots: 1000,
     };
     for (const f of Object.keys(caps)) {
-      const n = num(block[f]);
+      const n = statFieldNum(f, block[f]);
       if (n != null && n > b * caps[f])
         errors.push({ path: path + '.' + f, message: 'абсурдное значение на бой: ' + n });
     }

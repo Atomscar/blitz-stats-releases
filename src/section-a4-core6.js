@@ -518,6 +518,26 @@ function seasonalQuests(input, date) {
   };
 }
 
+// ПBQ-GA02: один декодер файлов импорта (UTF-8/16/32 по BOM и
+// без, cp1251) — дословно из main.js (ratchet: main только вниз).
+// biome-ignore format: уплотнённое тело из main (ratchet ≤600)
+function decodeImportTextBuffer(buf) {
+  // DH1604-JW07: UTF-32 по BOM и cp1251 (windows-1251) при невалидном UTF-8 — кириллица пересохранённого файла не портится в U+FFFD молча.
+  const utf32 = (le) => { if ((buf.length - 4) % 4 !== 0) throw new Error('Файл импорта обрезан: неполный хвост UTF-32.'); /* DH2219-PU10 */ let out = ''; for (let i = 4; i + 3 < buf.length; i += 4) { const cp = le ? buf.readUInt32LE(i) : buf.readUInt32BE(i); out += cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\uFFFD'; } return out; };
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0x00 && buf[3] === 0x00) return utf32(true);
+  if (buf.length >= 4 && buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0xfe && buf[3] === 0xff) return utf32(false);
+  // П26DT-SX10: нечётный хвост UTF-16 — порча видна знаком замены, как web, а не молчаливая потеря байта в целый файл.
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : '');
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) { const swapped = Buffer.alloc(buf.length); for (let i = 0; i + 1 < buf.length; i += 2) { swapped[i] = buf[i + 1]; swapped[i + 1] = buf[i]; } return swapped.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : ''); }
+  // П30UL03: UTF-16/32 без BOM — по ASCII-паттерну первых JSON-знаков, паритет web/renderer.
+  const sniffUL = (() => { let le = 0, be = 0, le32 = 0, be32 = 0; const pr = (c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127); for (let i = 0; i < Math.min(64, Math.floor(buf.length / 2)); i++) { const x = buf[2 * i], y = buf[2 * i + 1]; if (y === 0 && pr(x)) le++; if (x === 0 && pr(y)) be++; } for (let i = 0; i < Math.min(32, Math.floor(buf.length / 4)); i++) { const a = buf[4 * i], c = buf[4 * i + 1], d = buf[4 * i + 2], e = buf[4 * i + 3]; if (pr(a) && c === 0 && d === 0 && e === 0) le32++; if (a === 0 && c === 0 && d === 0 && pr(e)) be32++; } if (le32 >= 3 && le32 > be32) return 'utf-32le'; if (be32 >= 3 && be32 > le32) return 'utf-32be'; if (le >= 3 && le > be * 4) return 'utf-16le'; if (be >= 3 && be > le * 4) return 'utf-16be'; return null; })();
+  if (sniffUL === 'utf-32le' || sniffUL === 'utf-32be') { if (buf.length % 4 !== 0) throw new Error('Файл импорта обрезан: неполный хвост UTF-32.'); let out = ''; for (let i = 0; i + 3 < buf.length; i += 4) { const cp = sniffUL === 'utf-32le' ? buf.readUInt32LE(i) : buf.readUInt32BE(i); out += cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\uFFFD'; } return out; }
+  if (sniffUL === 'utf-16le') return buf.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : '');
+  if (sniffUL === 'utf-16be') { const swapped = Buffer.alloc(buf.length); for (let i = 0; i + 1 < buf.length; i += 2) { swapped[i] = buf[i + 1]; swapped[i + 1] = buf[i]; } return swapped.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : ''); }
+  const noBomWB = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf ? buf.subarray(3) : buf; // ПDH0559D16-WB05 UTF-8 BOM поверх cp1251-тела снимается до выбора кодировки
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(noBomWB); }
+  catch { let validZY = 0, badZY = 0; for (let i = 0; i < noBomWB.length;) { const c = noBomWB[i]; if (c < 128) { i++; continue; } const lenZY = c >= 194 && c <= 223 ? 2 : c >= 224 && c <= 239 ? 3 : c >= 240 && c <= 244 ? 4 : 0; let okZY = lenZY > 0 && i + lenZY <= noBomWB.length; if (okZY) for (let j = 1; j < lenZY; j++) if ((noBomWB[i + j] & 192) !== 128) okZY = false; if (okZY) { validZY++; i += lenZY; } else { badZY++; i++; } } if (validZY >= 1 && badZY <= validZY) /* DH1859D16-ZGZ08 один валидный символ при битом байте — повреждение, не cp1251 */ throw new Error('Файл импорта повреждён: битый UTF-8, а не windows-1251 — пересохраните файл в UTF-8.'); return new TextDecoder('windows-1251').decode(noBomWB); } /* ПDH0929D16-ZY07 один битый байт валидного UTF-8 не превращает весь файл в cp1251-мохибейк; настоящий cp1251 по-прежнему читается */
+}
 module.exports = {
   hasDuplicateJsonKeys,
   normalizeImportText,
@@ -532,4 +552,5 @@ module.exports = {
   shrinkBackupDoc,
   seasonOf,
   seasonalQuests,
+  decodeImportTextBuffer,
 };

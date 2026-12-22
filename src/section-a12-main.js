@@ -1,9 +1,10 @@
 // Blitz Stats 2.2.8, П7 А12: тонкая проводка в main (watcher папки реплеев, автосброс сессии с архивом, состояние для UI). Логика цифр — в section-a12.js; здесь только владелец watcher'а и доступ к store через deps. main.js не растёт.
 // biome-ignore-all format: уплотнено (лимит строк модуля)
+
 const A12 = require('./section-a12.js');
 const A4 = require('./section-a4.js'); // ПCY07-230: stripSecrets для ленты
 const { strictIsoMs, strictCount } = require('./strict-num230.js');
-const { scrubErr: scrubLog } = require('./diagnostics-core2.js'); // Ф39-A канон дедупа Ф38
+const { scrubErr: scrubLog } = require('./diagnostics-core2.js'); // Ф38-A дедуп, Ф39-A дом канона
 
 function feedId(v) {
   // DH1504-IY05: одна канонизация arena id во всех путях ленты: '007', 7 и ' 7 ' — один бой; 0 и отрицательные — не идентичность.
@@ -47,6 +48,7 @@ function capInt(v, max) {
 function capSignedInt(v, max) {
   return Number.isSafeInteger(v) && v >= -max && v <= max ? v : null;
 }
+// JG28-230: секрет из ошибки в лог не едет, длина капается.
 // ПКАТЧ230: проглоченная ошибка считается в диагностике main
 // (__blitzNoteSwallowed), а не молчит; бросающий hook не роняет код.
 function noteSwallowed(e) {

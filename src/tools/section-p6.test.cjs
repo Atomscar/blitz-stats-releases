@@ -230,6 +230,7 @@ test('распил 2.3.0: section-p6-core ≤600, регистрация, реэ
     'medalsModel',
     'validateEconomyEntry',
     'economyModel',
+    'strictAtMs',
     'sparklineModel',
     'contextMenuModel',
     'validateRussianAdvice',
@@ -289,4 +290,49 @@ test('распил 2.3.0: section-p6-core ≤600, регистрация, реэ
     ctx.SectionP6.validateRussianAdvice('Держись рядом с союзниками и не выезжай первым.').ok,
     true,
   );
+});
+
+test('QC1605-1222: журнал П6 — строгая дата при записи и чтении', () => {
+  for (const at of ['2026-02-31', 'Feb 31 2026', '2026-13-01', '2026-02-28T12:00:00']) {
+    const e = P6.economyModel([{ at, tank: 'X', credits: 777, xp: 10 }]);
+    assert.deepEqual([e.battles, e.avgCredits], [0, null], 'битая дата отклонена: ' + at);
+    const v = P6.validateEconomyEntry({ credits: 777 }, {}, at);
+    assert.notEqual(v.entry.at, at, 'битая дата не записывается: ' + at);
+  }
+  const honest = P6.economyModel([
+    { at: '2026-02-28T12:00:00.000Z', tank: 'X', credits: 777, xp: 10 },
+  ]);
+  assert.deepEqual([honest.battles, honest.avgCredits], [1, 777], 'честная запись принята');
+  assert.equal(
+    P6.validateEconomyEntry({ credits: 777 }, {}, '2026-02-28T12:00:00.000Z').entry.at,
+    '2026-02-28T12:00:00.000Z',
+  );
+  assert.equal(P6.strictAtMs('2026-02-31T12:00:00Z'), null);
+});
+
+test('QC1732-1222: единый кап WN8 0..20000 — модель сравнения и календарь', () => {
+  const cov = { coverageBattles: 100, totalBattles: 100, coveragePct: 100 };
+  const m = P6.compareModel(
+    { regularBattles: 100, wins: 60, wn8: 15000, wn8Coverage: cov },
+    { regularBattles: 100, wins: 50, wn8: 2000, wn8Coverage: cov },
+    'Me',
+    'Opp',
+  );
+  const row = m.rows.find((r) => r.key === 'wn8');
+  assert.deepEqual([row.me, row.opp, row.delta, row.winner], [15000, 2000, 13000, 'me']);
+  const edge = P6.compareModel({ wn8: 20000 }, { wn8: 20001 });
+  const edgeRow = edge.rows.find((r) => r.key === 'wn8');
+  assert.deepEqual([edgeRow.me, edgeRow.opp], [20000, null], 'край капа включительно, выше — null');
+  const neg = P6.compareModel({ wn8: -1 }, { wn8: 2000 });
+  assert.equal(
+    neg.rows.find((r) => r.key === 'wn8').me,
+    null,
+    'формула отрицательных не производит',
+  );
+  const cal = P6.calendarModel(
+    [{ date: '2026-12-07', battles: 20, wins: 14, avgDamage: 2000, wn8: 15000 }],
+    '2026-12-12',
+    7,
+  );
+  assert.equal(cal.cells.find((c) => c.date === '2026-12-07').data.wn8, 15000);
 });

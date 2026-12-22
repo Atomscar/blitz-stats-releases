@@ -1,4 +1,4 @@
-// biome-ignore-all format: уплотнено (лимит строк модуля)
+// game-features-core.js — 2.3.0, распил порция 1: хелперы, NO_DATA, процентиль, динамика, карты/режимы; ядро перед родителем (лимит ≤550).
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory(root);
   else root.GameFeaturesCore = factory(root);
@@ -29,7 +29,7 @@
     if (typeof v !== 'string') return NaN;
     var s = v.trim();
     if (/^\d+(?:\.\d+)?$/.test(s)) {
-      var n = Number(s);
+      var n = num(s);
       return fin(n) ? (n > 0 && n < 1e11 ? n * 1000 : n) : NaN;
     }
     var m =
@@ -126,24 +126,26 @@
     if (isSafeInt(v) && v > 0) return v;
     if (!isStr(v)) return null;
     var t = v.trim();
-    if (/^[+]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) {
-      var bn = BigInt(t.replace(/^[+]/, ''));
-      return bn > 0n && bn <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(bn) : null;
-    }
-    if (/^[+]?\d+(?:\.(?:0|00|0{4,}))?$/.test(t)) {
-      var bn2 = BigInt(t.replace(/\.0+$/, ''));
-      return bn2 > 0n && bn2 <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(bn2) : null;
-    }
+    var big = (x) => {
+      var bn = BigInt(x);
+      return bn > 0n && bn <= BigInt(Number.MAX_SAFE_INTEGER) ? num(bn) : null;
+    };
+    if (/^[+]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t))
+      return big(t.replace(/^[+]/, ''));
+    if (/^[+]?\d+(?:\.(?:0|00|0{4,}))?$/.test(t)) return big(t.replace(/\.0+$/, ''));
     if (/^[+]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t) && t.replace(/\D/g, '').length <= 15) {
       var n = num(t);
       return isSafeInt(n) && n > 0 ? n : null;
     }
     return null;
   }
+  // П21REG: пара номер+регион строки ленты (карты/взвод — один вердикт).
+  // biome-ignore format: компактно (ratchet ядра)
+  function pairOwnerOk(r, accountId, region) { var o = accountId && typeof accountId === 'object' ? accountId : null; var id = o ? o.accountId ?? o.account_id : accountId; var raw = region ?? (o ? o.region : null); var cr = (v) => { var t = isStr(v) ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }; if (raw != null && !(isStr(raw) && !raw.trim()) && !cr(raw)) return false; var f = (ks) => ks.map((k) => r[k]).filter((v) => v != null && v !== ''); var ids = f(['accountId', 'account_id', 'ownerAccountId', 'owner_account_id']); var rc = f(['region', 'ownerRegion', 'owner_region']).filter((v) => !(isStr(v) && !v.trim())).map(cr); if (rc.some((c) => !c) || new Set(rc).size > 1 || (rc.length && cr(raw) && rc[0] !== cr(raw))) return false; if (id == null || id === '' || !ids.length) return true; var co = canonId(id); return co != null && ids.every((v) => canonId(v) === co); }
   function pluralRu(n, one, few, many) {
     // П23J-AZ: дробное — «1,5 боя», отрицательное по модулю, bool/мусор — many.
-    if (typeof n !== 'number' || !Number.isFinite(n)) return many;
-    if (!Number.isInteger(n)) return few;
+    if (!isNum(n)) return many;
+    if (!isInt(n)) return few;
     const a = Math.abs(n) % 100;
     const b = a % 10;
     if (a > 10 && a < 20) return many;
@@ -152,77 +154,41 @@
     return many;
   }
   function fmtDateRuXB(d) {
-    var p = String(d || '').split('-');
-    return p.length === 3 && p[0].length === 4 ? p[2] + '.' + p[1] + '.' + p[0] : String(d || '—');
+    var p = str(d || '').split('-');
+    return p.length === 3 && p[0].length === 4 ? p[2] + '.' + p[1] + '.' + p[0] : str(d || '—');
   }
   function round(v, d) {
     // Фаза 19: не-число/не-число точности — null, не коэрция и не TypeError.
     if (!isNum(v) || (d != null && !isNum(d))) return null;
-    var dd = Math.max(-15, Math.min(15, Math.trunc(d == null ? 2 : d)));
+    var dd = mMax(-15, mMin(15, Math.trunc(d == null ? 2 : d)));
     // П29SS29-SS01/SS03: десятичный half-up от нуля по строковой записи, как p1.
-    var m = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(String(Math.abs(v)));
+    var m = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/.exec(str(Math.abs(v)));
     if (!m) return v;
     var digits = (m[1] + (m[2] || '')).replace(/^0+(?=\d)/, ''),
-      exp = (m[3] ? Number(m[3]) : 0) - (m[2] || '').length + dd,
+      exp = (m[3] ? num(m[3]) : 0) - (m[2] || '').length + dd,
       units;
     if (exp > 15) return v;
     if (exp >= 0) units = digits + '0'.repeat(exp);
     else {
       var cut = digits.length + exp;
       units = cut <= 0 ? (cut === 0 && digits[0] >= '5' ? '1' : '0') : digits.slice(0, cut);
-      if (cut > 0 && digits[cut] >= '5') units = String(BigInt(units) + 1n);
+      if (cut > 0 && digits[cut] >= '5') units = str(BigInt(units) + 1n);
     }
-    var r = Number(units) / 10 ** dd;
+    var r = num(units) / 10 ** dd;
     return r === 0 ? 0 : v < 0 ? -r : r;
   }
   function numIn(v, lo, hi) {
     return isNum(v) && v >= lo && v <= hi ? v : null;
   }
   var dmgOk = (v) => numIn(v, 0, 2e4) != null;
+  // biome-ignore format: словарь исхода компактно (ratchet ядра)
   var normResult = (r) => {
     var v = r && isStr(r.result) ? r.result.trim().toLowerCase() : null;
-    return [
-      'win',
-      'wins',
-      'won',
-      'victory',
-      'победа',
-      'победы',
-      'побед',
-      'победил',
-      'выиграл' /* DH0026D17-ZKY02 */,
-      'перемога',
-      'перемоги',
-      'перемог',
-      'виграв',
-    ].includes(v)
+    return ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(v) /* DH0026D17-ZKY02 */
       ? 'win'
-      : [
-            'loss',
-            'losses',
-            'defeat',
-            'lost',
-            'lose',
-            /* DH1726D16-ZFT02 */ 'поражение',
-            'поражения',
-            'поражений',
-            'проиграл',
-            'поразка',
-            'поразки',
-            'поразок',
-            'програв',
-          ].includes(v)
+      : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(v) /* DH1726D16-ZFT02 */
         ? 'loss'
-        : [
-              'draw',
-              'draws',
-              'drawn',
-              'ничья' /* DH0026D17-ZKY02 */,
-              'ничьи',
-              'ничей',
-              'нічия',
-              'нічиї',
-            ].includes(v)
+        : ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(v)
           ? 'draw'
           : null;
   }; /* DH1126D16-ZBR05 словарь исхода одним sweep exe+web */
@@ -231,7 +197,7 @@
       typeof v === 'number'
         ? v
         : isStr(v) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim().replace(',', '.'))
-          ? Number(v.trim().replace(',', '.'))
+          ? num(v.trim().replace(',', '.'))
           : null;
     return n != null && isSafeInt(n) && n >= 0 && n <= 5e4 ? n : null;
   }; // П27GR-XO12
@@ -241,9 +207,9 @@
   var ymdLocal = (d) =>
     d.getFullYear() +
     '-' +
-    String(d.getMonth() + 1).padStart(2, '0') +
+    str(d.getMonth() + 1).padStart(2, '0') +
     '-' +
-    String(d.getDate()).padStart(2, '0'); // П25DG-RN01: локальная дата игрового дня, не UTC
+    str(d.getDate()).padStart(2, '0'); // П25DG-RN01: локальная дата игрового дня, не UTC
   // U05-230: валидация дня арифметикой календаря (без Date на дату).
   var isValidDay = (d) => {
     if (!isStr(d) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
@@ -304,7 +270,7 @@
     // не 120% и не clamp.
     if (!isNum(wins) || !isNum(battles) || battles <= 0 || wins < 0 || wins > battles) return null;
     var pct =
-      Number.isInteger(wins) && Number.isInteger(battles)
+      isInt(wins) && isInt(battles)
         ? Number((20000n * BigInt(wins) + BigInt(battles)) / (2n * BigInt(battles))) / 100
         : round((100 * wins) / battles, 2); // П29SS29-SS01 точные сотые
     // IJ04-230 (остаток FP04/GR08): поражение не округляется в ровно
@@ -312,6 +278,18 @@
     if (wins < battles && pct >= 100) return 99.99;
     if (wins > 0 && pct <= 0) return 0.01;
     return pct;
+  }
+  // Канонический id -> запись; конфликт дублей — карантин (FK08).
+  function canonIdMap(obj) {
+    var map = new Map();
+    var conflict = new Set();
+    oKeys(obj).forEach((k) => {
+      var cid = canonId(k);
+      if (cid == null) return;
+      if (!map.has(cid)) map.set(cid, obj[k]);
+      else if (jStr(map.get(cid)) !== jStr(obj[k])) conflict.add(cid);
+    });
+    return { map, conflict };
   }
   // ПРЕНД-C10: normalCdf/percentile — ОДНА копия, в p1-features.js.
   // Здесь только делегаты: Node — require соседнего модуля, браузер —
@@ -349,24 +327,12 @@
       };
     // JC3-230: канонический ID с обеих сторон ('049' == 49), дубль
     // канонического ID — одна строка, не две.
-    var avgById = new Map();
-    var avgConflict = new Set(); // П25CK-PK05: конфликт дублей эталона исключает строку (класс FK08)
-    oKeys(averagesByTank).forEach((k) => {
-      var cid = canonId(k);
-      if (cid == null) return;
-      if (!avgById.has(cid)) avgById.set(cid, averagesByTank[k]);
-      else if (jStr(avgById.get(cid)) !== jStr(averagesByTank[k])) avgConflict.add(cid);
-    });
-    // Конфликт дублей игрока по каноническому id — карантин строки,
-    // как конфликт дублей эталона: свежая запись не угадывается.
-    var playerById = new Map();
-    var playerConflict = new Set();
-    oKeys(playerTanks).forEach((k) => {
-      var cidP = canonId(k);
-      if (cidP == null) return;
-      if (!playerById.has(cidP)) playerById.set(cidP, playerTanks[k]);
-      else if (jStr(playerById.get(cidP)) !== jStr(playerTanks[k])) playerConflict.add(cidP);
-    });
+    // П25CK-PK05: конфликт дублей эталона/игрока исключает строку
+    // (класс FK08): свежая запись не угадывается.
+    var avgCanon = canonIdMap(averagesByTank);
+    var avgById = avgCanon.map;
+    var avgConflict = avgCanon.conflict;
+    var playerConflict = canonIdMap(playerTanks).conflict;
     var seenPct = new Set();
     for (var id in playerTanks) {
       if (!hasOwn(playerTanks, id)) continue;
@@ -392,7 +358,7 @@
       if (!expDmgOk && !expWrOk) continue;
       // AS-230: нет побед/урона — неизвестно, а не выдуманный
       // 0-й процентиль; невозможное (wins>battles, урон<0) — тоже.
-      var avgDmg = intIn(t.damage, 0, Math.max(2e4 * b, 5e4)) ? t.damage / b : null; // ПDH0409D16-UU09 пол капа 50000, как TO01
+      var avgDmg = intIn(t.damage, 0, mMax(2e4 * b, 5e4)) ? t.damage / b : null; // ПDH0409D16-UU09 пол капа 50000, как TO01
       var wr = intIn(t.wins, 0, b) ? pct2(t.wins, b) : null;
       var wrExactVZ = intIn(t.wins, 0, b)
         ? (100 * t.wins) / b
@@ -416,7 +382,7 @@
         percentileWinrate: pWr ? pWr.percentile : null,
         zWinrate: pWr ? pWr.z : null,
         estimated: a.estimated === true, // П28LO28 LU02
-        _zExactVZ: Math.max(
+        _zExactVZ: mMax(
           pDmg && expDmgOk ? (avgDmg - a.expDmg) / a.sigmaDmg : -Infinity,
           pWr && expWrOk ? (wrExactVZ - a.expWr) / a.sigmaWr : -Infinity,
         ) /* ПDH0544D16-VZ04 точный z внутри целого процентиля */,
@@ -647,15 +613,15 @@
           return;
         } // ПDH0409D16-UU09
         // ПCU-230: суммарный урон выше физического капа — битый снимок.
-        if (dd > Math.max(2e4 * db, 5e4)) {
+        if (dd > mMax(2e4 * db, 5e4)) {
           rejectedUU = true;
           return;
         } // ПDH0409D16-UU09 пол 50000, как TO01
-        if (prev.b > 0 && prev.d > Math.max(2e4 * prev.b, 5e4)) {
+        if (prev.b > 0 && prev.d > mMax(2e4 * prev.b, 5e4)) {
           rejectedUU = true;
           return;
         }
-        if (cur.b > 0 && cur.d > Math.max(2e4 * cur.b, 5e4)) {
+        if (cur.b > 0 && cur.d > mMax(2e4 * cur.b, 5e4)) {
           rejectedUU = true;
           return;
         }
@@ -722,7 +688,7 @@
       // DH-D2: снимок старше окна — история на latestDate, не текущая динамика.
       var __nowD = new Date(nowMs());
       if (__nowD.getHours() < 5) __nowD.setDate(__nowD.getDate() - 1); // AH8: игровой день 05:00
-      var ageDays = Math.round((noon(ymdLocal(__nowD)) - noon(latestDate)) / 864e5);
+      var ageDays = mRound((noon(ymdLocal(__nowD)) - noon(latestDate)) / 864e5);
       var stale = ageDays > days;
       // biome-ignore format: уплотнено (лимит ядра ≤550 строк)
       out.windows[days] = { available: rows.length > 0, stale, ageDays, rows, baseDate, latestDate, spanDays, totalRows, truncated: totalRows > rows.length,
@@ -759,16 +725,10 @@
     return rows.slice(0, 1000); // ПLS19-230: кап групп payload'а
   }
   // biome-ignore format: уплотнено (лимит ядра ≤550 строк)
-  var isBadRowRV = /* П29RV29-RV01/RV02/RV06 неизвестная комната/аномальный/будущий бой — не обычный бой карт/режимов */ (r) => { var n = (k) => { var v = r[k]; return typeof v === 'number' && Number.isFinite(v) ? v : isStr(v) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()) ? Number(v.trim()) : null; }; var roomId = n('roomTypeId'); if (((r.roomTypeId != null && r.roomTypeId !== '' && roomId == null) || (roomId != null && ![0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54].includes(roomId)) || (isStr(r.roomType) && /^Тип \d+$/.test(r.roomType.trim())))) return true; /* ПDH0126D16-TB04 */ var t = n('ts') != null ? n('ts') : n('at'); if (t == null && isStr(r.date)) { var dm = Date.parse(r.date); t = Number.isFinite(dm) ? dm : null; } if (t != null && (t < 100000000000 ? t * 1000 : t) > Date.now() + 3600000) return true; var caps = { damage: 50000, blocked: 50000, assisted: 50000, xp: 100000, baseXp: 100000, freeXp: 100000, credits: 10000000, creditsSpent: 10000000, consumablesCost: 10000000, repairCost: 10000000, ammoCost: 10000000, shots: 10000, hits: 10000, penetrations: 10000, hitpointsLeft: 10000, hitpointsMax: 10000, frags: 14 }; for (var k of Object.keys(caps)) { if (r[k] == null) continue; var v = n(k); if (v == null || !Number.isInteger(v) || v > caps[k] || (k === 'credits' ? v < -caps[k] : v < 0)) return true; } var sh = n('shots'); var hi = n('hits'); var pe = n('penetrations'); if ((sh != null && hi != null && hi > sh) || (hi != null && pe != null && pe > hi) || (sh != null && pe != null && pe > sh)) return true; if (r.accuracy != null && (typeof r.accuracy !== 'number' || !Number.isFinite(r.accuracy) || r.accuracy < 0 || r.accuracy > 100)) return true; if (r.survived != null && typeof r.survived !== 'boolean') return true; var hp = n('hitpointsLeft'); var hm = n('hitpointsMax'); if ((r.survived === true && hp === 0) || (r.survived === false && hp != null && hp > 0) || (hp != null && hm != null && hp > hm) || (hm != null && hm <= 0)) return true; /* ПDH0126D16-TB08 */ if (r.durationSecs != null) { var dv = n('durationSecs'); if (dv == null || !Number.isInteger(dv) || dv < 1 || dv > 3600) return true; } if (n('xp') != null && n('baseXp') != null && n('xp') < n('baseXp')) return true; for (var e of [['mastery', 0, 4], ['masteryDegree', 1, 4], ['spotted', 0, 14]]) { if (r[e[0]] == null || r[e[0]] === '') continue; var mv = n(e[0]); if (mv == null || !Number.isInteger(mv) || mv < e[1] || mv > e[2]) return true; } return r.win != null && typeof r.win !== 'boolean'; };
+  var isBadRowRV = /* П29RV29-RV01/RV02/RV06 неизвестная комната/аномальный/будущий бой — не обычный бой карт/режимов */ (r) => { var n = (k) => { var v = r[k]; return typeof v === 'number' && fin(v) ? v : isStr(v) && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim()) ? num(v.trim()) : null; }; var roomId = n('roomTypeId'); if (((r.roomTypeId != null && r.roomTypeId !== '' && roomId == null) || (roomId != null && ![0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54].includes(roomId)) || (isStr(r.roomType) && /^Тип \d+$/.test(r.roomType.trim())))) return true; /* ПDH0126D16-TB04 */ var t = n('ts') != null ? n('ts') : n('at'); if (t == null && isStr(r.date)) { var dm = Date.parse(r.date); t = fin(dm) ? dm : null; } if (t != null && (t < 100000000000 ? t * 1000 : t) > nowMs() + 3600000) return true; var caps = { damage: 50000, blocked: 50000, assisted: 50000, xp: 100000, baseXp: 100000, freeXp: 100000, credits: 10000000, creditsSpent: 10000000, consumablesCost: 10000000, repairCost: 10000000, ammoCost: 10000000, shots: 10000, hits: 10000, penetrations: 10000, hitpointsLeft: 10000, hitpointsMax: 10000, frags: 14 }; for (var k of oKeys(caps)) { if (r[k] == null) continue; var v = n(k); if (v == null || !isInt(v) || v > caps[k] || (k === 'credits' ? v < -caps[k] : v < 0)) return true; } var sh = n('shots'); var hi = n('hits'); var pe = n('penetrations'); if ((sh != null && hi != null && hi > sh) || (hi != null && pe != null && pe > hi) || (sh != null && pe != null && pe > sh)) return true; if (r.accuracy != null && (typeof r.accuracy !== 'number' || !fin(r.accuracy) || r.accuracy < 0 || r.accuracy > 100)) return true; if (r.survived != null && typeof r.survived !== 'boolean') return true; var hp = n('hitpointsLeft'); var hm = n('hitpointsMax'); if ((r.survived === true && hp === 0) || (r.survived === false && hp != null && hp > 0) || (hp != null && hm != null && hp > hm) || (hm != null && hm <= 0)) return true; /* ПDH0126D16-TB08 */ if (r.durationSecs != null) { var dv = n('durationSecs'); if (dv == null || !isInt(dv) || dv < 1 || dv > 3600) return true; } if (n('xp') != null && n('baseXp') != null && n('xp') < n('baseXp')) return true; for (var e of [['mastery', 0, 4], ['masteryDegree', 1, 4], ['spotted', 0, 14]]) { if (r[e[0]] == null || r[e[0]] === '') continue; var mv = n(e[0]); if (mv == null || !isInt(mv) || mv < e[1] || mv > e[2]) return true; } return r.win != null && typeof r.win !== 'boolean'; };
   function computeMapModeStats(replays, accountId, region) {
-    // AV32: null/строки не бои. П21REG: второй рубеж — пара номер+регион
-    // (тот же номер чужого региона и без номера с чужим регионом режутся);
-    // без номера и без региона — legacy свои, как ownAccountFeed.
-    var ownId = accountId && typeof accountId === 'object' ? accountId.accountId ?? accountId.account_id : accountId;
-    var ownRegionRaw = region ?? (accountId && typeof accountId === 'object' ? accountId.region : null);
-    var canonReg = (v) => { var t = isStr(v) ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; };
-    var ownRegion = canonReg(ownRegionRaw); var ownRegionBad = ownRegionRaw != null && !(isStr(ownRegionRaw) && ownRegionRaw.trim() === '') && ownRegion == null;
-    var rowOwnerOk = (r) => { if (ownRegionBad) return false; var ids = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].map((k) => r[k]).filter((v) => v != null && v !== ''); var regs = ['region', 'ownerRegion', 'owner_region'].map((k) => r[k]).filter((v) => v != null && !(isStr(v) && v.trim() === '')); var rc = regs.map(canonReg); if (rc.some((c) => c == null) || new Set(rc).size > 1) return false; if (rc.length && ownRegion && rc[0] !== ownRegion) return false; if (ownId == null || ownId === '' || !ids.length) return true; var co = canonId(ownId); return co != null && ids.every((v) => canonId(v) === co); };
+    // AV32 + П21REG: второй рубеж — пара номер+регион, legacy без меток своя.
+    var rowOwnerOk = (r) => pairOwnerOk(r, accountId, region); // П21REG
     var seenBattle = new Set();
     // П26DX-230 (TK05): конфликтный дубль arenaId исключается целиком.
     var conflictArena = new Set();
@@ -812,7 +772,7 @@
             typeof fv === 'number' && Number.isFinite(fv)
               ? fv
               : isStr(fv) && /^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/.test(fv.trim())
-                ? Number(fv.trim().replace(',', '.'))
+                ? num(fv.trim().replace(',', '.'))
                 : null; /* DH0026D17-ZKY01 */
         }
         sg.tank = canonId(r.tankId);
@@ -843,7 +803,7 @@
           conflictArena.add(c);
         else if (!prevSg) sigArena.set(c, sg);
         else {
-          for (var f2 of Object.keys(sg)) if (prevSg[f2] == null) prevSg[f2] = sg[f2];
+          for (var f2 of oKeys(sg)) if (prevSg[f2] == null) prevSg[f2] = sg[f2];
         }
       });
     var list = arrOrEmpty(replays)
@@ -879,15 +839,9 @@
               : str(r.arenaId).trim() + '|' + (canonId(r.accountId) ?? '')) // ПDH0759D16-YB06
           : r.at != null || r.ts != null
             ? 't:' +
-              JSON.stringify([
-                r.at != null ? r.at : r.ts,
-                r.map,
-                r.mode,
-                normResult(r),
-                dmgVal(r.damage),
-              ])
+              jStr([r.at != null ? r.at : r.ts, r.map, r.mode, normResult(r), dmgVal(r.damage)])
             : 'x:' +
-              JSON.stringify([
+              jStr([
                 r.map,
                 r.mode,
                 normResult(r),
@@ -926,6 +880,6 @@
     NO_DATA, UPDATE_2_0, isNum, boolLike, canonId, pluralRu, round, numIn, dmgOk, isStr,
     tierOrNull, ymd, ymdLocal, isValidDay, /* DH0859D16-ZP03 sweep */ arrOrEmpty, isObj, addBattle, newBucket, cleanReplayName,
     normTankId, pct2, normalCdf, percentileApprox, percentileForTanks, computeTankMomentum,
-    computeMapModeStats,
+    computeMapModeStats, pairOwnerOk,
   };
 });

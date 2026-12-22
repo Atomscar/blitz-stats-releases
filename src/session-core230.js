@@ -1,4 +1,4 @@
-// session-core230.js — 2.3.0: строгие хелперы и п.110 карантин аномальных боёв из session230.js (ratchet ≤600). UMD: в браузере грузится ПЕРЕД session230.js, в Node тот требует его сам.
+// session-core230.js — 2.3.0: строгие хелперы и п.110 карантин боёв из session230.js. UMD, грузится перед session230.js.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.SessionCore230 = factory();
@@ -74,7 +74,7 @@
       .replace(/^obekt(?=\d)/, 'object')
       .replace(/^ob(?=\d)/, 'obj');
   function indexedRowsEach(rows, fn) {
-    // ПET1-230 (ET03): массив — не строка боя. HY11: бросающий getter элемента — пропуск, не throw. KJ-230 (KJ03/KJ04): исходный индекс; скан капится 100000. ППЕРФ230: итератор без
+    // ПET1-230 (ET03): массив — не бой. HY11: бросающий getter — пропуск. KJ-230 (KJ03/KJ04): индекс; скан капится 100000. ППЕРФ230: итератор без
     // массива {r,index} на каждый бой.
     if (Array.isArray(rows)) {
       // JT-230: бросающий getter length — идём по индексам до дыры.
@@ -361,7 +361,7 @@
     // GG11/GG12 + HY19: id — положительный целый; строковые цифры '-5'/'1.5' так же невозможны ('0' — placeholder, не аномалия).
     for (const k of ID_KEYS) {
       const v = get(k);
-      // ID14-230: boolean/object/array id — невозможный идентификатор, не «неизвестный». ID21-230: unsafe integer (2^53) потерял точность — идентичность уже не та, бой в карантин, а не
+      // ID14-230: boolean/object/array id — невозможный. ID21-230: unsafe integer (2^53) — бой в карантин, а не
       // тихий дроп из byTank.
       const badType =
         v != null &&
@@ -654,8 +654,7 @@
       'mastery masteryDegree tankName spotted accountId account_id ownerAccountId owner_account_id region ownerRegion owner_region roomTypeId roomType capture droppedCapture capturePoints dropped_capture_points damageReceived losses draws battleTime winSurvived medals battles wins'
     ) /* DH2026D16-ZIH04 */ /* ПDH0806D16-ZB07 winSurvived — поле боя в карантине дублей */ /* ПDH0246D16-TV09 захват/оборона и остальные счётчики боя в карантине дублей */ /* П28JZ-KK01 */ /* DH1504-IY06 */ // П26DM-230 SF0146-SF04
       .split(' ');
-    // ПJK-230 (JK04-JK06): канонические формы одного боя — не конфликт: result win/victory/Win (словарь ET01), ts числом и строкой цифр (как tankId), at/date в
-    // секундах/мс/ISO/Date.
+    // ПJK-230 (JK04-JK06): канонические формы боя — не конфликт.
     // biome-ignore format: компактно (лимит модуля 600 строк)
     const canon = (k, v) => {
         if (['tankId', 'tank_id', 'arenaId', 'arena_id', 'recordId', 'id', 'accountId', 'account_id', 'ownerAccountId', 'owner_account_id'].includes(k)) return normId(v); /* DH1429D16-ZEE04 формы id в сравнении дублей */
@@ -669,7 +668,6 @@
           const t = v.trim().toLowerCase();
           return t === '' ? null : ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(t) ? 'win' : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(t) ? 'loss' : ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(t) ? 'draw' : t /* ПDH2346D16-ZKQ02 */; /* DH2326D16-ZKL04 */
         }
-        // JT-230: счётчик строкой цифр — то же число, не конфликт.
         if (k !== 'ts' && k !== 'at' && k !== 'date' && typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim())) // П26DJ-RY01 время строкой — в ветку ts/at/date (секунды→мс)
           return Number(v.trim());
         if (k === 'ts' || k === 'at' || k === 'date') {
@@ -683,15 +681,17 @@
               t = null;
             }
           } else if (typeof v === 'string') {
-            const p = Date.parse(v.trim());
-            t = Number.isFinite(p) ? p : null;
+            // QC 16:52: канон дублей тем же строгим календарём, что валидатор выше: 31 Feb не равен 3 Mar.
+            const s = v.trim(), m = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?([Zz]|[+-]\d{2}:?\d{2})?)?$/.exec(s), pr = m ? new Date(Date.UTC(2000, +m[2] - 1, +m[3])) : null;
+            if (pr) pr.setUTCFullYear(+m[1]);
+            t = m && pr.getUTCFullYear() === +m[1] && pr.getUTCMonth() === +m[2] - 1 && pr.getUTCDate() === +m[3] && (m[4] == null || (+m[4] <= 23 && +m[5] <= 59 && (m[6] == null || +m[6] <= 59) && !!m[7])) && (!m[7] || m[7] === 'Z' || m[7] === 'z' || (+m[7].slice(-2) <= 59 && +m[7].slice(1, 3) * 60 + +m[7].slice(-2) <= (m[7][0] === '+' ? 840 : 720))) ? Date.parse(s.replace(/[Tt ](?=\d{2}:)/, 'T').replace(/z$/, 'Z')) : null;
           }
           if (t != null && k !== 'ts' && t > 0 && t < 100000000000) t *= 1000;
           return t == null ? v : t;
         }
         return v;
       };
-    // DI17: исход в разных формах (win:true vs result:'loss') тоже конфликт, а не дедуп. KJ-230 (KJ01): спор исхода дополняющих половинок ловит ревалидация слияния ниже — карантин
+    // DI17: спор исхода — конфликт, не дедуп. KJ-230 (KJ01): спор половинок ловит ревалидация слияния — карантин
     // целиком, не дедуп.
     const trainOf = (r) =>
       num(safeGet(r, 'roomTypeId')) === 2 ||
@@ -791,7 +791,7 @@
         prevNY.row = row;
       }
       return true;
-    }; // П28NY28-NY06 точный дубль без id: та же метка времени и все поля боя каноном — один бой, как серия попапа; без времени или с другим полем — разные бои, чужой аккаунт/регион не мостится, legacy уступает место помеченной копии; trainOf — П28JZ-KK01
+    }; // П28NY28-NY06 точный дубль без id: та же метка и поля каноном — один бой; иначе разные, чужой владелец не мостится; trainOf — П28JZ-KK01
     const conflictOf = (firstRow, row) =>
       trainOf(firstRow) !== trainOf(row) ||
       cmpFields.some((k) => {
@@ -951,7 +951,7 @@
           duplicates++;
           if (!dupRows.has(dupKey)) dupRows.set(dupKey, []);
           dupRows.get(dupKey).push({ index, row: r });
-          // FC10: богатый дубль без конфликта добирает недостающие поля первой записи (копия, вход не мутируем). HY24: копия через defineProperty — собственный '__proto__':null не
+          // FC10: богатый дубль добирает поля первой записи (копия). HY24: defineProperty — '__proto__':null не
           // сносит прототип слитой строки.
           const merged = {};
           const put = (k, v) =>

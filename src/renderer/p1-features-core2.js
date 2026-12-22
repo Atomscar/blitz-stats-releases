@@ -339,7 +339,7 @@
               s.battles > 0 && isNum(s.damage) && s.damage >= 0
                 ? numIn(mRound(s.damage / s.battles), 0, 2e4)
                 : numIn(s.avgDamage, 0, 2e4),
-            wn8: numIn(s.wn8, 0, 1e4),
+            wn8: numIn(s.wn8, 0, 2e4),
           };
           // П28LB28-LH05: промежуточный снимок без побед/урона не теряет
           // известный итог концов: интервалы сливаются в одну точку до

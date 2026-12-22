@@ -289,5 +289,31 @@ test('ПЭК-2: проводка — одна карточка, дубль rpEco
   assert.ok(
     pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pek228.js покрыт renderer-glob */,
   );
-  assert.equal(pkg.version, '2.3.2');
+  assert.equal(pkg.version, '2.3.3');
+});
+
+test('QC1605-1222: журнал экономики — несуществующие даты не перекатываются в итог', () => {
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  const journalOf = (entry) => Pek.economyModel({ replays: [], journal: [entry], now }).journal;
+  for (const at of [
+    '2026-02-31',
+    'Feb 31 2026',
+    '2026-13-01',
+    '2026-02-31T12:00:00Z',
+    '2026-02-28T12:00:00',
+    'garbage',
+  ]) {
+    const j = journalOf({ at, credits: 777, xp: 10, source: 'manual-entry' });
+    assert.deepEqual([j.battles, j.credits], [0, null], 'битая дата отклонена: ' + at);
+  }
+  assert.deepEqual(
+    (() => {
+      const j = journalOf({ at: '2026-02-28', credits: 777, source: 'manual-entry' });
+      return [j.battles, j.credits];
+    })(),
+    [1, 777],
+    'честная дата журнала принята',
+  );
+  assert.equal(journalOf({ ts: 1, credits: 777 }).battles, 0, 'ts эпохи — не бой');
+  assert.equal(journalOf({ credits: 777 }).battles, 1, 'legacy без даты считается');
 });

@@ -31,7 +31,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { peFileContainsVersion } = require('./pe-version230.cjs');
-const { decodeYamlKey } = require('./yaml-key230.cjs');
+// P3 QC 22 Dec 2026 15:17 CET: дата канала строгим разбором всех
+// компонентов (час 24:00 раньше сдвигался в следующий день).
+const { decodeYamlKey, strictChannelDateMs } = require('./yaml-key230.cjs');
 
 // CW18/CW29-230: неизвестные/дублирующиеся аргументы — ошибка usage,
 // а не молча проигнорированная опечатка в CI.
@@ -177,26 +179,14 @@ for (const key of ['url', 'size', 'blockMapSize']) {
   if (topShaCount !== 1)
     fail(`latest.yml: duplicate/отсутствует верхний sha512 (найдено ${topShaCount})`);
   const rd = yml.match(/^releaseDate:\s*['"]?([^'"\s]+)['"]?\s*(?:#.*)?$/m);
-  // HE23-230: 2026-02-31 Date.parse перекатывает на март — календарная
-  // дата проверяется round-trip'ом, а не только парсингом.
-  const rdCal = rd && /^(\d{4})-(\d{2})-(\d{2})/.exec(rd[1]);
-  const rdReal =
-    rdCal &&
-    (() => {
-      const d = new Date(Date.UTC(2000, +rdCal[2] - 1, +rdCal[3]));
-      d.setUTCFullYear(+rdCal[1]);
-      return (
-        d.getUTCFullYear() === +rdCal[1] &&
-        d.getUTCMonth() === +rdCal[2] - 1 &&
-        d.getUTCDate() === +rdCal[3]
-      );
-    })();
+  // HE23-230 + P3 QC 15:17: несуществующая дата (30 февраля, час
+  // 24:00) не сдвигается Date.parse — строгий разбор поименно.
+  const rdMs = rd ? strictChannelDateMs(rd[1]) : null;
   if (!rd) fail('latest.yml: нет обязательного releaseDate');
-  else if (!rdReal || !Number.isFinite(Date.parse(rd[1])))
-    fail('latest.yml: releaseDate не существующая дата: ' + rd[1]);
+  else if (rdMs === null) fail('latest.yml: releaseDate не существующая дата: ' + rd[1]);
   // П23CC-GZ03: дата публикации из будущего (допуск на расхождение
   // часов сборщика и CI — сутки) — ложный факт в UI, гейт не пускает.
-  else if (Date.parse(rd[1]) > Date.now() + 24 * 60 * 60 * 1000)
+  else if (rdMs > Date.now() + 24 * 60 * 60 * 1000)
     fail('latest.yml: releaseDate из будущего: ' + rd[1]);
   else ok('releaseDate=' + rd[1]);
 }
@@ -450,24 +440,8 @@ if (betaYmlPath || betaSigPath) {
       if (!(betaBlock > 0) || betaBlock > 16 * 1024 * 1024)
         fail('beta.yml: blockMapSize вне 1..16 МБ: ' + (betaBlock || '(нет)'));
       const betaRd = (betaYml.match(/^releaseDate:\s*['"]?([^'"\s]+)['"]?\s*(?:#.*)?$/m) || [])[1];
-      const betaRdCal = betaRd && /^(\d{4})-(\d{2})-(\d{2})/.exec(betaRd);
-      const betaRdReal =
-        betaRdCal &&
-        (() => {
-          const d = new Date(Date.UTC(2000, +betaRdCal[2] - 1, +betaRdCal[3]));
-          d.setUTCFullYear(+betaRdCal[1]);
-          return (
-            d.getUTCFullYear() === +betaRdCal[1] &&
-            d.getUTCMonth() === +betaRdCal[2] - 1 &&
-            d.getUTCDate() === +betaRdCal[3]
-          );
-        })();
-      if (
-        !betaRd ||
-        !betaRdReal ||
-        !Number.isFinite(Date.parse(betaRd)) ||
-        Date.parse(betaRd) > Date.now() + 24 * 60 * 60 * 1000
-      )
+      const betaRdMs = strictChannelDateMs(betaRd);
+      if (!betaRd || betaRdMs === null || betaRdMs > Date.now() + 24 * 60 * 60 * 1000)
         fail('beta.yml: releaseDate отсутствует, битая или из будущего: ' + (betaRd || '(нет)'));
       // ПDH0246D16-TX03: stagingPercentage beta тем же набором, что latest:
       // все формы ключа, комментарий, дубль и целое 0..100.

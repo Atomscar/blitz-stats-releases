@@ -1,5 +1,5 @@
 // Blitz Stats — celebrate.js (конфетти-события). Канонический источник логики конфетти для сайта и приложения. Чистый vanilla JS, ноль зависимостей, без DOM внутри чистых функций: - сайт: логика вшита в web-blitz.js (обфусцированный бандл), библиотека —
-//     вендорный confetti.min.js (canvas-confetti 1.9.3, ISC); - приложение: этот файл подключается напрямую — src-build/celebrate.js, main-процесс решает «стрелять или нет», рендерер только исполняет залп. Правила (из задания пользователя, 10.12.2026; 10.12.2026 ~15:50 —
+//     вендорный confetti.min.js; приложение: main решает «стрелять или нет», рендерер исполняет залп. Правила (10.12.2026 —
 // конфетти ОБЯЗАТЕЛЬНО при победе и сериях побед, с настройкой вкл/выкл): - залп ТОЛЬКО при новом событии: победа в бою, серия побед (3/5/10), рекорд урона, новый Мастер, закрытие цели, новая медаль; ОДИН раз
 //     за событие;
 //   - дедупликация — по ключу события в store.celebrated (переживает
@@ -10,11 +10,7 @@
 //   - цвета — золото + фирменные цвета Blitz Stats;
 //   - библиотека canvas-confetti — ноль зависимостей, ISC (не MIT!),
 //     dist/confetti.browser.js — 24 906 байт, вендорно, без CDN.
-// Распил 13 Dec 2026: константы/хелперы/ключи/claim/залпы —
-// celebrate-core.js (дословно, UMD-ядро грузится перед этим файлом
-// в браузере, в Node подключается require ниже); здесь остались
-// цели/Мастер/медали/серия/fireCelebration, публичный API прежний,
-// реэкспорт из ядра — ===.
+// Распил 13 Dec 2026: хелперы — celebrate-core.js (UMD, грузится перед этим файлом); здесь цели/Мастер/медали/серия, API прежний, реэкспорт — ===.
 ((root, factory) => {
   if (typeof module !== 'undefined' && module.exports)
     module.exports = factory(require('./celebrate-core.js'));
@@ -27,7 +23,8 @@
   var guardPromise = Core.guardPromise;
   var eachSafe = Core.eachSafe;
   var safeSave = Core.safeSave;
-  var canonicalKeyPart = Core.canonicalKeyPart;
+  // biome-ignore format: компактно (ratchet модуля)
+  var canonicalKeyPart = Core.canonicalKeyPart, ownerCelebrationKey = Core.ownerCelebrationKey, prepareCelebrationKey = Core.prepareCelebrationKey; // П21UNM232
   var eventKey = Core.eventKey;
   var validEventKey = Core.validEventKey;
   var validNowIso = Core.validNowIso;
@@ -486,23 +483,22 @@
       if (typeof e.at === 'number' && Number.isFinite(e.at) && e.at > 0)
         atMs = Math.round(e.at < 100000000000 ? e.at * 1000 : e.at);
       else if (typeof e.at === 'string' && e.at.trim()) {
-        // JB14-230: '2026-02-31' Date.parse молча переносит на
-        // 2026-03-03 и коллидирует с настоящим боем 3 марта —
-        // несуществующая календарная дата не даёт идентичности.
-        var datePart = /^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/.exec(e.at.trim());
-        var calendarOk = true;
-        if (datePart) {
-          var rt = new Date(Date.UTC(+datePart[1], +datePart[2] - 1, +datePart[3]));
-          calendarOk =
-            rt.getUTCFullYear() === +datePart[1] &&
-            rt.getUTCMonth() === +datePart[2] - 1 &&
-            rt.getUTCDate() === +datePart[3];
-        }
-        var atNum = !calendarOk
-          ? NaN
-          : /^\d+(\.\d+)?$/.test(e.at.trim())
-            ? +e.at.trim()
-            : Date.parse(e.at);
+        // JB14-230+QC16:52: только строгий ISO канона strictIsoMs: 31 Feb, словесная дата и 24:00 не дают идентичности боя.
+        // biome-ignore format: компактно (ratchet модуля)
+        var dm = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?([Zz]|[+-]\d{2}:?\d{2})?)?$/.exec(e.at.trim()), rt = dm ? new Date(Date.UTC(2000, +dm[2] - 1, +dm[3])) : null;
+        if (rt) rt.setUTCFullYear(+dm[1]);
+        // biome-ignore format: компактно (ratchet модуля)
+        var calendarOk = !!dm && rt.getUTCFullYear() === +dm[1] && rt.getUTCMonth() === +dm[2] - 1 && rt.getUTCDate() === +dm[3] && (dm[4] == null || (+dm[4] <= 23 && +dm[5] <= 59 && (dm[6] == null || +dm[6] <= 59) && !!dm[7])) && (!dm[7] || dm[7] === 'Z' || dm[7] === 'z' || (+dm[7].slice(-2) <= 59 && +dm[7].slice(1, 3) * 60 + +dm[7].slice(-2) <= (dm[7][0] === '+' ? 840 : 720)));
+        var atNum = /^\d+(\.\d+)?$/.test(e.at.trim())
+          ? +e.at.trim()
+          : calendarOk
+            ? Date.parse(
+                e.at
+                  .trim()
+                  .replace(/[Tt ](?=\d{2}:)/, 'T')
+                  .replace(/z$/, 'Z'),
+              )
+            : NaN;
         if (Number.isFinite(atNum) && atNum > 0)
           atMs = Math.round(atNum < 100000000000 ? atNum * 1000 : atNum);
       }
@@ -902,23 +898,10 @@
     return { ok: true, reason: 'fired' };
   }
 
+  // biome-ignore format: компактно (ratchet модуля)
   return {
-    BLITZ_CONFETTI_COLORS: BLITZ_CONFETTI_COLORS,
-    CELEBRATION_KINDS: CELEBRATION_KINDS,
-    MAX_CELEBRATED_KEYS: MAX_CELEBRATED_KEYS,
-    isCelebrated: isCelebrated,
-    claimCelebration: claimCelebration,
-    markCelebratedSilent: markCelebratedSilent,
-    reducedMotionOn: reducedMotionOn,
-    burstsFor: burstsFor,
-    currentWinStreak: currentWinStreak,
-    goalCompletionEvents: goalCompletionEvents,
-    newMasterEvents: newMasterEvents,
-    newAchievementEvents: newAchievementEvents,
-    fireCelebration: fireCelebration,
-    canonicalKeyPart: canonicalKeyPart,
-    ownerCelebrationKey: Core.ownerCelebrationKey, // П21UNM232
-    cleanLabel: cleanLabel,
-    unclaimCelebration: unclaimCelebration, // П28NH28DH NH04
+    BLITZ_CONFETTI_COLORS, CELEBRATION_KINDS, MAX_CELEBRATED_KEYS, isCelebrated, claimCelebration, markCelebratedSilent, reducedMotionOn, burstsFor, currentWinStreak, goalCompletionEvents, newMasterEvents, newAchievementEvents, fireCelebration,
+    canonicalKeyPart, ownerCelebrationKey, prepareCelebrationKey, cleanLabel,
+    unclaimCelebration, // П28NH28DH NH04
   };
 });

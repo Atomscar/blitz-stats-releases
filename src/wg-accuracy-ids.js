@@ -2,7 +2,7 @@
 // (FV02/FV06/FV09 + HT17-21), вынесено ради ratchet ≤600 строк модулей.
 // Локальные num/counter: та же семантика, что в wg-accuracy-extra.js
 // (числовая строка — число, -0 -> +0), без цикла require extra<->ids.
-const { compareTankId } = require('./strict-num230.js'); // Ф38-A дедуп тай-брейка tankId
+const { compareTankId, strictIsoMs } = require('./strict-num230.js');
 function num(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
   if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())) {
@@ -372,10 +372,9 @@ function isDuplicateBattle(history, entry) {
     if (!src.includes('api') || !src.includes('manual')) return false;
     if (counter(a.wins) == null || counter(a.wins) !== counter(b.wins)) return false;
     if (num(a.damage) == null || num(a.damage) !== num(b.damage)) return false;
-    const ta = Date.parse(a.at),
-      tb = Date.parse(b.at);
-    if (!Number.isFinite(ta) || !Number.isFinite(tb) || Math.abs(ta - tb) > 15 * 60 * 1000)
-      return false;
+    const ta = strictIsoMs(a.at),
+      tb = strictIsoMs(b.at);
+    if (ta == null || tb == null || Math.abs(ta - tb) > 15 * 60 * 1000) return false;
     // DH0206D17-ZLZ16: тёзка с другим tankId — другой танк, не дубль.
     const tankIdsZLZ = (o) =>
       new Set([o.tankId, o.tank_id].map((v) => counter(v)).filter((v) => v != null && v > 0));

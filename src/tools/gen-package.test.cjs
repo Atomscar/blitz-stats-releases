@@ -46,6 +46,13 @@ test('С5: повторная генерация и плохое имя — от
   assert.equal(fs.readFileSync(path.join(root, 'session-export.js'), 'utf8'), before);
   assert.throws(() => createPackage(root, 'Bad Name'), /kebab-case/);
   assert.throws(() => createPackage(root, '../evil'), /kebab-case/);
+  // QC 22 Dec 2026 16:29 CET sweep: COM0/LPT0 достижимы через
+  // NAME_RE и зарезервированы Windows; надстрочные COM\u00b9 и
+  // CONIN$/CLOCK$ NAME_RE не пропускает вовсе.
+  for (const dev of ['con', 'prn', 'aux', 'nul', 'com0', 'com9', 'lpt0', 'lpt9']) {
+    assert.throws(() => createPackage(root, dev), /зарезервировано/, dev);
+  }
+  assert.throws(() => createPackage(root, 'com\u00b9'), /kebab-case/);
 });
 
 test('П29PP29-PP01: зеркало ASAR_ORDERING startup230 равно asar-ordering.txt поименно и по порядку', () => {

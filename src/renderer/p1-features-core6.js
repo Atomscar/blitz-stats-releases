@@ -280,7 +280,7 @@
       if (gt(c.regularBattles, c.totalBattles)) return bad('career.totalBattles');
       if (gt(c.ratedBattles, c.totalBattles)) return bad('career.ratedBattles');
       if (gt(c.tournamentBattles, c.totalBattles)) return bad('career.tournamentBattles');
-      if (!capped(c.wn8, 1e4)) return bad('career.wn8');
+      if (!capped(c.wn8, 2e4)) return bad('career.wn8');
       if (!capped(c.avgXp, 1e4)) return bad('career.avgXp');
       if (!capped(c.ratedAvgDamage, (c.ratedBattles > 0 ? Math.max(2e4, 5e4 / c.ratedBattles) : c.ratedBattles === 0 ? 0 : 5e4))) return bad('career.ratedAvgDamage'); // П28OC28DH-OC03 динамический кап среднего
       if (!capped(c.avgDamage, ((c.regularBattles != null ? c.regularBattles : c.battles != null ? c.battles : c.totalBattles) > 0 ? Math.max(2e4, 5e4 / (c.regularBattles != null ? c.regularBattles : c.battles != null ? c.battles : c.totalBattles)) : (c.regularBattles != null ? c.regularBattles : c.battles != null ? c.battles : c.totalBattles) === 0 ? 0 : 5e4))) return bad('career.avgDamage');

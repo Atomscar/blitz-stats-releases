@@ -152,4 +152,87 @@ function dataAgeBadge(updatedAtMs, nowMs) {
             ' назад';
   return { ageMs: diff, stale: diff > 30 * 60000, clockSkew: false, label: label };
 }
-module.exports = { num, counter, replayDedupKey, dataAgeBadge };
+// ПТОЧ ratchet: epoch/statNum/canonId/chunkIds/hasWgCode/WG_AUTH_CODES/
+// reconcileReplay вынесены дословно из extra/wg-accuracy (капы без подъёма).
+const WG_ID_BATCH = 100; // п.89: WG принимает до 100 id в одном запросе
+const epochMs29 = (v) => {
+  const n = num(v);
+  return n != null && n >= 1e9 && n < 1e11 ? n * 1000 : n;
+}; // П29QS29: epoch-секунды парных полей — тот же момент, что мс
+function statNum(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+function canonId(v) {
+  // DH0109D17-ZLO04: WG account_id — 32-битный, выше 2147483647 не аккаунт (тот же кап, что samplingPlan KB08b), в пакет запроса не едет.
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 && v <= 2147483647 ? v : null;
+  if (typeof v === 'string' && /^\+?\d+(\.(?:0|00|0{4,}))?$/.test(v.trim())) {
+    const n = Number(v.trim());
+    return Number.isSafeInteger(n) && n > 0 && n <= 2147483647 ? n : null;
+  }
+  return null;
+}
+function chunkIds(ids, size) {
+  const n = Number.isSafeInteger(size) && size > 0 ? Math.min(WG_ID_BATCH, size) : WG_ID_BATCH;
+  const list = Array.from(
+    new Set((Array.isArray(ids) ? ids : []).map((x) => canonId(x)).filter((x) => x != null)),
+  );
+  const out = [];
+  for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+  return out;
+}
+// Код WG — целый токен (или токен с суффиксом _...), а не подстрока:
+// NOT_MAINTENANCE_MODE — не техработы, ACCOUNT_ID_LIST_LIMIT_EXCEEDED —
+// не rate-limit.
+function hasWgCode(msg, codes) {
+  const tokens = String(msg || '')
+    .toUpperCase()
+    .split(/[^A-Z0-9_]+/)
+    .filter(Boolean);
+  // Только точный токен: INVALID_FIELD_X — не INVALID_FIELD.
+  if (!Array.isArray(codes)) return false; // IT29
+  return codes.some(
+    (c) =>
+      typeof c === 'string' &&
+      (tokens.includes(c) ||
+        (c === 'REQUEST_LIMIT_EXCEEDED' &&
+          tokens.some((t) => /^REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)+$/.test(t)))),
+  );
+}
+const WG_AUTH_CODES = [
+  'INVALID_APPLICATION_ID',
+  'APPLICATION_ID_NOT_SPECIFIED',
+  'INVALID_ACCESS_TOKEN',
+  'ACCESS_TOKEN_EXPIRED',
+  'ACCESS_TOKEN_INVALID',
+  'AUTHENTICATION',
+  'UNAUTHORIZED',
+];
+function reconcileReplay(replay, apiEntry) {
+  if (!replay || !apiEntry) return { ok: false, reason: 'no-data' };
+  const rd = num(replay.damage);
+  const ad = num(apiEntry.damage);
+  if (rd == null || ad == null) return { ok: false, reason: 'no-damage' };
+  // CI27: отрицательный/невозможный урон — не match. KB06-230: урон боя — целый счётчик, дробный 100.5 не факт матча.
+  const dmgOk = (v) =>
+    Number.isInteger(v) &&
+    v >= 0 &&
+    v <= 50000; /* DH0029D17-ZLC04 физический кап боя 50000, не среднего */
+  if (!dmgOk(rd) || !dmgOk(ad))
+    return { ok: false, reason: 'impossible-damage', replayDamage: rd, apiDamage: ad };
+  return rd === ad
+    ? { ok: true, reason: 'match' }
+    : { ok: false, reason: 'damage-mismatch', replayDamage: rd, apiDamage: ad };
+}
+module.exports = {
+  num,
+  counter,
+  replayDedupKey,
+  dataAgeBadge,
+  epochMs29,
+  statNum,
+  canonId,
+  chunkIds,
+  hasWgCode,
+  WG_AUTH_CODES,
+  reconcileReplay,
+};

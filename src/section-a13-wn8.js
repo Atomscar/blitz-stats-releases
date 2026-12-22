@@ -616,17 +616,17 @@ function wn8ForTankOwn(tank, table) {
     reason: v == null ? 'не хватает полей для формулы WN8' : null,
   };
 }
-
-// Сэмплы из локальных данных: топ танков своего аккаунта (1 игрок) +
-// сохранённые сэмплы других игроков, если появятся (store.expectedSamples,
-// заполняется только из наших снапшотов, без живых запросов с ключом).
+// Сэмплы: топ танков своего аккаунта + store.expectedSamples только при доказанном владельце store (метка scoped-владельца = аккаунт, регион не спорит): писателя поля нет, без владельца импорт/слияние не доверяем. П22ES232
 function samplesFromStore(store) {
   const s = store && typeof store === 'object' ? store : {};
   const out = [];
-  const accountId =
-    s.account && normalizeId(s.account.account_id) != null
-      ? normalizeId(s.account.account_id)
-      : null;
+  const accountId = s.account ? normalizeId(s.account.account_id) : null;
+  const regOf = (v) => (typeof v === 'string' ? v.trim().toLowerCase().replace(/^com$/, 'na') : '');
+  const regs = [regOf(s.accountScopedOwnerRegion), regOf(s.account?.region)];
+  const samplesTrusted =
+    accountId != null &&
+    normalizeId(s.accountScopedOwnerId) === accountId &&
+    !(regs[0] && regs[1] && regs[0] !== regs[1]); // П22ES232
   for (const t of Array.isArray(s.topTanks) ? s.topTanks : []) {
     if (!isObj(t) || normalizeId(t.tankId) == null || !(strictCount(t.battles) > 0)) continue;
     out.push({
@@ -640,7 +640,7 @@ function samplesFromStore(store) {
       droppedCapture: strictCount(t.droppedCapture),
     });
   }
-  for (const sm of Array.isArray(s.expectedSamples) ? s.expectedSamples : []) {
+  for (const sm of samplesTrusted && Array.isArray(s.expectedSamples) ? s.expectedSamples : []) {
     // ПDJ2-230: копия, не ссылка в store (мутация не отравляет store).
     // JS07-230: whitelist полей сэмпла — apiKey и прочий мусор из
     // store.expectedSamples дальше не едет.

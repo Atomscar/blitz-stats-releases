@@ -58,9 +58,9 @@
   function intNum(v) {
     return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
   }
-  // WN8 бывает отрицательным — это честная цифра, а не «—».
+  // QC1732: кап WN8 0..20000, как формула; отрицательных нет.
   function wn8Num(v) {
-    return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10000 ? v : null;
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20000 ? v : null;
   }
   // EW20-230: kapy per-boj.
   const capNum = (v, max) => (num(v) != null && v <= max ? v : null);

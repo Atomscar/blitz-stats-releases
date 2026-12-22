@@ -17,8 +17,7 @@ const safeGet = (o, k) => { try { return o == null ? undefined : o[k]; } catch (
 function lazyRequire(modulePath) {
   let mod = null;
   const load = () => { if (!mod) mod = require(modulePath); return mod; };
-  // KP05-230: запись/defineProperty/delete/прототип — на настоящий модуль,
-  // не теряются в пустом target и не бьют invariant прокси.
+  // KP05-230: запись/defineProperty/delete/прототип — на настоящий модуль, не теряются в пустом target и не бьют invariant прокси.
   return new Proxy({}, {
     get(_t, prop) { return load()[prop]; },
     set(_t, prop, v) { return Reflect.set(load(), prop, v); },
@@ -77,8 +76,7 @@ function sessionMetricBase(c) {
     baseSpotted: c ? t(c.spotted) : null,
     baseHits: c ? t(c.hits) : null,
     baseShots: c ? t(c.shots) : null,
-    // 2.2.8: выживаемость и время жизни сессии — та же честная дельта
-    // тоталов. Старая сессия без базы: null, пилюли нет до новой сессии.
+    // 2.2.8: выживаемость и время жизни сессии — та же честная дельта тоталов. Старая сессия без базы: null, пилюли нет до новой сессии.
     baseSurvived: c ? t(c.survived) : null,
     baseBattleTime: c ? t(c.battleTime) : null, baseDroppedCapture: c ? t(c.droppedCapture) : null,
   };
@@ -94,8 +92,7 @@ function tankIconId(id) {
 }
 function blitzkitTankIconExe(id) { const n = tankIconId(id); return n == null ? null : '../assets/offline/tanks/big/' + n + '.webp'; } // 2.2.6: локальный файл вместо CDN BlitzKit
 function pngDimensions(filePath) {
-  // Только 24 байта заголовка PNG: файл любого размера не читается
-  // целиком синхронно в main.
+  // Только 24 байта заголовка PNG: файл любого размера не читается целиком синхронно в main.
   let fd = null;
   try {
     const st = fs.statSync(filePath);
@@ -116,15 +113,7 @@ function pngDimensions(filePath) {
   return null;
 }
 function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind='clan' — только там скобки тега снимаются
-  // KP04-230: регион/ник нормализуем (регистр, NFC), fn может вернуть не-промис.
-  // DH0844-CK10: поколение ключа WG в ключе склейки — смена ключа не
-  // склеивается с запросом по старому ключу.
-  // FH06-230: канонический ключ — регион trim/lower (без дефолта, GN02), скобки
-  // тега клана [ABC] сняты, как в самом поиске.
-  // IE09-230: канон как сам поиск — NFKC (fullwidth) и русская раскладка
-  // ника (не клана: кириллическое имя клана — не раскладка).
-  // DH1709-LJ03/LJ04: канон повторяет нормализацию самого поиска —
-  // клан схлопывает внутренние пробелы/табы, ник приводит греческие
+  // KP04-230: регион/ник нормализуем (регистр, NFC), fn может вернуть не-промис. DH0844-CK10: поколение ключа WG в ключе склейки — смена ключа не склеивается с запросом по старому ключу. FH06-230: канонический ключ — регион trim/lower (без дефолта, GN02), скобки тега клана [ABC] сняты, как в самом поиске. IE09-230: канон как сам поиск — NFKC (fullwidth) и русская раскладка ника (не клана: кириллическое имя клана — не раскладка). DH1709-LJ03/LJ04: канон повторяет нормализацию самого поиска — клан схлопывает внутренние пробелы/табы, ник приводит греческие
   // омоглифы к латинице (та же карта, что fixNickname/nickHomoglyphs).
   const homoglyphs = { 'Α':'A','Β':'B','Ε':'E','Ζ':'Z','Η':'H','Ι':'I','Κ':'K','Μ':'M','Ν':'N','Ο':'O','Ρ':'P','Τ':'T','Χ':'X','ο':'o','ν':'v','α':'a','ε':'e','ι':'i','κ':'k','μ':'u','ρ':'p','τ':'t','υ':'u','χ':'x','ω':'w','Ա':'A','Ե':'E','Զ':'Z','Ի':'I','Լ':'L','Խ':'X','Կ':'K','Հ':'H','Մ':'M','Ս':'S','Վ':'V','Տ':'T','Օ':'O','Ֆ':'F','Ꭺ':'A','Ꭼ':'E','Ꭲ':'I','Ꭱ':'R','Ꮋ':'H','Ꮯ':'C','Ꮦ':'T','Ꮻ':'W' }; // П25DB-RF06: армянские/чероки омоглифы как fixNickname поиска
   /* П26EH-UQ01/UQ02: канон равен эффективной нормализации поиска.
@@ -150,17 +139,13 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
     canonBase = [...canonBase.replace(/ß/g, 'ss').replace(/[æÆ]/g, (c) => (c === 'Æ' ? 'AE' : 'ae')).replace(/[œŒ]/g, (c) => (c === 'Œ' ? 'OE' : 'oe')).replace(/[øØ]/g, (c) => (c === 'Ø' ? 'O' : 'o')).replace(/[łŁ]/g, (c) => (c === 'Ł' ? 'L' : 'l')).replace(/[đĐ]/g, (c) => (c === 'Đ' ? 'D' : 'd')).replace(/[þÞ]/g,(c)=>c==='Þ'?'TH':'th').replace(/[ðÐ]/g,(c)=>c==='Ð'?'D':'d').replace(/[ħĦ]/g,(c)=>c==='Ħ'?'H':'h').replace(/[ŋŊ]/g,(c)=>c==='Ŋ'?'N':'n').replace(/ı/g,'i').normalize('NFD').replace(/([A-Za-z0-9_])[\u0300-\u036f]+/g, '$1').replace(/([А-Яа-яЁёІіЇїЄєҐґ])[\u0300\u0301]+/g, '$1') /* П28KR28-KW03 ударение после цифры/кириллицы, ё/й целы */.normalize('NFC')].map((ch) => homoglyphs[ch] || cyrHomoglyphs[ch] || ch).join('');
   }
   const canonQ = (kind === 'clan' ? canonBase.replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim() : canonBase).toLowerCase(); // П24BK-NG07
-  // П23BV-GN02: пустой регион = «регион из настроек» в поиске, а не eu:
-  // ключ не подставляет eu, вызывающие разрешают регион до coalesce.
+  // П23BV-GN02: пустой регион = «регион из настроек» в поиске, а не eu: ключ не подставляет eu, вызывающие разрешают регион до coalesce.
   const typeTagZJY = [typeof q, typeof region, typeof keyGen, typeof kind].join('/'); /* DH2239D16-ZJY03 тип запроса/региона/поколения/вида — часть ключа, валидация типов поиска не обходится кэшем */
   const regionKeyZJY = (typeof region === 'string' ? region : '').trim().toLowerCase().replace(/^com$/, 'na');
   const key = overlongZAA
     ? JSON.stringify([regionKeyZJY, 'overlong:' + qRawZAA.length + ':' + (() => { let h = 2166136261; for (let i = 0; i < qRawZAA.length; i++) { h ^= qRawZAA.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); })() + ':' + (typeof kind === 'string' ? kind : ''), typeof keyGen === 'string' ? keyGen : '', typeTagZJY])
     : JSON.stringify([regionKeyZJY, canonQ, typeof keyGen === 'string' ? keyGen : '', typeof kind === 'string' ? kind : '', typeTagZJY]);
-  // DH1709-LJ08: подсказка раскладки персональна вызывающему — латинский
-  // запрос не получает чужую «русскую раскладку» склеенного кириллического.
-  // П24BK-NG05: глубокая копия выдачи — мутация вызывающего не
-  // отравляет TTL-кэш и не видна следующим вызывающим.
+  // DH1709-LJ08: подсказка раскладки персональна вызывающему — латинский запрос не получает чужую «русскую раскладку» склеенного кириллического. П24BK-NG05: глубокая копия выдачи — мутация вызывающего не отравляет TTL-кэш и не видна следующим вызывающим.
   const cloneResult = (v) => { /* DH2239D16-ZJY05 цикл/глубина/бросающий геттер выдачи не роняют поиск стеком */
     const seenZJY = new WeakMap();
     const walkZJY = (x, depthZJY) => {
@@ -195,8 +180,7 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
   const forCaller = (r) => {
     if (!r || typeof r !== 'object') return r;
     const out = cloneResult(r);
-    // П25BZ-OF02: обе подсказки персональны: раскладка — кириллическому
-    // запросу, исправление омоглифов — запросу с греческими символами.
+    // П25BZ-OF02: обе подсказки персональны: раскладка — кириллическому запросу, исправление омоглифов — запросу с греческими символами.
     const qStr = typeof q === 'string' ? q : ''; /* DH2239D16-ZJY03 */
     const hasCyr = /[а-яёА-ЯЁіїєґІЇЄҐѕЅјЈһҺ]/.test(qStr); /* DH0744D16-WZ02 украинская/сербская кириллица — тоже ввод с исправлением */
     const hasGreek = /[\u0370-\u03ff\u0530-\u058f\u13a0-\u13ff]/.test(qStr); // П25DB-RF06
@@ -218,16 +202,14 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
       // ПDH0024D16-SH05: сообщение о несоответствии называет запрос вызывающего, не первого из кэша склейки.
       const qDispSH = (kind === 'clan' ? qStr.replace(/[[\]]/g, '') : qStr).trim();
       if (qDispSH) {
-        // П30ZBE01: замена функцией — $&/$'/$$ в запросе дословны,
-        // строковая замена искажала сообщение.
+        // П30ZBE01: замена функцией — $&/$'/$$ в запросе дословны, строковая замена искажала сообщение.
         const substSH = (_m, a, b) => a + qDispSH + b;
         out.message = out.message
           .replace(/(не начинается с «)[^»]*(»)/, substSH)
           .replace(/(названия или тега с «)[^»]*(»)/, substSH);
       }
     }
-    // ПDH0859-WQ09: подсказка нормализации добавляется вызывающему с
-    // диакритикой/омоглифами/fullwidth и при попадании в кэш чужого написания.
+    // ПDH0859-WQ09: подсказка нормализации добавляется вызывающему с диакритикой/омоглифами/fullwidth и при попадании в кэш чужого написания.
     if (kind === 'clan' && out.ok !== false && typeof out.message === 'string') { const hasBracketsUB = /[[\]]/.test(qStr); if (!hasBracketsUB) out.message = out.message.replace(/Запрос изменён: скобки тега сняты(?:«[^»]*»|[^.])*\.\s*/, '').trim(); else if (!/скобки тега сняты/.test(out.message)) /* DH1519D16-ZEQ01 граница подсказки — закрывающая кавычка, не первая точка запроса */ out.message = ('Запрос изменён: скобки тега сняты, ищем «' + qStr.replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim() + '». ' + out.message).trim(); } // ПDH0306D16-UB04 подсказка скобок персональна вводу
     if (kind === 'clan' && typeof out.message === 'string') { const clanQueryDisp = qStr.replace(/[[\]]/g, '').replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').replace(/\s+/g, ' ').trim(); out.message = hasInvisibleZK ? (/Невидимые символы в запросе клана сняты/.test(out.message) ? out.message : ('Невидимые символы в запросе клана сняты, ищем «' + clanQueryDisp + '». ' + out.message).trim()) : out.message.replace(/Невидимые символы в запросе клана сняты(?:«[^»]*»|[^.])*\.\s*/, '').trim(); }
     const clanKindNM = kind === 'clan' || kind === 'members'; if (clanKindNM && typeof out.message === 'string') { delete out.layoutFixed; out.message = out.message.replace(/Исправили похожие символы в нике автоматически(?:«[^»]*»|[^.])*\.\s*/, '').trim(); } // П28NM28-NM04 подсказка персональна виду поиска
@@ -242,18 +224,12 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
   if (overlongZAA) { const ctrlOverZKJ = new AbortController(); let rawOverZKJ; try { rawOverZKJ = fn(q, region, ctrlOverZKJ.signal); } catch (e) { rawOverZKJ = Promise.reject(e); } return Promise.resolve(rawOverZKJ).then(forCaller); }
   const hit = map.get(key);
   if (hit) {
-    // DH1709-LJ09: короткий TTL-кэш успешной выдачи (45 с), ключ уже
-    // включает регион, канон запроса и поколение ключа WG.
+    // DH1709-LJ09: короткий TTL-кэш успешной выдачи (45 с), ключ уже включает регион, канон запроса и поколение ключа WG.
     if (hit.cached && hit.expiresAt > Date.now() && hit.expiresAt - 45000 <= Date.now()) /* DH1106D16-ZBM02 откат часов не продлевает TTL */ return Promise.resolve(forCaller(hit.cached));
     if (hit.cached) map.delete(key);
     else return hit.p.then(forCaller);
   }
-  // DH1554-JQ03 + П25CN-PW02: поверхности делят один Map, чужой
-  // летящий поиск не отменяем и не вытесняем — вытеснение летящей
-  // записи ломало single-flight (повтор давал второй запрос WG).
-  // Кап 8 держится вытеснением только завершённых TTL-записей;
-  // летящих временно может быть больше, prune после завершения
-  // возвращает Map к капу.
+  // DH1554-JQ03 + П25CN-PW02: поверхности делят один Map, чужой летящий поиск не отменяем и не вытесняем — вытеснение летящей записи ломало single-flight (повтор давал второй запрос WG). Кап 8 держится вытеснением только завершённых TTL-записей; летящих временно может быть больше, prune после завершения возвращает Map к капу.
   const pruneCoalesce = () => {
     for (const [k, v] of map) {
       if (map.size <= 8) break;
@@ -269,9 +245,7 @@ function coalesceSearch(map, fn, q, region, keyGen, kind) { // П23BO-FX05: kind
   try { raw = fn(q, region, ctrl.signal); } catch (e) { raw = Promise.reject(e); }
   const entry = { p: null, ctrl, cached: null, expiresAt: 0 };
   const p = Promise.resolve(raw).then((r) => {
-    // ПDH1129D15-ZK07: противоречивая пустая выдача (total>0 при пустом
-    // списке) не кэшируется — сообщение велит повторить, повтор обязан
-    // реально переспросить WG, а не отдать ту же пустоту 45 с.
+    // ПDH1129D15-ZK07: противоречивая пустая выдача (total>0 при пустом списке) не кэшируется — сообщение велит повторить, повтор обязан реально переспросить WG, а не отдать ту же пустоту 45 с.
     const emptyCountedZK = r && ((Array.isArray(r.players) && !r.players.length) || (Array.isArray(r.clans) && !r.clans.length)) && (Number(r.total) > 0 || r.emptyCounted === true || r.countMismatch === true); /* DH1749D16-ZGD09 противоречивая пустота не кэшируется обычной пустой выдачей */
     const partialZEQ = r && (r.partial === true || (typeof r.message === 'string' && /Следующая страница выдачи не загрузилась|Сервер повторил страницу выдачи|Точный запрос не удался|Точный запрос вернул повреждённые данные|Точный запрос вернул пустой список/ /* DH2106D16-ZIQ05 */.test(r.message))); /* DH1519D16-ZEQ02 частичная выдача после сбоя страницы не кэшируется, повтор переспрашивает */
     if (r?.ok && kind !== 'members' && !emptyCountedZK && !partialZEQ) { entry.cached = cloneResult(r); entry.expiresAt = Date.now() + 45000; } // П24BK-NG05
@@ -294,10 +268,9 @@ function buildCareer(id, info) {
   info = info && typeof info === 'object' ? info : {};
   const all = (info.statistics?.all) || {};
   const rating = (info.statistics?.rating) || {};
-  // Строгий счётчик: целое >=0 (чистая числовая строка допустима), иначе
-  // null — отсутствие/мусор не превращается в 0 и не склеивается строкой.
+  // Строгий счётчик: целое >=0 (чистая числовая строка допустима), иначе null — отсутствие/мусор не превращается в 0 и не склеивается строкой.
   const cnt = (v) => {
-    if (typeof v === 'string' && /^\d+$/.test(v.trim())) v = Number(v.trim());
+    if (typeof v === 'string' && /^\d+$/.test(v.trim())) v = +v.trim(); // строка-цифры после regex: унарный плюс = Number, без голого вызова
     return Number.isInteger(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER ? v : null;
   };
   const pct = (numV, denV) => {
@@ -308,8 +281,7 @@ function buildCareer(id, info) {
   const avg = (totalV, denV, cap) => {
     const t = cnt(totalV);
     const d = cnt(denV);
-    // LIVE230: среднее выше физического потолка — невозможное, null
-    // (паритет с web: урон 20000/бой, опыт 10000/бой), не цифра.
+    // LIVE230: среднее выше физического потолка — невозможное, null (паритет с web: урон 20000/бой, опыт 10000/бой), не цифра.
     return t == null || !d || (cap != null && t > Math.max(cap * d, cap === 20000 ? 50000 : 0)) ? null : Math.round(t / d); /* DH0029D17-ZLC02 среднее одного боя до 50000 */
   };
   const timeMs = (v) => {
@@ -348,10 +320,7 @@ function buildCareer(id, info) {
     ratedWinrate: pct(ratedWinsOk, rb), // KP08-230: противоречие побед — не винрейт
     ratedAvgDamage: avg(rating.damage_dealt, rb, 20000), // П29RG29-RG04 среднее только от капированных боёв сезона, как web
     ratedLosses: ratedLossesOk, ratedDamageDealt: cnt(rating.damage_dealt) != null && rb != null && (rb === 0 ? cnt(rating.damage_dealt) === 0 : cnt(rating.damage_dealt) <= Math.max(rb * 20000, 50000)) /* DH0029D17-ZLC02 */ ? cnt(rating.damage_dealt) : null, // DH1559-JV07 классом и рейтинг
-    // П24AF-230: ratedMmRating — ОТОБРАЖАЕМЫЙ рейтинг сезона
-    // (3000 + mm_rating*10), не сырой mm_rating API; в калибровке
-    // игра рейтинг не показывает — null. Сезонные бои/победы — сырой
-    // счётчик API до карьерного пола (570/326 у владельца, не 6894).
+    // П24AF-230: ratedMmRating — ОТОБРАЖАЕМЫЙ рейтинг сезона (3000 + mm_rating*10), не сырой mm_rating API; в калибровке игра рейтинг не показывает — null. Сезонные бои/победы — сырой счётчик API до карьерного пола (570/326 у владельца, не 6894).
     ratedMmRating: WgAccuracy.ratingView(rating).calibrating || WgAccuracy.ratingView(rating).mmRating == null ? null : WgAccuracy.displayRating(rating.mm_rating), // П26DM-230 SE03: ноль боёв сезона — честный прочерк /* П25CI-PG02: единый разбор калибровки, строка '5' тоже */
     ratedBattlesSeason: rb, ratedWinsSeason: ratedWinsOk, ratedCalibrationLeft: WgAccuracy.ratingView(rating).calibrationBattlesLeft, ratedCurrentSeason: WgAccuracy.ratingView(rating).currentSeason, ratedIsRecalibration: WgAccuracy.ratingView(rating).isRecalibration, ratedMmScale: 'display', // П29RG29-RG01 остаток калибровки верхним полем, как web
     ratedLeague: WgAccuracy.ratingView(rating).league, ratingView: WgAccuracy.ratingView(rating), clanStats: WgAccuracy.clanStatsView(info), /* П26DM-230 SE03 лига из того же гейта, что рейтинг; П25CI-PG01 */
@@ -390,8 +359,7 @@ function goalCurrentValue(g, c) {
   if (!['winrate', 'survival', 'accuracy', 'battles', 'avgdamage'].includes(m)) return null;
   // CI04/GW-P10: процентный домен 0..100, невозможное цель не закрывает.
   const pct = ['winrate', 'survival', 'accuracy'].includes(m);
-  // П24BH-MY01: домен всех метрик, как капы создания: бои — целое
-  // до 1e6, средний урон до 20000; невозможное — null, не факт.
+  // П24BH-MY01: домен всех метрик, как капы создания: бои — целое до 1e6, средний урон до 20000; невозможное — null, не факт.
   const inDomain = (v) =>
     v != null && v >= 0 && (!pct || v <= 100) &&
     (m !== 'battles' || (Number.isInteger(v) && v <= 1000000)) &&
@@ -399,9 +367,7 @@ function goalCurrentValue(g, c) {
       ? v
       : null;
   const current = safeGet(g, 'current'); // LM07: чтение один раз
-  // KP10-230: current ПРИСУТСТВУЕТ, но мусор ('abc'/true/NaN) — честный
-  // null: подмена карьерным значением маскировала битую цель (NaN=100).
-  // Карьера — только когда current нет (undefined/null).
+  // KP10-230: current ПРИСУТСТВУЕТ, но мусор ('abc'/true/NaN) — честный null: подмена карьерным значением маскировала битую цель (NaN=100). Карьера — только когда current нет (undefined/null).
   if (current != null) return inDomain(num(current));
   if (m === 'winrate') return inDomain(num(c.winrate));
   if (m === 'survival') return inDomain(num(c.survival));
@@ -444,9 +410,7 @@ function normalizeAchImage(u) {
   if (!v) return null;
   // KP01-230: data:/blob: наружу не отдаём (рендерер грузит только локальное).
   if (/^(data|blob):/i.test(v)) return null;
-  // 2.2.7 (медали): уже нормализованный локальный путь возвращаем как
-  // есть — иначе «ремонт» кэша в fetchAchievementsMeta стирал его в
-  // null, и картинки из wg/ пропадали навсегда до очистки кэша.
+  // 2.2.7 (медали): уже нормализованный локальный путь возвращаем как есть — иначе «ремонт» кэша в fetchAchievementsMeta стирал его в null, и картинки из wg/ пропадали навсегда до очистки кэша.
   // KP01-230: локальный путь — только плоское имя файла без traversal.
   if (v.indexOf('../assets/offline/achievements/') === 0) {
     return /^\.\.\/assets\/offline\/achievements\/(?:wg|wikia|own)\/[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:png|webp)$/.test(v) && !v.includes('..png') && !v.slice(3).split('/').includes('..') ? v : null; // 2.3.0: ведущий ../ — не traversal
@@ -511,7 +475,7 @@ function classifyError(err, data) {
   if (/^Ключ (?:Wargaming |\[[^\]]+\] )?API неверный или отозван/.test(m)) return { kind: 'auth', messageRu: API_ERROR_KIND_TEXT['bad-key'] }; // ПDH1149D16-ZCF01 фраза ключа — тот же вид
   if (wmsg === 'INVALID_APPLICATION_ID' || wmsg === 'APPLICATION_ID_NOT_SPECIFIED' || wmsg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(wmsg) || (wcode === '407' && (typeof sg(e, 'field') === 'string' ? sg(e, 'field') : typeof sg(err, 'wgErrorField') === 'string' ? sg(err, 'wgErrorField') : '').trim().toLowerCase() === 'application_id') /* DH1519D16-ZEQ08 */ /* DH1334D16-ZDK02 */ /* П28NM28-NM07 */) return { kind: 'auth', messageRu: scrub(wgApiErrorMessage(data, 'статистика')) };
   if (WgAccuracy.isMaintenanceSignal({ message: wmsg })) return { kind: 'maintenance', messageRu: 'Сервер статистики недоступен (возможно, технические работы) — ключ не виноват, повторю сам.' };
-  if (wmsg === 'METHOD_NOT_FOUND' || wcode === '404') return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — обновите приложение до последней версии.' };
+  if (wmsg === 'METHOD_NOT_FOUND' || wcode === '404') return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — поломка на стороне API или набора полей, показаны сохранённые данные.' };
   if (wmsg === 'SOURCE_NOT_AVAILABLE' || wcode === '504') return { kind: 'server', messageRu: API_ERROR_KIND_TEXT['api-down'] };
   // П28MD28-MG01: детерминированные коды WG — api-error без повторов (server повторяемый).
   if (/^(INVALID_[A-Z0-9_]+|ACCOUNT_ID_LIST_LIMIT_EXCEEDED|SEARCH_NOT_SPECIFIED)$/.test(wmsg)) return { kind: 'api-error', messageRu: scrub(wgApiErrorMessage(data, 'статистика')) };
@@ -522,7 +486,7 @@ function classifyError(err, data) {
   if (httpStatus === 429) return { kind: 'rate-limit', messageRu: API_ERROR_KIND_TEXT['rate-limit'] };
   if (httpStatus === 408) return { kind: 'timeout', messageRu: 'Wargaming API не ответил вовремя — проверьте интернет и попробуйте ещё раз.' };
   if (httpStatus === 401 || httpStatus === 403) return { kind: 'auth', messageRu: API_ERROR_KIND_TEXT['bad-key'] };
-  if (httpStatus === 404) return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — обновите приложение до последней версии.' };
+  if (httpStatus === 404) return { kind: 'not-found', messageRu: 'API не поддержало запрос (статистика) — поломка на стороне API или набора полей, показаны сохранённые данные.' };
   if (WgAccuracy.isMaintenanceSignal({ message: m, httpStatus: httpStatus })) return { kind: 'maintenance', messageRu: 'Сервер статистики недоступен (возможно, технические работы) — ключ не виноват, повторю сам.' };
   if (httpStatus >= 500) return { kind: 'server', messageRu: API_ERROR_KIND_TEXT['api-down'] };
   if (httpStatus >= 400) return { kind: 'api-error', messageRu: data ? scrub(wgApiErrorMessage(data, 'статистика')) : API_ERROR_KIND_TEXT['api-error'] }; // П28MD28-MG01 прочий 4xx детерминирован, не повторяемый server

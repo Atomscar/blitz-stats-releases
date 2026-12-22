@@ -12,7 +12,15 @@ const {
   submissionVerdict,
   defenderVerdict,
   channelVerdict,
+  VT_MIN_CLEAN_ENGINES,
 } = require('./av-gate232.cjs');
+
+// 15:59 CET: ID отправки — UUID портала Microsoft; фикстуры в том
+// же формате, не короткая заглушка. Настоящий ID Portable 2.3.2 из
+// дерева (publish-channel-232-owner-override.yml) — пробой ниже.
+const MS_SETUP_ID = '3f8a1c2e-4b5d-4e6f-8a7b-9c0d1e2f3a4b';
+const MS_PORTABLE_ID = '7b2e9d41-5c6a-4f38-9d2e-1a4b6c8e0f52';
+const MS_REAL_ID = 'ceead783-00be-4834-91db-054e652a6718';
 
 const NOW = 1797888000;
 function vt(stats, date = NOW - 3600) {
@@ -62,7 +70,8 @@ test('VirusTotal: пустой скан красный, старый скан к
 });
 
 // 13:54 CET: дробное число движков зеленило гейт — undetected 0,5
-// давал чистый счёт 0,5 и ok. Категории целые, чистый счёт от одного.
+// давал чистый счёт 0,5 и ok. Категории целые; с 17:47 CET один
+// целый чистый движок тоже не зеленит — нужен поименный минимум.
 test('VirusTotal: дробная статистика красная поименно, целый скан зелёный', () => {
   const frac = vtVerdict(vt({ undetected: 0.5, harmless: 0 }), NOW);
   assert.equal(frac.ok, false);
@@ -73,39 +82,65 @@ test('VirusTotal: дробная статистика красная поиме�
   const fracUnsupported = vtVerdict(vt({ 'type-unsupported': 1.5 }), NOW);
   assert.equal(fracUnsupported.ok, false);
   assert.match(fracUnsupported.problems.join(' '), /type-unsupported не целое/);
-  assert.equal(vtVerdict(vt({ undetected: 1, harmless: 0 }), NOW).ok, true);
+  assert.equal(vtVerdict(vt({ undetected: 1, harmless: 0 }), NOW).ok, false);
   assert.equal(vtVerdict(vt({}), NOW).ok, true);
+});
+
+// 17:47 CET seeded: один чистый движок при 69 type-unsupported
+// зеленил гейт при общем счёте 1. Теперь минимум чистых движков
+// поименно обязателен, type-unsupported виден в общем числе,
+// граница минимума проверена с обеих сторон, обычный скан зелёный.
+test('VirusTotal: тонкий скан 1 чистый + 69 type-unsupported красный поименно', () => {
+  assert.equal(VT_MIN_CLEAN_ENGINES, 40);
+  const seeded = vtVerdict(vt({ undetected: 1, harmless: 0, 'type-unsupported': 69 }), NOW);
+  assert.equal(seeded.ok, false);
+  assert.equal(seeded.clean, 1);
+  assert.equal(seeded.total, 70);
+  assert.equal(seeded.unsupported, 69);
+  assert.match(seeded.problems.join(' '), /тонкий скан VirusTotal: чистых вердиктов 1/);
+  assert.match(seeded.problems.join(' '), /минимум 40 чистых движков/);
+  assert.match(seeded.problems.join(' '), /всего движков 70 \(type-unsupported 69\)/);
+  const belowMin = vtVerdict(vt({ undetected: VT_MIN_CLEAN_ENGINES - 1, harmless: 0 }), NOW);
+  assert.equal(belowMin.ok, false);
+  assert.match(belowMin.problems.join(' '), /тонкий скан/);
+  const atMin = vtVerdict(vt({ undetected: VT_MIN_CLEAN_ENGINES, harmless: 0 }), NOW);
+  assert.equal(atMin.ok, true);
+  assert.equal(vtVerdict(vt({ 'type-unsupported': 5 }), NOW).ok, true);
+  assert.equal(vtVerdict(vt({ 'type-unsupported': 5 }), NOW).total, 70);
 });
 
 test('Microsoft submission: без идентификатора красный, Portable поименно', () => {
   assert.equal(submissionVerdict('', '', 'clean', 'clean').ok, false);
-  const onlySetup = submissionVerdict('SUB-12345', '', 'clean', 'clean');
+  const onlySetup = submissionVerdict(MS_SETUP_ID, '', 'clean', 'clean');
   assert.equal(onlySetup.ok, false);
   assert.match(onlySetup.problems.join(' '), /Portable/);
-  assert.equal(submissionVerdict('__________', 'SUB-12346', 'clean', 'clean').ok, false);
-  assert.equal(submissionVerdict('SUB-12345', 'SUB-12346', 'clean', 'clean').ok, true);
+  assert.equal(submissionVerdict('__________', MS_PORTABLE_ID, 'clean', 'clean').ok, false);
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
   // 02:37 CET: один ID на Setup и Portable — одна отправка, красный.
-  const same = submissionVerdict('SUB-12345', 'SUB-12345', 'clean', 'clean');
+  const same = submissionVerdict(MS_SETUP_ID, MS_SETUP_ID, 'clean', 'clean');
   assert.equal(same.ok, false);
   assert.match(same.problems.join(' '), /одинаковые/);
-  assert.equal(submissionVerdict('SUB-12345', 'sub-12345', 'clean', 'clean').ok, false);
+  assert.equal(
+    submissionVerdict(MS_SETUP_ID, MS_SETUP_ID.toUpperCase(), 'clean', 'clean').ok,
+    false,
+  );
 });
 
 // 09:53 CET: квитанция отправки результатом не является — без
 // чистого результата Microsoft по каждому файлу гейт красный.
 test('Microsoft результат: нет, pending и detect красные поименно, clean зелёный', () => {
-  const noResult = submissionVerdict('SUB-12345', 'SUB-12346');
+  const noResult = submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID);
   assert.equal(noResult.ok, false);
   assert.match(noResult.problems.join(' '), /нет результата Microsoft для Setup/);
   assert.match(noResult.problems.join(' '), /нет результата Microsoft для Portable/);
-  const pending = submissionVerdict('SUB-12345', 'SUB-12346', 'pending', 'clean');
+  const pending = submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'pending', 'clean');
   assert.equal(pending.ok, false);
   assert.match(pending.problems.join(' '), /Setup ещё не получен \(pending\)/);
   assert.match(pending.problems.join(' '), /не провал владельца/);
-  const detect = submissionVerdict('SUB-12345', 'SUB-12346', 'clean', 'detect');
+  const detect = submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'clean', 'detect');
   assert.equal(detect.ok, false);
   assert.match(detect.problems.join(' '), /Portable: детект/);
-  const freeText = submissionVerdict('SUB-12345', 'SUB-12346', 'всё чисто, честно', 'clean');
+  const freeText = submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'всё чисто, честно', 'clean');
   assert.equal(freeText.ok, false);
   assert.match(freeText.problems.join(' '), /не из закрытого списка/);
 });
@@ -149,12 +184,12 @@ function evidence() {
     files: {
       setup: {
         sha256: HASHES.setup,
-        microsoft: { submissionId: 'SUB-12345', result: 'clean', sha256: HASHES.setup },
+        microsoft: { submissionId: MS_SETUP_ID, result: 'clean', sha256: HASHES.setup },
         virustotal: vtEvidence(HASHES.setup),
       },
       portable: {
         sha256: HASHES.portable,
-        microsoft: { submissionId: 'SUB-12346', result: 'clean', sha256: HASHES.portable },
+        microsoft: { submissionId: MS_PORTABLE_ID, result: 'clean', sha256: HASHES.portable },
         virustotal: vtEvidence(HASHES.portable),
       },
       repair: { sha256: HASHES.repair, virustotal: vtEvidence(HASHES.repair) },
@@ -347,8 +382,8 @@ test('П22AV232: симуляция полного пути гейта — сб�
       repair: payload(HASHES.repair),
     },
     defender: { verdict: 'clean' },
-    setupId: 'SUB-12345',
-    portableId: 'SUB-12346',
+    setupId: MS_SETUP_ID,
+    portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
     portableResult: 'clean',
   };
@@ -399,8 +434,8 @@ test('П22AV232: симуляция полного пути гейта — сб�
     const fromDir = buildEvidenceFromDir(
       dir,
       '2.3.2',
-      'SUB-12345',
-      'SUB-12346',
+      MS_SETUP_ID,
+      MS_PORTABLE_ID,
       'clean',
       'clean',
       now,
@@ -412,8 +447,8 @@ test('П22AV232: симуляция полного пути гейта — сб�
     const seeded = buildEvidenceFromDir(
       dir,
       '2.3.2',
-      'SUB-12345',
-      'SUB-12346',
+      MS_SETUP_ID,
+      MS_PORTABLE_ID,
       'clean',
       'clean',
       now,
@@ -566,8 +601,8 @@ test('12:15 CET: одинаковые хэши трёх файлов и отве
       repair: payload(HASHES.repair),
     },
     defender: { verdict: 'clean' },
-    setupId: 'SUB-12345',
-    portableId: 'SUB-12346',
+    setupId: MS_SETUP_ID,
+    portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
     portableResult: 'clean',
   };
@@ -702,8 +737,8 @@ test('13:05 CET: переставленные строки хэшей красн
     const seeded = buildEvidenceFromDir(
       dir,
       '2.3.2',
-      'SUB-12345',
-      'SUB-12346',
+      MS_SETUP_ID,
+      MS_PORTABLE_ID,
       'clean',
       'clean',
       now,
@@ -718,8 +753,8 @@ test('13:05 CET: переставленные строки хэшей красн
     const built = buildEvidenceFromDir(
       dir,
       '2.3.2',
-      'SUB-12345',
-      'SUB-12346',
+      MS_SETUP_ID,
+      MS_PORTABLE_ID,
       'clean',
       'clean',
       now,
@@ -738,4 +773,238 @@ test('13:05 CET: переставленные строки хэшей красн
   assert.doesNotMatch(wf, /sed -n '[123]p'[^\n]*sha256\.txt/);
   assert.match(wf, /av-gate232\.cjs hashes av-gate\/sha256\.txt/);
   assert.match(wf, /av-gate232\.cjs channel-list av-gate-evidence\.json/);
+});
+
+// Контроль качества 22 Dec 2026 15:59 CET (P3): заглушки вместо
+// ID отправки зеленили гейт. Теперь настоящий формат — UUID
+// портала Microsoft; каждая заглушка красная поименно в обеих
+// позициях и на всех путях (submission, evidence, канал), а
+// настоящий ID из дерева остаётся зелёным.
+test('15:59 CET: заглушки ID Microsoft красные поименно, настоящий UUID зелёный', () => {
+  const placeholders = [
+    'TODO',
+    'test',
+    '1234',
+    'abcd',
+    'none',
+    'null',
+    'xxxx',
+    '----',
+    '___a',
+    '__________',
+    'SUB-12345',
+    'ceead78300be483491db054e652a6718',
+    'ceead783-00be-4834-91db',
+    'ceead783-00be-4834-91db-054e652a671g',
+    '{ceead783-00be-4834-91db-054e652a6718}',
+  ];
+  for (const bad of placeholders) {
+    const asSetup = submissionVerdict(bad, MS_PORTABLE_ID, 'clean', 'clean');
+    assert.equal(asSetup.ok, false, 'Setup заглушка прошла: ' + bad);
+    assert.match(asSetup.problems.join(' '), /Setup/);
+    assert.ok(asSetup.problems.join(' ').includes(bad), 'не названа поименно: ' + bad);
+    assert.match(asSetup.problems.join(' '), /UUID 8-4-4-4-12/);
+    const asPortable = submissionVerdict(MS_SETUP_ID, bad, 'clean', 'clean');
+    assert.equal(asPortable.ok, false, 'Portable заглушка прошла: ' + bad);
+    assert.match(asPortable.problems.join(' '), /Portable/);
+    assert.ok(asPortable.problems.join(' ').includes(bad), 'не названа поименно: ' + bad);
+  }
+  // Однотипные UUID правильной формы — тоже заглушки поименно.
+  // Nil с 16:49 CET назван каноническим примером, остальные однотипные.
+  for (const [bad, named] of [
+    ['00000000-0000-0000-0000-000000000000', /канонический пример/],
+    ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', /однотипный/],
+    ['11111111-1111-1111-1111-111111111111', /однотипный/],
+    ['abababab-abab-abab-abab-abababababab', /однотипный/],
+  ]) {
+    const v = submissionVerdict(bad, MS_PORTABLE_ID, 'clean', 'clean');
+    assert.equal(v.ok, false, 'однотипный UUID прошёл: ' + bad);
+    assert.match(v.problems.join(' '), named);
+    assert.ok(v.problems.join(' ').includes(bad));
+  }
+  // Настоящий ID из дерева и пара UUID-фикстур зелёные, регистр не важен.
+  assert.equal(submissionVerdict(MS_REAL_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  assert.equal(
+    submissionVerdict(MS_REAL_ID.toUpperCase(), MS_PORTABLE_ID, 'clean', 'clean').ok,
+    true,
+  );
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  // Sweep путей: та же заглушка красная в evidence канала и в сборке.
+  const evSetup = evidence();
+  evSetup.files.setup.microsoft.submissionId = 'TODO';
+  const channelSetup = channelVerdict(evSetup, '2.3.2', HASHES);
+  assert.equal(channelSetup.ok, false);
+  assert.match(channelSetup.problems.join(' '), /Setup «TODO»/);
+  const evPortable = evidence();
+  evPortable.files.portable.microsoft.submissionId = 'xxxx';
+  const channelPortable = channelVerdict(evPortable, '2.3.2', HASHES);
+  assert.equal(channelPortable.ok, false);
+  assert.match(channelPortable.problems.join(' '), /Portable «xxxx»/);
+  const { buildEvidence } = require('./av-gate232.cjs');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input = {
+    version: '2.3.2',
+    hashes: HASHES,
+    vtPayloads: {
+      setup: payload(HASHES.setup),
+      portable: payload(HASHES.portable),
+      repair: payload(HASHES.repair),
+    },
+    defender: { verdict: 'clean' },
+    setupId: MS_SETUP_ID,
+    portableId: MS_PORTABLE_ID,
+    setupResult: 'clean',
+    portableResult: 'clean',
+  };
+  assert.equal(buildEvidence(input, now).ok, true);
+  for (const [field, bad, label] of [
+    ['setupId', '1234', /Setup «1234»/],
+    ['portableId', '----', /Portable «----»/],
+  ]) {
+    const seeded = buildEvidence({ ...input, [field]: bad }, now);
+    assert.equal(seeded.ok, false, 'сборка evidence пропустила ' + bad);
+    assert.equal(seeded.evidence, null);
+    assert.match(seeded.problems.join(' '), label);
+  }
+});
+
+// Контроль качества 22 Dec 2026 16:49 CET (P3): канонический
+// пример UUID из документации, пара-счётчик с последней цифрой,
+// нулевые версия и вариант и последовательные UUID зеленили
+// гейт. Все пробы красные поименно, настоящий ID из дерева
+// (Portable 2.3.2) зелёный в обеих позициях.
+test('16:49 CET: канонические примеры, версия/вариант и пары-счётчики красные поименно', () => {
+  const canonical = [
+    '123e4567-e89b-12d3-a456-426614174000',
+    '550e8400-e29b-41d4-a716-446655440000',
+    '6ba7b810-9dad-11d1-80b4-00c04fd430c8',
+    '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
+    '6ba7b812-9dad-11d1-80b4-00c04fd430c8',
+    '6ba7b814-9dad-11d1-80b4-00c04fd430c8',
+    '00000000-0000-0000-0000-000000000000',
+    'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    '11111111-2222-3333-4444-555555555555',
+    '12345678-1234-1234-1234-123456789abc',
+    'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+    '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
+  ];
+  for (const bad of canonical) {
+    for (const [setup, portable, label] of [
+      [bad, MS_PORTABLE_ID, /Setup/],
+      [MS_SETUP_ID, bad, /Portable/],
+      [bad.toUpperCase(), MS_PORTABLE_ID, /Setup/],
+    ]) {
+      const v = submissionVerdict(setup, portable, 'clean', 'clean');
+      assert.equal(v.ok, false, 'канонический пример прошёл: ' + setup + ' / ' + portable);
+      assert.match(v.problems.join(' '), /канонический пример UUID из документации/);
+      assert.match(v.problems.join(' '), label);
+    }
+  }
+  // Проба контроля поименно: пример и та же пара с последней
+  // цифрой счётчика — красная и как пример, и как пара-счётчик.
+  const probe = submissionVerdict(
+    '123e4567-e89b-12d3-a456-426614174000',
+    '123e4567-e89b-12d3-a456-426614174001',
+    'clean',
+    'clean',
+  );
+  assert.equal(probe.ok, false);
+  assert.match(probe.problems.join('\n'), /канонический пример/);
+  assert.match(probe.problems.join('\n'), /пара-счётчик/);
+  // Недопустимые версия и вариант поименно, нулевые в том числе.
+  for (const [bad, named] of [
+    ['12345678-1234-0234-8234-123456789abc', /версия UUID «0» недопустима/],
+    ['3f8a1c2e-4b5d-9e6f-8a7b-9c0d1e2f3a4b', /версия UUID «9» недопустима/],
+    ['3f8a1c2e-4b5d-fe6f-8a7b-9c0d1e2f3a4b', /версия UUID «f» недопустима/],
+    ['3f8a1c2e-4b5d-4e6f-0a7b-9c0d1e2f3a4b', /вариант UUID «0» недопустим/],
+    ['3f8a1c2e-4b5d-4e6f-ca7b-9c0d1e2f3a4b', /вариант UUID «c» недопустим/],
+    ['3f8a1c2e-4b5d-4e6f-4a7b-9c0d1e2f3a4b', /вариант UUID «4» недопустим/],
+  ]) {
+    const v = submissionVerdict(bad, MS_PORTABLE_ID, 'clean', 'clean');
+    assert.equal(v.ok, false, 'недопустимая версия/вариант прошли: ' + bad);
+    assert.match(v.problems.join(' '), named);
+    assert.ok(v.problems.join(' ').includes(bad));
+  }
+  // Последовательные значения счётчика в правильной форме.
+  for (const bad of [
+    '00000000-0000-4000-8000-000000000001',
+    '01234567-89ab-4cde-8f01-23456789abcd',
+    'fedcba98-7654-4321-8fed-cba987654321',
+  ]) {
+    const v = submissionVerdict(bad, MS_PORTABLE_ID, 'clean', 'clean');
+    assert.equal(v.ok, false, 'последовательный UUID прошёл: ' + bad);
+    assert.match(v.problems.join(' '), /последовательный|версия UUID/);
+  }
+  const counterPair = submissionVerdict(
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000002',
+    'clean',
+    'clean',
+  );
+  assert.equal(counterPair.ok, false);
+  assert.match(counterPair.problems.join('\n'), /пара-счётчик/);
+  // Пара-счётчик изолированно: соседнее значение само по себе
+  // зелёное с чужим ID, а в паре с исходным красное поименно.
+  const neighbour = MS_SETUP_ID.slice(0, -1) + 'c';
+  assert.equal(submissionVerdict(neighbour, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  const pair = submissionVerdict(MS_SETUP_ID, neighbour, 'clean', 'clean');
+  assert.equal(pair.ok, false);
+  assert.match(pair.problems.join(' '), /пара-счётчик/);
+  // Соседи через перенос счётчика и общий префикс с чужим хвостом.
+  const carryA = '3f8a1c2e-4b5d-4e6f-8a7b-9c0d1e2f3aff';
+  const carryB = '3f8a1c2e-4b5d-4e6f-8a7b-9c0d1e2f3b00';
+  assert.equal(submissionVerdict(carryB, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  assert.match(
+    submissionVerdict(carryA, carryB, 'clean', 'clean').problems.join(' '),
+    /пара-счётчик/,
+  );
+  const prefixTwin = '3f8a1c2e-4b5d-4e6f-8a7b-111122223333';
+  assert.match(
+    submissionVerdict(MS_SETUP_ID, prefixTwin, 'clean', 'clean').problems.join(' '),
+    /пара-счётчик/,
+  );
+  // Настоящий ID из дерева зелёный в обеих позициях, фикстуры тоже.
+  assert.equal(submissionVerdict(MS_REAL_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean').ok, true);
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  // Sweep путей: канонический пример в evidence канала и
+  // пара-счётчик в сборке evidence красные тем же валидатором.
+  const ev = evidence();
+  ev.files.setup.microsoft.submissionId = '550e8400-e29b-41d4-a716-446655440000';
+  const channel = channelVerdict(ev, '2.3.2', HASHES);
+  assert.equal(channel.ok, false);
+  assert.match(channel.problems.join(' '), /Setup .*канонический пример/);
+  const { buildEvidence } = require('./av-gate232.cjs');
+  const now = Math.floor(Date.now() / 1000);
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input = {
+    version: '2.3.2',
+    hashes: HASHES,
+    vtPayloads: {
+      setup: payload(HASHES.setup),
+      portable: payload(HASHES.portable),
+      repair: payload(HASHES.repair),
+    },
+    defender: { verdict: 'clean' },
+    setupId: MS_SETUP_ID,
+    portableId: neighbour,
+    setupResult: 'clean',
+    portableResult: 'clean',
+  };
+  const seeded = buildEvidence(input, now);
+  assert.equal(seeded.ok, false);
+  assert.equal(seeded.evidence, null);
+  assert.match(seeded.problems.join(' '), /пара-счётчик/);
+  assert.equal(buildEvidence({ ...input, portableId: MS_PORTABLE_ID }, now).ok, true);
 });

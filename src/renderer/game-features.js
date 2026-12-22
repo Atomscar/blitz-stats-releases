@@ -385,13 +385,13 @@
           if (roomIdProj != null) c.roomTypeId = roomIdProj;
           if (typeof b.survived === 'boolean') c.survived = b.survived;
           if (intIn(b.durationSecs, 1, 3600)) c.durationSecs = b.durationSecs;
-          'tankId arenaId accountId'.split(' ').forEach((k) => {
-            var id = canonId(k === 'accountId' ? b.accountId ?? b.account_id ?? b.ownerAccountId ?? b.owner_account_id : b[k]); // П21REG форма владельца
+          'tankId arenaId'.split(' ').forEach((k) => {
+            var id = canonId(b[k]);
             if (id != null) c[k] = id;
           });
-          var regionYB = isStr(b.region ?? b.ownerRegion ?? b.owner_region) ? (b.region ?? b.ownerRegion ?? b.owner_region).trim().toLowerCase() : ''; // П21REG регион владельца не срезается проекцией
-          if (regionYB === 'com') regionYB = 'na';
-          if (['eu', 'na', 'asia', 'ru'].includes(regionYB)) c.region = regionYB; // П21REG ru не срезается
+          var accForms = [b.accountId, b.account_id, b.ownerAccountId, b.owner_account_id].filter((v) => v != null && v !== ''); var accCanon = accForms.map(canonId); if (accForms.length) c.accountId = accCanon.some((v) => v == null || v !== accCanon[0]) ? 0 : accCanon[0]; // П21REG конфликт/битая форма — карантин 0
+          var regForms = [b.region, b.ownerRegion, b.owner_region].filter((v) => v != null && !(isStr(v) && v.trim() === '')); var regCanon = regForms.map((v) => { var t = isStr(v) ? v.trim().toLowerCase() : ''; return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; }); if (regForms.length) c.region = regCanon.some((v) => v == null) || new Set(regCanon).size > 1 ? 'bad' : regCanon[0]; // П21REG регион не срезается, битый — bad
+
           if (typeof b.platoon === 'boolean') c.platoon = b.platoon;
           'at ts date'.split(' ').forEach((k) => {
             if (typeof b[k] === 'number' && fin(b[k])) c[k] = b[k];

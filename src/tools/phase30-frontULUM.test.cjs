@@ -45,8 +45,12 @@ test('UL03 декодеры renderer+main: UTF-16/32 без BOM', async () => {
     JSON.parse(await readImportFileText(fake(Buffer.from(json, 'utf16le').swap16()))),
     obj,
   );
-  assert.ok(main.includes("sniffUL === 'utf-16be'"));
-  assert.ok(main.includes("sniffUL === 'utf-32le'"));
+  // Декодер импорта вынесен в section-a4-core6.js (ratchet main):
+  // та же дословная проверка по новому адресу + проводка require.
+  const core6 = read('section-a4-core6.js');
+  assert.ok(core6.includes("sniffUL === 'utf-16be'"));
+  assert.ok(core6.includes("sniffUL === 'utf-32le'"));
+  assert.ok(main.includes("require('./section-a4-core6.js')"));
 });
 
 test('UL05 экспорт настроек предупреждает о невосстанавливаемых разделах', () => {

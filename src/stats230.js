@@ -587,7 +587,7 @@
           // дата. B23-230: недатированная сессия тай-брейк не выигрывает
           // у датированной (пустая строка раньше любой даты).
           // П26DW-TJ05: точная дробь побед/боёв, округление — только показ.
-          const atMsRaw = at == null ? NaN : Date.parse(at.replace(' ', 'T')); const atMs = Number.isFinite(atMsRaw) ? atMsRaw : null; // П28OA28-OA04 тай-брейк по моменту с зоной, не по строке
+          const atMs = at == null ? null : (momentMsTM(at) ?? (/^\d{4}-\d{2}-\d{2}$/.test(at) ? Date.parse(at) : null)); // П28OA28-OA04+QC16:52 тай-брейк строгим моментом с зоной
           const cmp = !best ? 1 : Number(BigInt(w) * BigInt(best.battles) - BigInt(bestWins) * BigInt(b));
           if (
             !best ||

@@ -1,4 +1,4 @@
-// server-license-core.js — 2.3.0, распил server-license-v2.js: константы сервера/ключа, срок ключа,
+// server-license-core.js — распил server-license-v2.js: константы, срок ключа,
 const crypto = require('node:crypto');
 const Fingerprint = require('./fingerprint.js'); // ПAN3-230: token 2-of-3
 
@@ -8,8 +8,7 @@ const PUBLIC_KEY_JWK = Object.freeze({
   kty: 'OKP',
   crv: 'Ed25519',
   x: 'jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0',
-  // ПЛИЦМАКС-230: kid закреплён — токен с чужим kid (другой сервис тем же ключом / чужая ротация) локально отклоняется, а не только на
-  // сервере.
+  // ПЛИЦМАКС-230: kid закреплён — токен с чужим kid (другой сервис тем же ключом / чужая ротация) локально отклоняется, а не только на сервере.
   kid: 'ed25519-1',
 }); // KA17-230: заморожен, мутация снаружи не отравляет проверку; публичный ключ (JWK-ОБЪЕКТ, не секрет)
 const GRACE_MS = 14 * 24 * 60 * 60 * 1000;
@@ -23,8 +22,7 @@ function safeGetZKE(o, k) {
   }
 } /* DH2306D16-ZKE03 бросающий геттер — честный отказ */
 
-// --- 2.2.7: срок ключа (остаток дней — ceil) ---
-// ПDH0024D16-SG05: nowMs строкой/ISO/epoch-секундами — тот же момент, что мс; мусор — часы, 0 уважаем (CJ24).
+// --- 2.2.7: срок ключа (остаток дней — ceil) --- ПDH0024D16-SG05: nowMs строкой/ISO/epoch-секундами — тот же момент, что мс; мусор — часы, 0 уважаем (CJ24).
 function parseNowMs230(nowMs) {
   const parsed = parseServerTsMs(nowMs);
   return Number.isFinite(parsed) ? parsed : Date.now();
@@ -36,17 +34,14 @@ function daysLeftUntil(expiresAtMs, nowMs) {
   // ПЛИЦ2-230: мусорный срок (Infinity/NaN) — не «бессрочно» (null), а 0.
   if (!Number.isFinite(parsedMs)) return 0;
   const now = parseNowMs230(nowMs); // ПDH0024D16-SG05
-  // П26EA-TU04: срок в epoch-секундах — тот же момент, что в мс,
-  // как formatLicenseRemaining; не истёкший ключ.
+  // П26EA-TU04: срок в epoch-секундах — тот же момент, что в мс, как formatLicenseRemaining; не истёкший ключ.
   const expMs = normExpiresAtMs(parsedMs);
   // GX16-230: кап дней — срок 9e15 не даёт 104 млн дней в UI.
   return Math.min(3660, Math.max(0, Math.ceil((expMs - now) / DAY_MS)));
 }
-// Серверное время для якоря часов: только конечное и в разумных границах, иначе якорь превращается в NaN и сроки «не истекают» (fail-open).
+// Серверное время якоря: только конечное в границах, иначе NaN/fail-open.
 function sanitizeServerTime(v) {
-  // П26EN-VA02: серверное время в epoch-секундах — тот же момент,
-  // что в мс, как expiresAt; иначе якорь часов молча терялся.
-  // П27FG-VY08: ISO и числовая строка — тот же момент, не потеря якоря.
+  // П26EN-VA02: серверное время в epoch-секундах — тот же момент, что в мс, как expiresAt; иначе якорь часов молча терялся. П27FG-VY08: ISO и числовая строка — тот же момент, не потеря якоря.
   v = parseServerTsMs(v);
   if (!Number.isFinite(v)) return null;
   // ПЧАС5-230: сохранённый якорь монотонный — после отката часов назад он «из будущего» относительно локального Date.now(), и
@@ -56,22 +51,17 @@ function sanitizeServerTime(v) {
 function saneExpiresAt(v) {
   return v === null || v === undefined ? null : Number.isFinite(v) ? v : undefined;
 }
-// GX22-230: expiresAt из неподписанного ответа — только конечная дата в разумных границах или null; объект/мусор в UI не уезжает.
-// П26DQ-SU09: срок в epoch-секундах — тот же момент, что в мс (как
-// pr228/OE10), а не истёкший 1970 и не удалённый null.
+// GX22-230: expiresAt из неподписанного ответа — только конечная дата в разумных границах или null; объект/мусор в UI не уезжает. П26DQ-SU09: срок в epoch-секундах — тот же момент, что в мс (как pr228/OE10), а не истёкший 1970 и не удалённый null.
 function normExpiresAtMs(v) {
   return Number.isFinite(v) && v >= 1e9 && v < 1e11 ? v * 1000 : v;
 }
-// П27FG-VY08: метка из ответа сервера — число мс, epoch-секунды,
-// числовая строка секунд/мс или ISO: один момент; мусор/boolean — NaN.
+// П27FG-VY08: метка из ответа сервера — число мс, epoch-секунды, числовая строка секунд/мс или ISO: один момент; мусор/boolean — NaN.
 function parseServerTsMs(v) {
   if (typeof v === 'number') return normExpiresAtMs(v);
   if (typeof v !== 'string') return NaN;
   const s = v.trim();
   if (/^\d+(\.\d+)?$/.test(s)) return normExpiresAtMs(Number(s));
-  // П28JT-KE01: только ISO и календарь без переката (2026-02-31 не
-  // 2026-03-03, 24:00 не завтра); locale-дата/мусор — NaN fail-closed.
-  // П28LI28 (LL03): дата без времени/зоны — не момент, время с зоной обязательно.
+  // П28JT-KE01: только ISO и календарь без переката (2026-02-31 не 2026-03-03, 24:00 не завтра); locale-дата/мусор — NaN fail-closed. П28LI28 (LL03): дата без времени/зоны — не момент, время с зоной обязательно.
   const m =
     /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?([Zz]|[+-]\d{2}:?\d{2})$/.exec(
       s,
@@ -111,9 +101,7 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
   if (expiresAtMs === null || expiresAtMs === undefined) {
     return { kind: 'perpetual', daysLeft: null, expiresAt: null, dateText: null };
   }
-  // П28OK28 (OK02, класс YP06): срок строкой/ISO/секундами — тот же
-  // момент единым строгим разбором, как daysLeftUntil/resolveKeyExpiry;
-  // boolean/мусор — NaN и честный unknown ниже, не бессрочность.
+  // П28OK28 (OK02, класс YP06): срок строкой/ISO/секундами — тот же момент единым строгим разбором, как daysLeftUntil/resolveKeyExpiry; boolean/мусор — NaN и честный unknown ниже, не бессрочность.
   const expiresAt = parseServerTsMs(expiresAtMs);
   if (!Number.isFinite(expiresAt)) {
     // Мусорный срок — честное «неизвестно», а не обещание бессрочности.
@@ -123,8 +111,7 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
   if (Math.abs(expiresAt) > 8.64e15) {
     return { kind: 'unknown', daysLeft: null, expiresAt: null, dateText: '—' };
   }
-  // ПDH0849-WO06: разумный диапазон срока, как cleanExpiresAt
-  // (2020–2100): битый сохранённый срок — unknown, не 2255/1970.
+  // ПDH0849-WO06: разумный диапазон срока, как cleanExpiresAt (2020–2100): битый сохранённый срок — unknown, не 2255/1970.
   if (expiresAt < Date.UTC(2020, 0, 1) || expiresAt > Date.UTC(2100, 0, 1)) {
     return { kind: 'unknown', daysLeft: null, expiresAt: null, dateText: '—' };
   }
@@ -136,8 +123,7 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
   if (sameDay) return { kind: 'expires_today', daysLeft, expiresAt, dateText };
   return { kind: 'active', daysLeft, expiresAt, dateText };
 }
-// Эффективный срок ключа из всех источников (чистая функция, для тестов): приоритет — подписанный токен (сервер), запас — сохранённый
-// expiresAt.
+// Эффективный срок ключа из всех источников (чистая функция, для тестов): приоритет — подписанный токен (сервер), запас — сохранённый expiresAt.
 function resolveKeyExpiry(input) {
   // GX16-230: вызов без аргументов/мусора — не TypeError.
   const tokenValid = safeGetZKE(input, 'tokenValid');
@@ -158,13 +144,10 @@ function resolveKeyExpiry(input) {
      строка и нечисловые типы — fail-closed, не бессрочно. */
   const rawNum = typeof raw === 'string' ? parseServerTsMs(raw) : raw; // П28JT-KE01
   if (typeof rawNum !== 'number' || !Number.isFinite(rawNum))
-    // ПDA1046D15-YP03: битый срок — NaN, а не null: null означает
-    // бессрочный, и formatLicenseRemaining(null) врал «perpetual» при
-    // expired:true; NaN честно даёт kind unknown. Fail-closed цел.
+    // ПDA1046D15-YP03: битый срок — NaN, а не null: null означает бессрочный, и formatLicenseRemaining(null) врал «perpetual» при expired:true; NaN честно даёт kind unknown. Fail-closed цел.
     return { keyExpiresAt: NaN, expired: true };
   const rawMs = normExpiresAtMs(rawNum); // П26DQ-SU09
-  // DH1354D16-ZDS05: разумный диапазон срока 2020–2100 единым классом
-  // (WO06/DK16): битый срок вне диапазона — не живой, fail-closed.
+  // DH1354D16-ZDS05: разумный диапазон срока 2020–2100 единым классом (WO06/DK16): битый срок вне диапазона — не живой, fail-closed.
   if (!Number.isFinite(rawMs) || rawMs < Date.UTC(2020, 0, 1) || rawMs > Date.UTC(2100, 0, 1))
     return { keyExpiresAt: NaN, expired: true };
   return { keyExpiresAt: rawMs, expired: now >= rawMs }; // П23AV-EA04
@@ -180,19 +163,12 @@ function offlineGraceAllowsLocalBinding(lic, nowMs) {
   }
 }
 function offlineGraceInner(lic, nowMs) {
-  // ПDA1046D15-YP05: отсутствие записи — fail-closed, как пустая
-  // запись без якорей (CD-HB05), а не разрешение привязки.
+  // ПDA1046D15-YP05: отсутствие записи — fail-closed, как пустая запись без якорей (CD-HB05), а не разрешение привязки.
   if (!lic || typeof lic !== 'object') return false;
   const now = parseNowMs230(nowMs); // ПDH0024D16-SG05
-  // П26EN-VA06: числовая строка и epoch-секунды — тот же момент,
-  // что число мс и ISO; мусорная строка по-прежнему битый якорь.
+  // П26EN-VA06: числовая строка и epoch-секунды — тот же момент, что число мс и ISO; мусорная строка по-прежнему битый якорь.
   const parseTs = parseServerTsMs; // П28JT-KE01 якорь тем же строгим разбором
-  // DH2249-AL03: локальный fallback без серверного подтверждения — тот же кап grace (14 дней) от активации/последней онлайн-проверки, а не
-  // бессрочный PRO при заблокированном сервере лицензий. Запись совсем без временных якорей (legacy до activatedAt) не сносим молча;
-  // присутствующий, но битый якорь — fail-closed.
-  // П24BM-NM06: каждый присутствующий якорь валидируется отдельно.
-  // Битый якорь — fail-closed, а не молчаливое игнорирование; будущий
-  // якорь не перекрывает свежий валидный и сам по себе льготу не даёт.
+  // DH2249-AL03: локальный fallback без серверного подтверждения — тот же кап grace (14 дней) от активации/последней онлайн-проверки, а не бессрочный PRO при заблокированном сервере лицензий. Запись совсем без временных якорей (legacy до activatedAt) не сносим молча; присутствующий, но битый якорь — fail-closed. П24BM-NM06: каждый присутствующий якорь валидируется отдельно. Битый якорь — fail-closed, а не молчаливое игнорирование; будущий якорь не перекрывает свежий валидный и сам по себе льготу не даёт.
   const present = [lic.activatedAt, lic.lastOnlineCheckAt].filter((v) => v != null);
   if (lic.serverVerified !== true && present.length === 0) return false; // CD-HB05
   const parsed = present.map(parseTs);
@@ -278,11 +254,7 @@ function hasDuplicateJsonKeys(text) {
   }
   return false;
 }
-// П25BZ-OE01/OE09: компоненты подписанного токена — только известные
-// поля с SHA-256 хэшами (diskAlt капом 8), а общий отпечаток обязан
-// равняться combinedHash именно этих компонентов: иначе один токен
-// подходит двум ПК (по отпечатку одному, по компонентам другому), а
-// сырой серийник уезжает в экспорт резервной копии.
+// П25BZ-OE01/OE09: компоненты подписанного токена — только известные поля с SHA-256 хэшами (diskAlt капом 8), а общий отпечаток обязан равняться combinedHash именно этих компонентов: иначе один токен подходит двум ПК (по отпечатку одному, по компонентам другому), а сырой серийник уезжает в экспорт резервной копии.
 function tokenComponentsWellFormed(components) {
   // ПDH1149D16-ZCD01 форма компонентов без сверки с fingerprint
   try {
@@ -370,11 +342,9 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
     ) {
       return { valid: false, reason: 'bad_token', payload };
     }
-    // Санитарные границы claims: exp обязателен и конечен, окно токена — не шире grace+скос, срок ключа конечен или null, план из
-    // allowlist.
+    // Санитарные границы claims: exp обязателен и конечен, окно токена — не шире grace+скос, срок ключа конечен или null, план из allowlist.
     const SKEW_MS = 12 * 60 * 60 * 1000;
-    // П27FG-VY07: iat/exp/nbf в epoch-секундах — тот же момент, что
-    // мс (как expiresAt VA03): нормализуем до всех сравнений.
+    // П27FG-VY07: iat/exp/nbf в epoch-секундах — тот же момент, что мс (как expiresAt VA03): нормализуем до всех сравнений.
     if (Number.isFinite(payload.iat)) payload.iat = normExpiresAtMs(payload.iat);
     if (Number.isFinite(payload.exp)) payload.exp = normExpiresAtMs(payload.exp);
     if (Number.isFinite(payload.nbf)) payload.nbf = normExpiresAtMs(payload.nbf);
@@ -407,9 +377,7 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
     if (payload.exp <= payload.iat || payload.exp - payload.iat > GRACE_MS + SKEW_MS) {
       return { valid: false, reason: 'bad_token', payload };
     }
-    // П24BM-NM02: скос учитывается один раз: остаток от текущего момента
-    // не шире grace+скос. Будущая выдача плюс расширенное окно раньше
-    // давали 15 дней офлайна вместо 14.
+    // П24BM-NM02: скос учитывается один раз: остаток от текущего момента не шире grace+скос. Будущая выдача плюс расширенное окно раньше давали 15 дней офлайна вместо 14.
     if (payload.exp - now0 > GRACE_MS + SKEW_MS) {
       return { valid: false, reason: 'bad_token', payload };
     }
@@ -428,11 +396,7 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
       // ПDH1149D16-ZCD01 сырые/чужие компоненты — битый токен
       return { valid: false, reason: 'bad_token', payload };
     }
-    // DH1804D16-ZGE03: подписанные компоненты — идентичность только при
-    // >=2 уникальных настоящих ядрах; пустой/одноядерный/fallback-only/
-    // заглушечный набор не переписывает fingerprint в вычислимую
-    // константу, а fingerprint пустого набора без компонентов — та же
-    // константа и тоже битый токен.
+    // DH1804D16-ZGE03: подписанные компоненты — идентичность только при >=2 уникальных настоящих ядрах; пустой/одноядерный/fallback-only/ заглушечный набор не переписывает fingerprint в вычислимую константу, а fingerprint пустого набора без компонентов — та же константа и тоже битый токен.
     if (
       (payload.components !== undefined && Fingerprint.realCoreCount(payload.components) < 2) ||
       payload.fingerprint.toLowerCase() === Fingerprint._combinedHash({})
@@ -449,16 +413,13 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
     if (payload.expiresAt === undefined || saneExpiresAt(payload.expiresAt) === undefined) {
       return { valid: false, reason: 'bad_token', payload };
     }
-    // П26EN-VA03: срок ключа в подписанном токене в epoch-секундах
-    // нормализуется в мс до всех сравнений и уходит вызывающему в мс,
-    // как остальные пути срока; не «истёк в 1970».
+    // П26EN-VA03: срок ключа в подписанном токене в epoch-секундах нормализуется в мс до всех сравнений и уходит вызывающему в мс, как остальные пути срока; не «истёк в 1970».
     if (Number.isFinite(payload.expiresAt)) payload.expiresAt = normExpiresAtMs(payload.expiresAt);
     // GC12-230: истёкший срок ключа — токен не валиден, grace его не продлевает.
     if (Number.isFinite(payload.expiresAt) && now0 >= payload.expiresAt) {
       return { valid: false, reason: 'expired', payload };
     }
-    // ПDK5-230 (DK16): срок ключа — null (бессрочный) или дата в разумных границах; 9e15 не даёт «104 млн дней» в UI и вечный Pro по битому
-    // токену.
+    // ПDK5-230 (DK16): срок ключа — null (бессрочный) или дата в разумных границах; 9e15 не даёт «104 млн дней» в UI и вечный Pro по битому токену.
     if (
       payload.expiresAt !== null &&
       payload.expiresAt !== undefined &&
@@ -466,8 +427,7 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
     ) {
       return { valid: false, reason: 'bad_token', payload };
     }
-    // План — только словарь воркера KNOWN_PLANS; pro-N и trial —
-    // только с конечным сроком ключа, бессрочен только pro.
+    // План — только словарь воркера KNOWN_PLANS; pro-N и trial — только с конечным сроком ключа, бессрочен только pro.
     if (
       !['pro', 'pro-30', 'pro-180', 'pro-365', 'trial'].includes(payload.plan) ||
       (payload.plan !== 'pro' && !Number.isFinite(payload.expiresAt))
@@ -486,8 +446,7 @@ function verifyOfflineToken(token, publicKeyJwk, nowMs) {
   }
 }
 
-// П25BW-NQ04: тело ответа читается потоково с капом 64 КБ до JSON.parse —
-// captive-portal/битый прокси с мегабайтами не буферизуется целиком.
+// П25BW-NQ04: тело ответа читается потоково с капом 64 КБ до JSON.parse — captive-portal/битый прокси с мегабайтами не буферизуется целиком.
 const MAX_BODY_BYTES = 65536;
 async function readBodyCappedJson(res) {
   const reader =
@@ -497,8 +456,7 @@ async function readBodyCappedJson(res) {
       const text = await res.text();
       if (Buffer.byteLength(String(text || ''), 'utf8') > MAX_BODY_BYTES)
         throw new Error('response_too_large');
-      // П26EN-VA01: дубли JSON-ключей отклоняются и в text-fallback,
-      // как в потоковом reader, а не last-wins.
+      // П26EN-VA01: дубли JSON-ключей отклоняются и в text-fallback, как в потоковом reader, а не last-wins.
       if (hasDuplicateJsonKeys(String(text || ''))) throw new Error('response_duplicate_keys');
       /* DH0126D17-ZLS08: символ замены в теле — битый UTF-8, уже
          потерянный при декодировании fetch: недоступность, не unknown. */
@@ -587,9 +545,7 @@ function safeStoreRemove(deps) {
     return false;
   }
 }
-// П28MH28 (MH07) + П28OK28 (OK01): единый словарь ok-причин для
-// serverAnswer и licenseAccessInput, включая trial_active: причина
-// успеха сервера не превращается в unknown/uncertain в контракте.
+// П28MH28 (MH07) + П28OK28 (OK01): единый словарь ok-причин для serverAnswer и licenseAccessInput, включая trial_active: причина успеха сервера не превращается в unknown/uncertain в контракте.
 const LICENSE_OK_REASONS = Object.freeze([
   'ok',
   'active',
@@ -601,13 +557,9 @@ const LICENSE_OK_REASONS = Object.freeze([
   'verified',
   'trial_active', // П28OK28 OK01
 ]);
-// Ответ сервера доверяем только как plain object; ok:true — только на 2xx. 5xx/captive-portal/JSON null — server_unreachable, а не вердикт
-// о ключе.
+// Ответ сервера доверяем только как plain object; ok:true — только на 2xx. 5xx/captive-portal/JSON null — server_unreachable, а не вердикт о ключе.
 function serverAnswer(r, endpoint) {
-  // П26DN-SH03: HTTP 429 — всегда rate_limited, даже при противоречивом
-  // ok:true или битом теле: статус даёт сам сервер лицензий, а не
-  // captive-portal; вызывающий советует подождать, а не «проверьте
-  // интернет» (server_unreachable).
+  // П26DN-SH03: HTTP 429 — всегда rate_limited, даже при противоречивом ok:true или битом теле: статус даёт сам сервер лицензий, а не captive-portal; вызывающий советует подождать, а не «проверьте интернет» (server_unreachable).
   const httpStatus = safeGetZKE(r, 'httpStatus'); /* DH2306D16-ZKE03 статус одним чтением */
   if (httpStatus === 429) return { ok: false, reason: 'rate_limited' };
   // П25CT-QI03 допустимые ok-причины зависят от endpoint
@@ -625,8 +577,7 @@ function serverAnswer(r, endpoint) {
     'seatLimit',
     'resetsLeft',
   ]) {
-    // П25CL-PO07
-    // П25CA-OG06: seat не режется allowlist
+    // П25CL-PO07 П25CA-OG06: seat не режется allowlist
     try {
       const v = raw[k];
       if (v !== undefined) data[k] = v; /* DH2306D16-ZKE03 поле одним чтением */
@@ -649,8 +600,7 @@ function serverAnswer(r, endpoint) {
   }
   // П25CA-OG06: seat — только целые 0..1000, мусор не факт для диагностики.
   for (const k of ['seatUsed', 'seatLimit', 'resetsLeft']) {
-    // П25CL-PO07 та же санитарная проверка
-    // П27FG-VY08: числовая строка целого — то же число, мусор выбрасывается.
+    // П25CL-PO07 та же санитарная проверка П27FG-VY08: числовая строка целого — то же число, мусор выбрасывается.
     if (typeof data[k] === 'string' && /^\d+$/.test(data[k].trim()))
       data[k] = Number(data[k].trim());
     if (
@@ -668,8 +618,7 @@ function serverAnswer(r, endpoint) {
     delete data.seatLimit;
   } // ПDH1646D16-ZFH03 невозможная пара мест не факт
   if (data.resetsLeft !== undefined && data.resetsLeft > 2) delete data.resetsLeft; // ПDH1646D16-ZFH03 обещано 2 переноса за 12 месяцев
-  // ПDK1-230 (DK01/DK02): ok — строго boolean. ok:'false'/ok:1 от прокси или битого Worker не вердикт: раньше truthy-строка активировала
-  // ключ.
+  // ПDK1-230 (DK01/DK02): ok — строго boolean. ok:'false'/ok:1 от прокси или битого Worker не вердикт: раньше truthy-строка активировала ключ.
   if (typeof data.ok !== 'boolean') return null;
   // ПЛИЦ2-230: вердикты нашего Worker — 200/201, bad_request — 400, rate_limited — 429. Прочие статусы (403/404 прокси/captive-portal,
   const reasonNormZKR =
@@ -704,8 +653,7 @@ function serverAnswer(r, endpoint) {
       'rate_limited',
       'trial_expired',
       'email_verification_required',
-      // CG04-230: словарь DH2059-J/AL целиком: ok:true с любой из этих
-      // причин — противоречие с сохранением причины, не unknown.
+      // CG04-230: словарь DH2059-J/AL целиком: ok:true с любой из этих причин — противоречие с сохранением причины, не unknown.
       'already_revoked',
       'not_active',
       'bad_key_checksum',
@@ -716,9 +664,7 @@ function serverAnswer(r, endpoint) {
       'weak_fingerprint',
       'bad_request',
       'server_not_configured', // ПDH1149D16-ZCD02
-      // П28MH28 (MH06): deactivated/already_deactivated при ok:true вне
-      // endpoint деактивации — жёсткая причина с сохранением имени, а
-      // не unknown; на deactivate это успех (okReasons ниже).
+      // П28MH28 (MH06): deactivated/already_deactivated при ok:true вне endpoint деактивации — жёсткая причина с сохранением имени, а не unknown; на deactivate это успех (okReasons ниже).
       ...(endpoint === 'deactivate' ? [] : ['deactivated', 'already_deactivated']),
     ].includes(data.reason)
   ) {
@@ -735,14 +681,10 @@ function serverAnswer(r, endpoint) {
     null,
     '',
     ...LICENSE_OK_REASONS, // П28MH28/OK28: тот же словарь, что контракт
-    // П25CT-QI03: deactivated/already_deactivated — успех только на
-    // endpoint деактивации (П25BZ-OE04); на activate/validate ok:true
-    // с такой причиной — противоречие, как прочие жёсткие причины.
+    // П25CT-QI03: deactivated/already_deactivated — успех только на endpoint деактивации (П25BZ-OE04); на activate/validate ok:true с такой причиной — противоречие, как прочие жёсткие причины.
     ...(endpoint === 'deactivate' ? ['deactivated', 'already_deactivated'] : []),
   ];
-  // П29OZ29 (OZ01): deactivated/already_deactivated при ok:false на
-  // deactivate — честный вердикт/идемпотентность (OE04/VY09), не NK06-
-  // противоречие; ok:false+reason:'ok' по-прежнему unknown.
+  // П29OZ29 (OZ01): deactivated/already_deactivated при ok:false на deactivate — честный вердикт/идемпотентность (OE04/VY09), не NK06- противоречие; ok:false+reason:'ok' по-прежнему unknown.
   const deactVerdict =
     endpoint === 'deactivate' && ['deactivated', 'already_deactivated'].includes(data.reason);
   if (
@@ -775,16 +717,13 @@ function tokenMatchesPc(payload, fingerprint) {
   }
 }
 function tokenMatchesPcInner(payload, fingerprint) {
-  // DH1009-EL03: слабый отпечаток токен не оживляет даже по точному
-  // хэшу (тот же гейт, что checkLicenseAtStartup GX03).
+  // DH1009-EL03: слабый отпечаток токен не оживляет даже по точному хэшу (тот же гейт, что checkLicenseAtStartup GX03).
   if (fingerprint && typeof fingerprint === 'object' && isWeakFp(fingerprint)) return false;
   const want = payload?.fingerprint;
   // ПЛИЦ2-230: fingerprint в токене обязателен — токен без привязки чужому ПК не подходит (импорт чужой резервной копии закрыт).
   if (!want || typeof want !== 'string' || !/^[0-9a-f]{64}$/i.test(want)) return false;
   if (!tokenComponentsWellFormed(payload?.components)) return false; // ПDH1149D16-ZCD01 сырой набор не подходит ни одному ПК
-  // DH1804D16-ZGE01/ZGE03: компоненты токена без двух настоящих ядер
-  // (пустые, заглушки, fallback-only) не подходят ни одному ПК и по
-  // точному хэшу; константа пустого набора — не идентичность.
+  // DH1804D16-ZGE01/ZGE03: компоненты токена без двух настоящих ядер (пустые, заглушки, fallback-only) не подходят ни одному ПК и по точному хэшу; константа пустого набора — не идентичность.
   if (
     payload &&
     payload.components !== undefined &&
@@ -804,8 +743,7 @@ function tokenMatchesPcInner(payload, fingerprint) {
   const wantComps = payload?.components;
   const haveComps = fingerprint && typeof fingerprint === 'object' && fingerprint.components;
   if (wantComps && haveComps) {
-    // KO06-230 + DH1804D16-ZGE01: один хэш ×3 и хэши заглушек — не
-    // 2-of-3: с обеих сторон >=2 настоящих ядер каноном fingerprint.
+    // KO06-230 + DH1804D16-ZGE01: один хэш ×3 и хэши заглушек — не 2-of-3: с обеих сторон >=2 настоящих ядер каноном fingerprint.
     if (Fingerprint.realCoreCount(wantComps) < 2 || Fingerprint.realCoreCount(haveComps) < 2)
       return false;
     return Fingerprint.matchFingerprints({ components: wantComps }, { components: haveComps })
@@ -838,10 +776,7 @@ function tokenKeyMatches(payload, key, deps, strictIdentity) {
   // ПJL-230 (JL02): пустой/null ключ — не доказательство владения: сохранённый токен сам по себе Pro при старте не даёт.
   if (!key || typeof key !== 'string' || !key.trim()) return false;
   const k = key.trim();
-  // KA01-230: keyId из экспортного файла — не сам ключ: равенство keyId владение не доказывает, только вывод из BS-ключа ниже.
-  // П25BZ-OE03: единый вывод keyId для всех форматов ключа (BS- и
-  // legacy из четырёх групп): принятый сервером токен обязан
-  // признаваться строгой сверкой при запуске и экспорте, чужой — нет.
+  // KA01-230: keyId из экспортного файла — не сам ключ: равенство keyId владение не доказывает, только вывод из BS-ключа ниже. П25BZ-OE03: единый вывод keyId для всех форматов ключа (BS- и legacy из четырёх групп): принятый сервером токен обязан признаваться строгой сверкой при запуске и экспорте, чужой — нет.
   if (!/^[0-9a-f]{16}$/.test(payloadKeyIdZLS)) return false;
   const norm = k.toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!norm) return false;
@@ -876,15 +811,26 @@ function sanitizedComponentsInner(fingerprint) {
     if (!Object.hasOwn(src, k)) continue;
     const v = src[k];
     if (v == null) out[k] = null;
-    // DH1804D16-ZGE01: хэш заглушки на сервер как настоящий компонент
-    // не уезжает — слот честно пуст, как в matchFingerprints.
+    // DH1804D16-ZGE01: хэш заглушки на сервер как настоящий компонент не уезжает — слот честно пуст, как в matchFingerprints.
     else if (typeof v === 'string' && FP_HASH_RE.test(v))
       out[k] = Fingerprint.isPlaceholderHash(k, v) ? null : v.toLowerCase();
     else return null;
   }
-  // DH0106D17-ZLN53: diskAlt (хэши всех дисков) на сервер не уезжает —
-  // primary диска достаточно для 2-of-3, alt остаётся локальному match.
-  if (Object.hasOwn(src, 'diskAlt') && !Array.isArray(src.diskAlt)) return null;
+  // 22 Dec 2026: diskAlt уезжает на сервер (воркер хранит и матчит): primary-диск меняется между версиями на многодисковом ПК владельца, без alt сервер считал тот же ПК чужим (bound_to_other_pc).
+  if (Object.hasOwn(src, 'diskAlt')) {
+    if (!Array.isArray(src.diskAlt)) return null;
+    out.diskAlt = [];
+    for (const h of src.diskAlt.slice(0, 1024)) {
+      if (out.diskAlt.length >= 8) break;
+      if (
+        typeof h === 'string' &&
+        FP_HASH_RE.test(h) &&
+        !Fingerprint.isPlaceholderHash('disk', h) &&
+        !out.diskAlt.includes(h.toLowerCase())
+      )
+        out.diskAlt.push(h.toLowerCase());
+    }
+  }
   return out;
 }
 function isWeakFp(fingerprint) {
@@ -903,14 +849,9 @@ function isWeakFpInner(fingerprint) {
   if (fingerprint.weak === true) return true;
   const comps = sanitizedComponents(fingerprint);
   if (comps === null) return true;
-  // EU09-230 + DH1804D16-ZGE01: ядра — только настоящие (заглушки не
-  // ядро), независимо от available:99 при пустых компонентах.
+  // EU09-230 + DH1804D16-ZGE01: ядра — только настоящие (заглушки не ядро), независимо от available:99 при пустых компонентах.
   if (Fingerprint.realCoreCount(comps) < 2) return true;
-  // П29OZ29 (OZ06): текущий отпечаток обязан быть согласован, как
-  // токен (OE01): хэш не от этих компонентов — слабый, точный хэш
-  // чужие компоненты не оживляет. DH1804D16-ZGE01: согласованность —
-  // по исходному набору или по санитизированному (заглушка вырезана):
-  // два настоящих ядра плюс заглушка в старом хэше не слабы.
+  // П29OZ29 (OZ06): текущий отпечаток обязан быть согласован, как токен (OE01): хэш не от этих компонентов — слабый, точный хэш чужие компоненты не оживляет. DH1804D16-ZGE01: согласованность — по исходному набору или по санитизированному (заглушка вырезана): два настоящих ядра плюс заглушка в старом хэше не слабы.
   return !(
     tokenComponentsConsistent(fingerprint.fingerprint, comps) ||
     tokenComponentsConsistent(fingerprint.fingerprint, fingerprint.components)

@@ -188,6 +188,36 @@ ok(
   X.buildStatsText({ session: { battles: 0 } }).includes('боёв ещё не было'),
   'пустая сессия честно',
 );
+// QC 16:39 22 Dec: числа владельца — обычные бои подписаны и при
+// большем итоге всех режимов, на всех трёх языках копируемого текста.
+const ownerCareer = { totalBattles: 39071, regularBattles: 29209, winrate: 61.95, avgDamage: 1841 };
+ok(
+  /Карьера: 29\s209 обычных боёв · винрейт 61,95% · ср\. урон 1\s841 · всего во всех режимах: 39\s071/.test(
+    X.buildStatsText({ career: ownerCareer }, 'ru'),
+  ),
+  'ru: обычные бои не теряют подпись рядом с итогом',
+);
+ok(
+  X.buildStatsText({ career: ownerCareer }, 'en').includes(
+    'Career: 29,209 regular battles · winrate 61.95% · avg damage 1,841 · total in all modes: 39,071',
+  ),
+  'en: regular battles подписаны рядом с total',
+);
+ok(
+  /Кар'єра: 29\s209 звичайних боїв · вінрейт 61,95% · сер\. шкода 1\s841 · усього в усіх режимах: 39\s071/.test(
+    X.buildStatsText({ career: ownerCareer }, 'uk'),
+  ),
+  'uk: звичайні бої підписані поруч з підсумком',
+);
+ok(
+  /29\s209 обычных боёв/.test(
+    X.buildStatsText({ career: { ...ownerCareer, totalBattles: 29209 } }, 'ru'),
+  ) &&
+    !/обычных/.test(
+      X.buildStatsText({ career: { totalBattles: 39071, winrate: 61.95, avgDamage: 1841 } }, 'ru'),
+    ),
+  'равный итог подписан, без regular подпись не выдумывается',
+);
 
 // --- п.17 горячие клавиши: вторая комбинация и внутренний конфликт ---
 const defs = Hotkeys.defaultHotkeyDefs({}, { toggleWidget: () => {}, cycleWidgetView: () => {} });

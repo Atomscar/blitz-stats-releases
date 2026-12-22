@@ -65,7 +65,7 @@ test('П25BS-02: регистрации новых модулей (build.files/a
 
 test('П25BS-03: API родителей после распила прежний (ключи 1:1)', () => {
   const ota = require(path.join(EXE, 'ota-max230.js'));
-  assert.equal(Object.keys(ota).length, 18); // Ф31: новый экспорт
+  assert.equal(Object.keys(ota).length, 20); // 2.3.3 YAML: +channelTopScalar232, +decodeChannelStringScalar232
   assert.equal(ota.compareVersions('2.3.0', '2.2.9'), 1);
   assert.equal(ota.isAllowedChannelDownloadUrl('https://evil.example/x.exe'), false);
   const diag = require(path.join(EXE, 'diagnostics-core2.js'));

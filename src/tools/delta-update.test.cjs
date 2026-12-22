@@ -244,9 +244,99 @@ test('downloadDelta: реконструкция байт-в-байт single-rang
     const last = progress[progress.length - 1];
     assert.equal(last.percent, 100);
     assert.equal(last.downloadTotal, r.downloadBytes);
+    // QC 22 Dec 14:51: ненулевой путь — потолок 99 до done прежний.
+    assert.ok(
+      progress.filter((p) => p.phase !== 'done').every((p) => p.percent <= 99),
+      'до завершения сборки процент не выше 99',
+    );
   } finally {
     await srv.close();
   }
+});
+
+test('QC1451 нулевая дельта: 0 из 0 — процент неизвестен, не 99, подпись сборки из кэша', async () => {
+  // Кэш уже содержит тот же установщик: план — ноль байт к
+  // скачиванию, вся сборка локальная. Seeded-детектор: возврат 99
+  // при 0/0 в emitProgress обязан красить этот тест.
+  const blocks = [makeBlock(4242, 16384), makeBlock(4243, 9000)];
+  const same = makeInstaller(blocks);
+  const dir = tmpDir();
+  const oldPath = path.join(dir, 'old.exe');
+  const destPath = path.join(dir, 'new.exe');
+  fs.writeFileSync(oldPath, same.data);
+  const progress = [];
+  let fetches = 0;
+  const r = await Delta.downloadDelta({
+    oldInstallerPath: oldPath,
+    oldBlockMap: same.blockMapBuffer,
+    newBlockMap: same.blockMapBuffer,
+    newUrl: 'https://example.invalid/BlitzStats-Setup-9.9.9.exe',
+    destPath,
+    expectedSize: same.data.length,
+    expectedSha512: same.sha512,
+    fetchRange: async () => {
+      fetches += 1;
+      throw new Error('сеть при нулевой дельте не нужна');
+    },
+    onProgress: (p) => progress.push(p),
+  });
+  assert.equal(r.downloadBytes, 0);
+  assert.equal(fetches, 0, 'по сети ничего не качалось');
+  assert.ok(fs.readFileSync(destPath).equals(same.data), 'собран из кэша байт-в-байт');
+  const beforeDone = progress.filter((p) => p.phase !== 'done');
+  assert.ok(beforeDone.length >= 2, 'были события сборки и проверки');
+  assert.ok(
+    beforeDone.every((p) => p.downloadedBytes === 0 && p.downloadTotal === 0),
+    'скачано 0 из 0 на всех этапах до завершения',
+  );
+  assert.ok(
+    beforeDone.every((p) => p.percent === null),
+    'процент без знаменателя неизвестен (null), а не 99: ' + JSON.stringify(beforeDone),
+  );
+  assert.ok(
+    beforeDone.some((p) => p.phase === 'copy'),
+    'этап сборки из кэша назван copy',
+  );
+  assert.ok(
+    beforeDone.some((p) => p.phase === 'verify'),
+    'этап проверки назван verify',
+  );
+  assert.equal(progress[progress.length - 1].percent, 100, '100 — только завершённая сборка');
+  // Неизвестный процент обязан доходить до интерфейса, а не
+  // отклоняться IPC-валидатором молча.
+  const { validatePushPayload } = requireHere('../ipc-validate.js');
+  assert.equal(
+    validatePushPayload('update-progress', [
+      { percent: null, detail: 'Сборка обновления 9.9.9 из кэша: скачивать ничего не нужно' },
+    ]).ok,
+    true,
+    'percent=null проходит IPC',
+  );
+  assert.equal(
+    validatePushPayload('update-progress', [{ percent: '99', detail: 'x' }]).ok,
+    false,
+    'строковый процент по-прежнему отклоняется',
+  );
+  // Подписи этапов в main/renderer: сборка и проверка не называются
+  // скачиванием, шаг assembling существует на обеих сторонах.
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.ok(
+    mainSrc.includes("'Сборка обновления ' + upd.version + ' из кэша: '"),
+    'main: подпись сборки',
+  );
+  assert.ok(
+    mainSrc.includes("'Проверка собранного обновления ' + upd.version"),
+    'main: подпись проверки',
+  );
+  assert.ok(mainSrc.includes("setUpdateStep('assembling'"), 'main: шаг assembling');
+  assert.ok(
+    mainSrc.includes('p.total === 0 ? null'),
+    'main: полная загрузка при total=0 — процент неизвестен',
+  );
+  const rendererSrc = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'index.html'), 'utf8');
+  assert.ok(rendererSrc.includes("updStep === 'assembling'"), 'renderer: шаг assembling');
+  assert.ok(rendererSrc.includes('Собираю обновление из кэша'), 'renderer: подпись сборки');
+  assert.ok(rendererSrc.includes('процент неизвестен'), 'renderer: неизвестный процент назван');
 });
 
 test('downloadDelta: битый блок ловится sha512, файл удалён (откат)', async () => {

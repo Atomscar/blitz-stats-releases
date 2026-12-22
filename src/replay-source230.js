@@ -34,10 +34,9 @@ const {
   collectReplayPathsAsync,
   canonReplayPathKey,
 } = require('./replay-source-core230.js');
+const { strictIsoMs } = require('./strict-num230.js');
 // ---------- drag-and-drop / импорт путей ----------
-// Пути от пользователя (drop, диалог): файлы .wotbreplay берутся как
-// есть, папки разворачиваются рекурсивно (глубина и число файлов —
-// капы от случайного дропа корня диска), остальное честно ignored.
+// Пути от пользователя: .wotbreplay как есть, папки рекурсивно с капами.
 function collectReplayPaths(paths, fs) {
   const files = []; // DH0949D16-ZAI03 кандидаты {x,mtime}: при капе — новейшие
   const seen = new Set();
@@ -184,7 +183,7 @@ function contentHash(buffer) {
    аналитике (arenaId+владелец+регион); com каноничен в na. */
 function canonRegion230(v) {
   const t = typeof v === 'string' ? v.trim().toLowerCase() : '';
-  return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; // П21REG ru — свой регион
+  return t === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(t) ? t : null;
 }
 function regionOfRec230(rec) {
   return (
@@ -592,7 +591,7 @@ function recordQuarantine(existing, item, reason) {
       /* DH2306D16-ZKD07 legacy-запись целиком до известных полей: причина скрабится, arena/account канонизируются, лишнее не переживает запись */
       const atRaw = safeGet(q, 'at');
       const at =
-        typeof atRaw === 'string' && atRaw.length <= 64 && !Number.isNaN(Date.parse(atRaw))
+        typeof atRaw === 'string' && atRaw.length <= 64 && strictIsoMs(atRaw) != null
           ? atRaw
           : validTs(atRaw) != null
             ? new Date(validTs(atRaw)).toISOString()

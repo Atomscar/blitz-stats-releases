@@ -20,6 +20,9 @@
 #   devDeps (commitlint/eslint/husky/lint-staged) — ignoreDependencies
 #   поименно, workflow-бинари чужих деревьев не аудируются
 #   (github-actions: false).
+# Ф40 (Supply #281 knip): tools/snapshot.js — живой remote-only скрипт
+# daily-snapshot (PROTECT, в зеркале отсутствует), в knip entry поименно;
+# без entry knip в CI красный Unused files, локально в зеркале зелёный.
 name: Supply chain (duplicates, cycles, dead code)
 
 on:

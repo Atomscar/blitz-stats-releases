@@ -245,14 +245,14 @@ function createWidgetStatsText(deps) {
           : (totalCount ?? regularCount);
       careerBattles = bCount;
       // П28NT28DH-NT02: винрейт/средний — обычных боёв, рядом с ними
-      // обычные бои; total всех режимов — отдельной подписанной частью.
+      // обычные бои всегда, и при большем total; total — отдельной частью.
       const mainCount = regularCount != null ? regularCount : bCount;
       const b = fmtCount(mainCount, copyLang);
       if (b)
         parts.push(
           b +
             ' ' +
-            (regularCount != null && !(totalCount != null && totalCount > regularCount)
+            (regularCount != null
               ? pluralCopy(
                   mainCount || 0,
                   ['обычный бой', 'обычных боя', 'обычных боёв'],

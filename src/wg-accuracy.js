@@ -245,11 +245,17 @@ const ACCOUNT_INFO_FIELDS_EXTRA =
   'statistics.clan.damage_dealt,statistics.rating.current_season,' +
   'statistics.rating.calibration_battles_left,' +
   'statistics.rating.is_recalibration';
+const ACCOUNT_INFO_FIELDS_MIN =
+  'nickname,last_battle_time,updated_at,statistics.all.battles,statistics.all.wins,' +
+  'statistics.all.losses,statistics.all.damage_dealt,statistics.all.damage_received,' +
+  'statistics.all.frags,statistics.all.spotted,statistics.all.hits,statistics.all.shots,' +
+  'statistics.all.survived_battles,statistics.all.xp';
 function accountInfoFields(opts) {
   const o = opts || {};
+  // П22FIELDS232: урезанный набор — только давно стабильные поля без clan_id/rating: отказ WG по новому полю базового набора не должен ломать выбор аккаунта, карьера строится по этим счётчикам.
+  if (o.reduced === true) return ACCOUNT_INFO_FIELDS_MIN;
   let f = ACCOUNT_INFO_FIELDS_BASE;
-  if (o.reduced !== true) f += ',' + ACCOUNT_INFO_FIELDS_EXTRA;
-  else f += ',last_battle_time';
+  f += ',' + ACCOUNT_INFO_FIELDS_EXTRA;
   if (o.hasToken === true && o.reduced !== true) f += ',private.battle_life_time'; // DH1644-KV02: урезанный набор не повторяет private-поле
   return f;
 }
@@ -312,19 +318,13 @@ function masteryVerdict(input) {
   }
   const known = [
     valid(stats) ? stats : null,
-    // П25CK-PM01: положительный знак из кэша — нижняя граница, как
-    // replay: знак не понижается, achKnown=false его не отменяет;
-    // ноль при неизвестном источнике отсутствием не считается.
+    // П25CK-PM01: положительный знак из кэша — нижняя граница, как replay: знак не понижается, achKnown=false его не отменяет; ноль при неизвестном источнике отсутствием не считается.
     (achKnown || (valid(ach) && ach > 0)) && valid(ach) ? ach : null,
     valid(replay) && replay > 0 ? replay : null,
   ].filter((v) => v != null);
   if (!known.length) return { state: 'unknown', mark: null, label: 'неизвестно', raw: raw };
   const mark = Math.max.apply(null, known);
-  // ПК-230: знак в игре не понижается, каждый источник — нижняя
-  // граница (tanks/stats бывает 0 при живом Мастере, achievements
-  // отстаёт: факт ПК владельца stats=4 при achievements 1–2).
-  // Расхождение = отстающий источник, не дефект и не красный
-  // конфликт: истина — максимум, сырые значения остаются в raw.
+  // ПК-230: знак в игре не понижается, каждый источник — нижняя граница (tanks/stats бывает 0 при живом Мастере, achievements отстаёт: факт ПК владельца stats=4 при achievements 1–2). Расхождение = отстающий источник, не дефект и не красный конфликт: истина — максимум, сырые значения остаются в raw.
   const sourcesDiffer = valid(stats) && achKnown && valid(ach) && stats !== ach;
   if (mark > 0)
     return { state: 'has', mark: mark, label: MASTERY_LABELS[mark], raw: raw, sourcesDiffer };
@@ -337,10 +337,7 @@ function masteryVerdict(input) {
 }
 // biome-ignore format: компактно, модуль >600 до NS28
 function sessionStreak(history, owner) {
-  // Один канон серии с computeStreaks/celebrate: дубли одного боя — один
-  // бой, бой из будущего серию не образует (льгота 5 минут на сдвиг
-  // часов), хронология по at, а не по порядку массива импорта/синка,
-  // режим строкой и числом — один режим.
+  // Один канон серии с computeStreaks/celebrate: дубли одного боя — один бой, бой из будущего серию не образует (льгота 5 минут на сдвиг часов), хронология по at, а не по порядку массива импорта/синка, режим строкой и числом — один режим.
   const atMsOf = (e) => {
     const v = e?.at;
     if (typeof v === 'number' && Number.isFinite(v) && v > 0)
@@ -383,9 +380,7 @@ function sessionStreak(history, owner) {
     .sort((a, b) => (a.atMs == null ? -Infinity : a.atMs) - (b.atMs == null ? -Infinity : b.atMs) || a.idx - b.idx)
     .map((x) => x.e);
   if (!list.length) return { kind: null, count: 0, brokenBy: null };
-  // Legacy-запись журнала без полей losses/draws: wins=0 одиночного боя
-  // — поражение в конвенции журнала (производитель теперь пишет losses
-  // и draws явно; явные нули и ничья по-прежнему unknown/draw).
+  // Legacy-запись журнала без полей losses/draws: wins=0 одиночного боя — поражение в конвенции журнала (производитель теперь пишет losses и draws явно; явные нули и ничья по-прежнему unknown/draw).
   const kindOfStreak = (e) =>
     streakKind(e) ||
     (counter(e.battles) === 1 && counter(e.wins) === 0 && e.losses == null && e.draws == null && e.result == null && e.win == null
@@ -438,8 +433,7 @@ function recordsView(input) {
   }
   const seriesById = new Map();
   for (const a of Array.isArray(o.achievements) ? o.achievements : []) {
-    // ПET3-230 (ET08): id-объект — не "[object Object]" коллизия.
-    // HT01: серия за капом — не строка и не bestSeries, а отсутствие данных.
+    // ПET3-230 (ET08): id-объект — не "[object Object]" коллизия. HT01: серия за капом — не строка и не bestSeries, а отсутствие данных.
     if (!a || Ids.foreignOwnerRow(a, ownerNS) || counter(a.maxSeries) == null || counter(a.maxSeries) > 1000000) continue; // П28NS28-NS04 чужая серия наград — не рекорд текущего
     const idVal = Ids.achievementId(a.id); // FV09: ''/-5 мусор, '01'=1
     if (idVal == null) continue;
@@ -539,23 +533,14 @@ function clanStatsView(info) {
                     : null,
   };
 }
-// П24AF-230 (owner escape 14 Dec 2026 16:11 CET): API mm_rating —
-// НЕ отображаемый рейтинг сезона, а сырой ММ-индекс. Игра показывает
-// рейтинг = 3000 + mm_rating * 10 (тот же mm_rating, что в реплеях:
-// replay-parser, eigenein/wotbreplay-parser). Владелец: приложение
-// показывало 302/Бронза при игровых 6017/Бриллиантовая — пороги лиг
-// применялись к сырому индексу. Отрицательный mm — норма (калибровка
-// 1445 => mm=-155,5, Бронза), а не «нет рейтинга». Диапазон сырого
-// индекса ограничен отображаемым рейтингом 0..20000.
+// П24AF-230: mm_rating — сырой ММ-индекс, рейтинг игры = 3000 + mm_rating * 10; отрицательный mm — норма Бронзы, диапазон отображаемого 0..20000.
 function displayRating(mm) {
   const v = num(mm);
   if (v == null || v <= -300 || v > 1700) return null; // П27EX-VP03 рейтинг <=0 — прочерк, не выдуманный 0
   const r = Math.round(3000 + v * 10);
   return r > 0 ? r : null;
 }
-// П25DA-RG01: остаток калибровки валиден только целым 0..1000;
-// присутствующий, но битый остаток (мусор/1,5/-1/1001) — доверенного
-// рейтинга и лиги нет, честный null, как во время калибровки.
+// П25DA-RG01: остаток калибровки валиден только целым 0..1000; присутствующий, но битый остаток (мусор/1,5/-1/1001) — доверенного рейтинга и лиги нет, честный null, как во время калибровки.
 function calibrationBroken(calibrationBattlesLeft) {
   if (calibrationBattlesLeft == null) return false;
   const left = num(calibrationBattlesLeft);
@@ -576,18 +561,12 @@ function ratedLeague(mm, calibrationBattlesLeft, isRecalibration) {
   if (v < 5000) return 'Платина';
   return 'Бриллиантовая';
 }
-// П24AF-230: детектор класса сезонного рейтинга для гейта: сырой
-// mm_rating нигде не сравнивается с порогами лиг и не показывается
-// как рейтинг; сезонные бои не подменяются карьерными.
+// П24AF-230: детектор класса сезонного рейтинга для гейта: сырой mm_rating нигде не сравнивается с порогами лиг и не показывается как рейтинг; сезонные бои не подменяются карьерными.
 function auditSeasonRating(sources) {
   const s = sources && typeof sources === 'object' ? sources : {};
   const problems = [];
   const has = (k, sub) => typeof s[k] === 'string' && s[k].includes(sub);
-  // Строка собрана из частей, чтобы аудит не находил сам себя.
-  // Фаза 31 (17 Dec 2026): displayRating считает в const r и возвращает
-  // r > 0 ? r : null (П27EX-VP03) — аудит ждал прежнюю форму return
-  // Math.round(...) и краснел при живой конверсии. Принимаются обе формы,
-  // сама конверсия 3000 + v * 10 по-прежнему обязательна.
+  // Строка собрана из частей, чтобы аудит не находил сам себя. Фаза 31 (17 Dec 2026): displayRating считает в const r и возвращает r > 0 ? r : null (П27EX-VP03) — аудит ждал прежнюю форму return Math.round(...) и краснел при живой конверсии. Принимаются обе формы, сама конверсия 3000 + v * 10 по-прежнему обязательна.
   const wgSrc = typeof s.wg === 'string' ? s.wg : '';
   const drStart = wgSrc.indexOf('function displayRating(');
   const drBody = drStart < 0 ? '' : wgSrc.slice(drStart, wgSrc.indexOf('\n}', drStart));
@@ -608,8 +587,7 @@ function auditSeasonRating(sources) {
 }
 // biome-ignore format: компактно, модуль >600 до NS28
 function ratingView(rating) {
-  // DH0206D17-ZLZ13: снимок полей через safeField — бросающий
-  // геттер mm_rating даёт честный null рейтинга/лиги, не бросок.
+  // DH0206D17-ZLZ13: снимок полей через safeField — бросающий геттер mm_rating даёт честный null рейтинга/лиги, не бросок.
   const srcZLZ = rating && typeof rating === 'object' ? rating : {};
   const seasonSrcZLZ = Ids.safeField(srcZLZ, 'current_season');
   const r = {
@@ -636,17 +614,14 @@ function ratingView(rating) {
     calibrationBroken(r.calibration_battles_left) ||
     (r.is_recalibration != null && typeof r.is_recalibration !== 'boolean'); // П25DA-RG01 + П26DZ-TS01
   const calibrating = (left != null && left > 0) || isRecal || broken; // IT01
-  // П26DM-230 SE03: рейтинг и лига — только при доказуемых боях сезона
-  // больше нуля либо явно завершённой калибровке (left === 0); ноль
-  // боёв с mm_rating 0 не даёт выдуманные 3000/«Золото».
+  // П26DM-230 SE03: рейтинг и лига — только при доказуемых боях сезона больше нуля либо явно завершённой калибровке (left === 0); ноль боёв с mm_rating 0 не даёт выдуманные 3000/«Золото».
   const seasonBattles = counter(r.battles);
   // biome-ignore format: П27HU-YO10 явные 0 боёв закрывают рейтинг; П28KB28-KM05 битые бои — прочерк, модуль >600 до KB28
   const noSeasonRating = seasonBattles === 0 || seasonBattles > 1000000 || (r.battles != null && seasonBattles == null) || // П28NS28-NS06 бои сезона выше физического капа 1 млн — противоречие, не доказательство лиги
     (!(seasonBattles > 0) && left !== 0);
   const league = isRecal || broken || noSeasonRating ? null : ratedLeague(mm, left);
   return {
-    // П24AF-230: mmRating — отображаемый рейтинг сезона; в калибровке
-    // игра рейтинг не показывает — честный null, не 3000 из mm=0.
+    // П24AF-230: mmRating — отображаемый рейтинг сезона; в калибровке игра рейтинг не показывает — честный null, не 3000 из mm=0.
     mmRating: calibrating || noSeasonRating ? null : displayRating(mm), // П26DM-230 SE03
     league: league, // только вычисляемая из mm_rating после калибровки
     leagueComputed: league != null,
@@ -665,14 +640,12 @@ function aggregateExpected(samples, opts) {
   // Явный minBattlesPerTank=0 не заменяется молча на 100; мусор — 100.
   const minIn = counter(opts?.minBattlesPerTank);
   const minBattles = minIn != null ? minIn : 100;
-  // Дедуп как ПА13: один (accountId,tankId) — один сэмпл, побеждает больший по боям (при равенстве — последний); без accountId — один
-  // анонимный на танк, отдельных игроков не выдумываем.
+  // Дедуп как ПА13: один (accountId,tankId) — один сэмпл, побеждает больший по боям (при равенстве — последний); без accountId — один анонимный на танк, отдельных игроков не выдумываем.
   const deduped = new Map();
   const conflictedSamples = new Set(); // П26DX-230 (TK03)
   let anonSeq = 0;
   for (const rawSampleZLZ of Array.isArray(samples) ? samples : []) {
-    // DH0206D17-ZLZ05: сэмпл снимком один раз; владелец — пара
-    // accountId+region, один id в eu и na — разные аккаунты.
+    // DH0206D17-ZLZ05: сэмпл снимком один раз; владелец — пара accountId+region, один id в eu и na — разные аккаунты.
     const s =
       rawSampleZLZ && typeof rawSampleZLZ === 'object'
         ? {
@@ -694,8 +667,7 @@ function aggregateExpected(samples, opts) {
     const tankId = s ? counter(s.tankId) : null;
     // IT33-230: tankId выше правдоподобного капа — не танк.
     if (!s || tankId == null || tankId <= 0 || tankId > 10000000 || !counter(s.battles)) continue;
-    // ПET3-230 (ET07): объект accountId — не "[object Object]" на всех:
-    // валидный id дедупится, битый — отдельный сэмпл, не слияние.
+    // ПET3-230 (ET07): объект accountId — не "[object Object]" на всех: валидный id дедупится, битый — отдельный сэмпл, не слияние.
     const accId = Extra.canonId(s.accountId); // IT12: '+7' = 7
     const accKey =
       accId != null && accId > 0
@@ -727,8 +699,7 @@ function aggregateExpected(samples, opts) {
         v += 1; /* DH0029D17-ZLC03 */
       return v;
     };
-    // П26DX-230 (TK03): равные бои и валидность при разных счётчиках —
-    // конфликтный сэмпл исключается целиком, порядок входа не решает.
+    // П26DX-230 (TK03): равные бои и валидность при разных счётчиках — конфликтный сэмпл исключается целиком, порядок входа не решает.
     if (conflictedSamples.has(key)) continue;
     if (
       prev &&
@@ -769,8 +740,7 @@ function aggregateExpected(samples, opts) {
       };
       byTank[tankId] = t;
     }
-    // FV07: сумма за safe-integer — не выдуманное точное число:
-    // battles насыщается на границе, метрики честно unknown (null).
+    // FV07: сумма за safe-integer — не выдуманное точное число: battles насыщается на границе, метрики честно unknown (null).
     const addSafe = (cur, add) => {
       if (!Number.isSafeInteger(cur + add)) {
         t.overflow = true;
@@ -786,8 +756,7 @@ function aggregateExpected(samples, opts) {
       t.wins = addSafe(t.wins, w);
       t.winsBattles = addSafe(t.winsBattles, b);
     }
-    // CI26/FV08: урон/фраги — целые счётчики; выше физических на бой
-    // или дробные — сэмпл не в среднее.
+    // CI26/FV08: урон/фраги — целые счётчики; выше физических на бой или дробные — сэмпл не в среднее.
     if (counter(s.damage) != null && counter(s.damage) <= Math.max(b * 20000, 50000)) {
       /* DH0029D17-ZLC02 один бой до 50000 в ожидаемое среднее */
       t.damage = addSafe(t.damage, counter(s.damage));
@@ -815,11 +784,7 @@ function aggregateExpected(samples, opts) {
       players: t.players,
       // HT04: сэмпл за lifetime-капом/overflow — бои не факт, а null.
       battles: t.overflow ? null : t.battles,
-      // DM18-230: enough — каждая метрика набрала порог и знаменатель
-      // ненулевой (min=0 при всех null — не enough).
-      // ПАИ5: явный min=0 — вызывающий принял любую наличную выборку:
-      // enough при известных боях и победах (DM18: без побед — не enough,
-      // expectedWinrate был бы null). Порог >0 — каждая метрика набрала его.
+      // DM18-230: enough — каждая метрика набрала порог и знаменатель ненулевой (min=0 при всех null — не enough). ПАИ5: явный min=0 — вызывающий принял любую наличную выборку: enough при известных боях и победах (DM18: без побед — не enough, expectedWinrate был бы null). Порог >0 — каждая метрика набрала его.
       enough:
         !t.overflow &&
         (minBattles === 0
@@ -832,23 +797,6 @@ function aggregateExpected(samples, opts) {
       expectedWinrate: !t.overflow && t.winsBattles >= need ? pct2(t.wins, t.winsBattles) : null,
     }))
     .sort((a, b) => compareTankId(a.tankId, b.tankId));
-}
-function reconcileReplay(replay, apiEntry) {
-  if (!replay || !apiEntry) return { ok: false, reason: 'no-data' };
-  const rd = num(replay.damage);
-  const ad = num(apiEntry.damage);
-  if (rd == null || ad == null) return { ok: false, reason: 'no-damage' };
-  // CI27: отрицательный/невозможный урон — не match.
-  // KB06-230: урон боя — целый счётчик, дробный 100.5 не факт матча.
-  const dmgOk = (v) =>
-    Number.isInteger(v) &&
-    v >= 0 &&
-    v <= 50000; /* DH0029D17-ZLC04 физический кап боя 50000, не среднего */
-  if (!dmgOk(rd) || !dmgOk(ad))
-    return { ok: false, reason: 'impossible-damage', replayDamage: rd, apiDamage: ad };
-  return rd === ad
-    ? { ok: true, reason: 'match' }
-    : { ok: false, reason: 'damage-mismatch', replayDamage: rd, apiDamage: ad };
 }
 module.exports = {
   SESSION_IDLE_MS,
@@ -886,7 +834,7 @@ module.exports = {
   samplingPlan: Extra.samplingPlan,
   aggregateExpected,
   replayDedupKey,
-  reconcileReplay,
+  reconcileReplay: Extra.reconcileReplay,
   vehicleProfileFields: Vehicle.vehicleProfileFields,
   parseVehicleProfile: Vehicle.parseVehicleProfile,
   parseTournamentTeams: Extra.parseTournamentTeams,

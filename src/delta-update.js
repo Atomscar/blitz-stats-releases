@@ -34,7 +34,6 @@ const {
   DEFAULT_CHUNK_BYTES,
   DEFAULT_MERGE_GAP_BYTES,
   DEFAULT_CONCURRENCY,
-  DEFAULT_MAX_DOWNLOAD_RATIO,
   deltaError,
   intOption,
   formatBytes,
@@ -78,78 +77,10 @@ const {
   writeResumeState,
   withDeltaDestLock,
 } = require('./delta-opts.js');
-const { prepareDeltaPartPaths } = require('./delta-update-core230.js');
+const { prepareDeltaPartPaths, planDeltaDownload } = require('./delta-update-core230.js');
 async function downloadDeltaInner(opts) {
   const { o, expectedSize } = validateDeltaOpts(opts);
-  const oldMap = parseBlockMap(o.oldBlockMap);
-  const newMap = parseBlockMap(o.newBlockMap);
-  if (expectedSize != null && newMap.totalSize !== expectedSize) {
-    throw deltaError(
-      'blockmap-size-mismatch',
-      'blockmap описывает ' +
-        newMap.totalSize +
-        ' ' +
-        bytesWord(newMap.totalSize) +
-        ', канал обещает ' +
-        expectedSize +
-        ' ' +
-        bytesWord(expectedSize), // П28OH28
-    );
-  }
-  let oldStat = null;
-  try {
-    oldStat = fs.statSync(o.oldInstallerPath);
-  } catch (_e) {
-    throw deltaError('cache-missing', 'старый установщик не найден в кэше дельты'); // GS16-230
-  }
-  if (!oldStat.isFile())
-    throw deltaError('cache-missing', 'старый установщик не обычный файл в кэше дельты'); // ПDH2254D16-ZKA11 каталог/FIFO размером с blockmap дельту не собирает
-  if (oldStat.size !== oldMap.totalSize) {
-    throw deltaError(
-      'cache-size-mismatch',
-      'кэш установщика ' +
-        oldStat.size +
-        ' ' +
-        bytesWord(oldStat.size) +
-        ', его blockmap описывает ' +
-        oldMap.totalSize +
-        ' ' +
-        bytesWord(oldMap.totalSize), // П28OH28
-    );
-  }
-  const plan = computePlan(oldMap, newMap, { mergeGapBytes: o.mergeGapBytes });
-  const rawRatio = Number(o.maxDownloadRatio);
-  const maxRatio =
-    o.maxDownloadRatio != null && Number.isFinite(rawRatio) && rawRatio >= 0 && rawRatio <= 1
-      ? rawRatio
-      : DEFAULT_MAX_DOWNLOAD_RATIO;
-  if (plan.downloadBytes > plan.newSize * maxRatio) {
-    const err = deltaError(
-      'delta-not-worth-it',
-      'дельта ' +
-        formatBytes(plan.downloadBytes) +
-        ' из ' +
-        formatBytes(plan.newSize) +
-        ' — полная загрузка честнее',
-    );
-    err.plan = plan;
-    throw err;
-  }
-  // AE5c: без expectedSize из подписанного канала повторный блок не
-  // должен раздувать файл на порядки (copy-амплификация): рост больше
-  // чем вдвое + 64 МБ без якоря размера — отказ, полная загрузка честнее.
-  if (expectedSize == null && plan.newSize > plan.oldSize * 2 + 64 * 1024 * 1024) {
-    throw deltaError(
-      'expected-size-required',
-      'без expectedSize дельта не раздувает установщик с ' +
-        plan.oldSize +
-        ' до ' +
-        plan.newSize +
-        ' ' +
-        bytesWord(plan.newSize), // П28OH28
-    );
-  }
-  const ranges = splitRanges(plan.ops, o.chunkBytes);
+  const { plan, ranges } = planDeltaDownload(o, expectedSize);
   const fetchRange = o.fetchRange || defaultFetchRange;
   const sleep = o.sleep || sleepDefault;
   const retries = intOption(o.retries, 3, 0, 10);
@@ -178,14 +109,19 @@ async function downloadDeltaInner(opts) {
     // IM03-230: 100% — только фаза done после rename; до сверки sha
     // cap 99 (verify/copy/download), re-download resume не откатывает
     // процент/байты назад (high-water в пределах вызова).
+    // QC 22 Dec 14:51: скачивать нечего (0 из 0, сборка целиком из
+    // кэша) — процент скачивания неизвестен (null, как в журнале
+    // попыток), а не выдуманные 99; 100 — факт завершённой сборки.
     let percent =
       phase === 'done'
         ? 100
         : plan.downloadBytes === 0
-          ? 99
+          ? null
           : Math.max(0, Math.min(99, Math.floor((received / plan.downloadBytes) * 100)));
-    percent = Math.max(highWater.percent, percent);
-    highWater.percent = percent;
+    if (percent != null) {
+      percent = Math.max(highWater.percent, percent);
+      highWater.percent = percent;
+    }
     const shownBytes = Math.max(highWater.bytes, Math.min(received, plan.downloadBytes));
     highWater.bytes = shownBytes;
     try {

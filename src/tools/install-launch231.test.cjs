@@ -1,3 +1,4 @@
+// biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
 'use strict';
 /* 2.3.1: arg-preserving fallback запуска установщика.
  * Прямой spawn Setup падает EACCES (манифест requireAdministrator),

@@ -180,6 +180,7 @@ function createPackage(rootDir, name) {
     'prn',
     'aux',
     'nul',
+    'com0', // QC 22 Dec 2026 16:29 CET sweep: COM0/LPT0 — тоже устройства
     'com1',
     'com2',
     'com3',
@@ -189,6 +190,7 @@ function createPackage(rootDir, name) {
     'com7',
     'com8',
     'com9',
+    'lpt0',
     'lpt1',
     'lpt2',
     'lpt3',

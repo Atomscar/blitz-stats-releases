@@ -152,8 +152,7 @@ function readCache(cacheDir) {
     // ПДКЭШ230: sha512 строго 88 симв. base64, downloadUrl только https/loopback.
     if (!isSha512(raw.sha512)) return null;
     if (raw.downloadUrl != null && !isCacheDownloadUrl(raw.downloadUrl)) return null;
-    // size строкой ('100') нормализуется; мусор — кэш инвалидируется целиком (null), а не живёт
-    // вечно мёртвым с size-mismatch.
+    // size строкой ('100') нормализуется; мусор — кэш инвалидируется целиком (null), а не живёт вечно мёртвым с size-mismatch.
     const size = coerceSize(raw.size);
     if (size == null) return null;
     const meta = {
@@ -162,11 +161,9 @@ function readCache(cacheDir) {
       size,
       downloadUrl: sanitizeCacheDownloadUrl(raw.downloadUrl),
       cachedAt: cleanCachedAt(raw.cachedAt),
-      // Отпечаток установщика на момент записи (размер+mtime): позволяет cacheFilesPresent не хэшировать 760 МБ на
-      // каждом старте, но заметить любую перезапись файла и тогда проверить sha512.
+      // Отпечаток установщика на момент записи (размер+mtime): позволяет cacheFilesPresent не хэшировать 760 МБ на каждом старте, но заметить любую перезапись файла и тогда проверить sha512.
       installerMtimeMs: cleanMtimeMs(raw.installerMtimeMs),
-      // AE1a: хэш blockmap в meta — подмена валидного blockmap того же размера/суммы раньше не
-      // ловилась ничем, дельта умирала навсегда.
+      // AE1a: хэш blockmap в meta — подмена валидного blockmap того же размера/суммы раньше не ловилась ничем, дельта умирала навсегда.
       blockMapSha512: isSha512(raw.blockMapSha512) ? raw.blockMapSha512 : null,
       installerFingerprint: parseFingerprint(raw.installerFingerprint),
     };
@@ -193,8 +190,7 @@ function cacheFilesPresent(cache) {
     const blockMapSha512 = cache.meta.blockMapSha512 || null;
     const installerPath = cache.installerPath;
     const blockMapPath = cache.blockMapPath;
-    // DE17: граница доверия — объект cache обязан быть настоящим кэшем: канонические имена файлов и meta на диске, совпадающая с объектом. Сфабрикованный
-    // объект не перезаписывает delta- cache.json в чужом каталоге и не рапортует «кэш есть».
+    // DE17: граница доверия — объект cache обязан быть настоящим кэшем: канонические имена файлов и meta на диске, совпадающая с объектом. Сфабрикованный объект не перезаписывает delta- cache.json в чужом каталоге и не рапортует «кэш есть».
     if (
       !isSafeVersion(version) ||
       typeof installerPath !== 'string' ||
@@ -223,13 +219,11 @@ function cacheFilesPresent(cache) {
     ) {
       return false;
     }
-    // FV10/11: отпечаток, downloadUrl и cachedAt берём из meta на диске, а не из объекта вызывающего: подменённый в объекте fingerprint под битый установщик
-    // давал true без sha- проверки, а подменённый downloadUrl перезапись meta сохраняла на диск.
+    // FV10/11: отпечаток, downloadUrl и cachedAt берём из meta на диске, а не из объекта вызывающего: подменённый в объекте fingerprint под битый установщик давал true без sha- проверки, а подменённый downloadUrl перезапись meta сохраняла на диск.
     const diskFingerprint = parseFingerprint(rawMeta.installerFingerprint);
     const diskDownloadUrl = sanitizeCacheDownloadUrl(rawMeta.downloadUrl);
     const diskCachedAt = cleanCachedAt(rawMeta.cachedAt);
-    // DE18: legacy meta с credentials/query в downloadUrl чистится на диске, а не только в
-    // возвращённом readCache объекте.
+    // DE18: legacy meta с credentials/query в downloadUrl чистится на диске, а не только в возвращённом readCache объекте.
     const needsUrlClean =
       (rawMeta.downloadUrl != null && rawMeta.downloadUrl !== diskDownloadUrl) ||
       metaHasExtraKeys(rawMeta); // KN14-230
@@ -269,8 +263,7 @@ function cacheFilesPresent(cache) {
     const blockMapBuffer = fs.readFileSync(blockMapPath);
     const blockMap = parseBlockMap(blockMapBuffer);
     if (blockMap.totalSize !== size) return false;
-    // AE1a: без хэша blockmap в meta (легаси) целостность не доказана — честный false,
-    // populate/loadDeltaCache перепишут кэш с хэшем.
+    // AE1a: без хэша blockmap в meta (легаси) целостность не доказана — честный false, populate/loadDeltaCache перепишут кэш с хэшем.
     if (!blockMapSha512 || sha512Buffer(blockMapBuffer) !== blockMapSha512) {
       return false;
     }
@@ -288,8 +281,7 @@ function cacheFilesPresent(cache) {
       return true;
     }
     if (sha512FileSync(installerPath) !== sha512) return false;
-    // Содержимое целое, отпечаток просто другой — обновить его (заодно чистится legacy downloadUrl,
-    // DE18).
+    // Содержимое целое, отпечаток просто другой — обновить его (заодно чистится legacy downloadUrl, DE18).
     try {
       rewriteMeta(installerFingerprint(installer), installer.mtimeMs);
     } catch (_e) {
@@ -447,8 +439,7 @@ function storeCacheInner(o, pendingTmps) {
       let read = fs.readSync(inFd, buf, 0, buf.length, null);
       while (read > 0) {
         hash.update(buf.subarray(0, read));
-        // ПBN9c: короткий writeSync не должен обрезать кэш при complete:true — пишем до конца
-        // буфера.
+        // ПBN9c: короткий writeSync не должен обрезать кэш при complete:true — пишем до конца буфера.
         let written = 0;
         while (written < read) {
           const n = fs.writeSync(outFd, buf, written, read - written);
@@ -479,8 +470,7 @@ function storeCacheInner(o, pendingTmps) {
     version: o.version,
     sha512: o.sha512,
     size: cacheSize,
-    // Невалидный URL не роняет целый кэш, но и в meta не пишется; AE1c: credentials/query из
-    // валидного URL срезаются.
+    // Невалидный URL не роняет целый кэш, но и в meta не пишется; AE1c: credentials/query из валидного URL срезаются.
     downloadUrl: sanitizeCacheDownloadUrl(o.downloadUrl),
     cachedAt: new Date().toISOString(),
     installerMtimeMs: destStat.mtimeMs,
@@ -516,11 +506,7 @@ async function validateCache(cacheDir, opts) {
   }
   const cache = readCache(cacheDir);
   if (!cache) {
-    // DH1426D16-ZDZ06: секрет и чужие поля вычищаются с диска и в
-    // meta, которую readCache отверг целиком (невалидный downloadUrl,
-    // дубли ключей, битый JSON): самолечения через принятую meta в
-    // этих состояниях нет, токен лежал plaintext бессрочно. Кэш при
-    // этом остаётся честно недействительным (no-cache).
+    // DH1426D16-ZDZ06: секрет и чужие поля вычищаются с диска и в meta, которую readCache отверг целиком (невалидный downloadUrl, дубли ключей, битый JSON): самолечения через принятую meta в этих состояниях нет, токен лежал plaintext бессрочно. Кэш при этом остаётся честно недействительным (no-cache).
     try {
       const metaPath = path.join(cacheDir, CACHE_META_NAME);
       const ms = fs.lstatSync(metaPath);
@@ -600,8 +586,7 @@ async function validateCache(cacheDir, opts) {
     }
     // ПДКЭШ230: лимит blockmap проверяется по stat ДО чтения в память.
     const blockMapStat = fs.lstatSync(cache.blockMapPath);
-    // FV15: пустой/битый blockmap — cache-blockmap-mismatch, а не cache-unreadable с сырым текстом
-    // JSON-ошибки.
+    // FV15: пустой/битый blockmap — cache-blockmap-mismatch, а не cache-unreadable с сырым текстом JSON-ошибки.
     if (
       !blockMapStat.isFile() ||
       blockMapStat.isSymbolicLink() ||

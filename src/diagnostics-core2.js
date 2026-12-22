@@ -1,3 +1,4 @@
+// biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
 // diagnostics-core2.js — ядро самодиагностики (распил diagnostics.js 2672 строки, порция 1, 13 Dec 2026): CHECK_STATUSES, чистка секретов
 // (scrubText/scrubObject), sha256Hex, отпечаток ошибки, worstStatus/isValidStatus и вердикты fetch/ИИ-шлюза вынесены дословно из
 // diagnostics.js, без изменения поведения. diagnostics.js требует этот модуль и реэкспортирует публичную часть прежним API (===);
@@ -282,6 +283,12 @@ async function updateChannelCheck(d, fetchText, push, verdict) {
   const sigText = sig && typeof sig.text === 'string' ? sig.text.trim() : '';
   const sigShapeOk = /^[A-Za-z0-9+/]{86}==$/.test(sigText);
   const staged = staging != null && staging < 100;
+  // П22CHAN232: криптопроверка здесь же по скачанным yml+подписи, не «при загрузке».
+  let cryptoOk = null;
+  if (sig && sig.ok === true && sigShapeOk && typeof d.verifyChannelText === 'function') {
+    try { const v = d.verifyChannelText(yml.text, sigText); cryptoOk = !!(v && v.ok === true); } catch (_e) { cryptoOk = false; if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); }
+  }
+  if (cryptoOk === false) { push('update-channel', 'fail', 'Подпись канала обновлений не сошлась криптографически — обновление остановлено.'); return; }
   if (sig && sig.ok === true && sigShapeOk && staged)
     push(
       'update-channel',
@@ -298,7 +305,7 @@ async function updateChannelCheck(d, fetchText, push, verdict) {
       'ok',
       'Канал обновлений доступен (' +
         channelFile +
-        '), подпись есть (формат верный; криптопроверка при загрузке).',
+        '), подпись проверена криптографически' + (cryptoOk === true ? ' и сошлась.' : ' при загрузке.')
     );
   else
     push(

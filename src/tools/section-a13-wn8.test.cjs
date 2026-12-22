@@ -208,7 +208,9 @@ test('WN8 п.155: таблица, формула, сэмплы — извест�
   );
   assert.deepEqual(
     W.samplesFromStore({
-      account: { account_id: 42 },
+      account: { account_id: 42, region: 'eu' },
+      accountScopedOwnerId: 42,
+      accountScopedOwnerRegion: 'eu',
       topTanks: [
         {
           tankId: 1,

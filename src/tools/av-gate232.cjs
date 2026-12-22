@@ -41,6 +41,36 @@
 // расхождения не видела. Теперь каждая строка обязана называть
 // ожидаемый файл поименно на своём месте: перестановка, чужое
 // имя, дубль и пропуск красные поименно в сборке и в проверке.
+// Контроль качества 22 Dec 2026 15:59 CET (P3): проверка ID
+// отправки отклоняла только пустое, пробелы, подчёркивания и
+// длину короче четырёх — заглушки TODO, test, 1234, abcd, none,
+// null, xxxx, четыре дефиса и подчёркивания с буквой зеленили
+// гейт. Настоящий ID портала Microsoft — UUID 8-4-4-4-12
+// шестнадцатеричных символов (в дереве: ID Portable 2.3.2 в
+// publish-channel-232-owner-override.yml). Теперь формат
+// обязателен поименно, однотипный UUID из одного-двух символов
+// тоже заглушка. Один валидатор на все пути: submission,
+// сборка evidence, channel, channel-list и publish.
+// Контроль качества 22 Dec 2026 17:47 CET (P3, остаток от
+// 08:19 CET): тонкий скан VirusTotal зеленил гейт — один чистый
+// движок при 69 type-unsupported давал зелёный вердикт при общем
+// счёте 1, минимального числа чистых движков не было, а
+// неподдерживающие тип файла в итог не входили и тонкость скана в
+// доказательстве не была видна. Теперь поименный минимум
+// VT_MIN_CLEAN_ENGINES чистых движков обязателен, type-unsupported
+// входит в общее число движков и называется в проблеме поименно;
+// обычный скан из десятков движков остаётся зелёным. Один
+// vtVerdict на все пути: CLI vt, сборка evidence, channel,
+// channel-list и publish.
+// Контроль качества 22 Dec 2026 16:49 CET (P3): проверка смотрела
+// только форму и число разных символов — канонический пример UUID
+// из документации, та же пара с последней цифрой счётчика,
+// нулевые версия и вариант и последовательные UUID зеленили
+// гейт. Теперь поименный список канонических примеров запрещён,
+// версия UUID допустима только 1–8, вариант только 8/9/a/b,
+// последовательные значения и пары-счётчики красные поименно;
+// настоящий ID портала из дерева (Portable 2.3.2, версия 4,
+// вариант 9) остаётся зелёным.
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -58,6 +88,12 @@ const VT_CATEGORIES = [
   'harmless',
 ];
 const VT_BLOCKING = ['malicious', 'suspicious', 'timeout', 'confirmed-timeout', 'failure'];
+// Минимум чистых движков поименно (17:47 CET): настоящий скан
+// исполняемого файла или архива у VirusTotal даёт десятки
+// движков (фикстура обычного скана в тестах — 65 чистых), 40 —
+// большинство из ~70 движков службы с запасом на
+// type-unsupported, но не «один движок сказал чисто».
+const VT_MIN_CLEAN_ENGINES = 40;
 const VT_MAX_AGE_SEC = 30 * 24 * 3600;
 const VT_CLOCK_SKEW_SEC = 300;
 
@@ -82,12 +118,18 @@ function vtVerdict(payload, nowEpoch) {
     problems.push('категория type-unsupported не целое неотрицательное число движков');
   }
   if (problems.length) return { ok: false, problems };
-  // Пустой скан: ни один движок не дал чистого вердикта — это не
-  // доказательство чистоты, а отсутствие доказательства.
+  // Пустой и тонкий скан (17:47 CET): чистых вердиктов меньше
+  // поименного минимума — это не доказательство чистоты, а его
+  // отсутствие. type-unsupported входит в общее число движков:
+  // тонкость скана обязана быть видна в итоге, а не прятаться.
   const clean = stats.harmless + stats.undetected;
-  const total = VT_CATEGORIES.reduce((sum, key) => sum + stats[key], 0);
-  if (total < 1 || clean < 1) {
-    problems.push(`пустой скан VirusTotal: всего движков ${total}, чистых вердиктов ${clean}`);
+  const unsupported = stats['type-unsupported'] || 0;
+  const total = VT_CATEGORIES.reduce((sum, key) => sum + stats[key], unsupported);
+  if (clean < VT_MIN_CLEAN_ENGINES) {
+    problems.push(
+      `тонкий скан VirusTotal: чистых вердиктов ${clean}, минимум ${VT_MIN_CLEAN_ENGINES} ` +
+        `чистых движков, всего движков ${total} (type-unsupported ${unsupported})`,
+    );
   }
   for (const key of VT_BLOCKING) {
     if (stats[key] > 0) problems.push(`VirusTotal ${key}=${stats[key]}`);
@@ -106,17 +148,138 @@ function vtVerdict(payload, nowEpoch) {
   } else if (now - date > VT_MAX_AGE_SEC) {
     problems.push(`скан старше 30 дней: last_analysis_date=${date}, now=${now}`);
   }
-  return { ok: problems.length === 0, problems, clean, total };
+  return { ok: problems.length === 0, problems, clean, total, unsupported };
 }
 
+// Формат настоящего ID отправки портала Microsoft: UUID
+// 8-4-4-4-12 шестнадцатеричных символов, регистр не важен.
+// Всё остальное — заглушка или скопированный пример, а не
+// доказательство отправки (15:59 CET).
+const MICROSOFT_SUBMISSION_ID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Канонические примеры UUID из документации и стандартов
+// поименно (16:49 CET): скопированный пример формой не отличается
+// от настоящего ID, поэтому запрещён списком, а не эвристикой.
+// RFC 4122/9562: пример, nil, max и пространства имён DNS/URL/
+// OID/X.500; остальные — примеры из документации и учебников.
+const CANONICAL_EXAMPLE_UUIDS = new Set([
+  '123e4567-e89b-12d3-a456-426614174000',
+  '550e8400-e29b-41d4-a716-446655440000',
+  '6ba7b810-9dad-11d1-80b4-00c04fd430c8',
+  '6ba7b811-9dad-11d1-80b4-00c04fd430c8',
+  '6ba7b812-9dad-11d1-80b4-00c04fd430c8',
+  '6ba7b814-9dad-11d1-80b4-00c04fd430c8',
+  '00000000-0000-0000-0000-000000000000',
+  'ffffffff-ffff-ffff-ffff-ffffffffffff',
+  '11111111-2222-3333-4444-555555555555',
+  '12345678-1234-1234-1234-123456789abc',
+  'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+  '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d',
+]);
+// Самая длинная серия в hex-строке с шагом step между соседями
+// (0 — одинаковые символы, 1 — возрастание, -1 — убывание).
+function longestHexRun(hex, step) {
+  let best = 1;
+  let run = 1;
+  for (let i = 1; i < hex.length; i++) {
+    run = parseInt(hex[i], 16) - parseInt(hex[i - 1], 16) === step ? run + 1 : 1;
+    if (run > best) best = run;
+  }
+  return best;
+}
 function submissionIdProblem(label, value) {
   const id = String(value || '').trim();
   if (!id) return `нет идентификатора отправки в Microsoft для ${label}`;
   if (/\s/.test(id)) return `идентификатор отправки для ${label} содержит пробелы`;
-  if (/^_+$/.test(id) || id.length < 4) {
-    return `идентификатор отправки для ${label} похож на незаполненный шаблон`;
+  if (!MICROSOFT_SUBMISSION_ID_RE.test(id)) {
+    return (
+      `идентификатор отправки для ${label} «${id.slice(0, 64)}» не похож на настоящий ` +
+      'ID портала Microsoft (UUID 8-4-4-4-12 шестнадцатеричных символов) — ' +
+      'заглушка гейт не зеленит'
+    );
+  }
+  const lower = id.toLowerCase();
+  if (CANONICAL_EXAMPLE_UUIDS.has(lower)) {
+    return (
+      `идентификатор отправки для ${label} «${id}» — канонический пример UUID ` +
+      'из документации, а не ID портала Microsoft'
+    );
+  }
+  // UUID из одного-двух разных символов (нули, aaaa…, abab…) —
+  // однотипная заглушка в правильной форме, не ID портала.
+  const hex = lower.replaceAll('-', '');
+  if (new Set(hex).size <= 2) {
+    return (
+      `идентификатор отправки для ${label} «${id}» однотипный ` +
+      '(один-два повторяющихся символа) — заглушка, а не ID портала Microsoft'
+    );
+  }
+  // Версия и вариант по RFC 9562 (16:49 CET): версия 1–8, вариант
+  // 8/9/a/b. Нулевые и прочие значения портал не выдаёт — это
+  // набранное вручную значение счётчика, а не ID отправки.
+  const version = hex[12];
+  if (!'12345678'.includes(version)) {
+    return (
+      `идентификатор отправки для ${label} «${id}»: версия UUID «${version}» ` +
+      'недопустима (допустимы 1–8) — не ID портала Microsoft'
+    );
+  }
+  const variant = hex[16];
+  if (!'89ab'.includes(variant)) {
+    return (
+      `идентификатор отправки для ${label} «${id}»: вариант UUID «${variant}» ` +
+      'недопустим (допустимы 8, 9, a, b) — не ID портала Microsoft'
+    );
+  }
+  // Последовательное значение счётчика в правильной форме:
+  // длинная серия одинаковых символов (00000000-0000-4000-8000-
+  // 000000000001) или возрастающая/убывающая последовательность.
+  // У случайного ID портала таких серий не бывает.
+  if (longestHexRun(hex, 0) >= 10) {
+    return (
+      `идентификатор отправки для ${label} «${id}» последовательный ` +
+      '(длинная серия одинаковых символов, значение счётчика) — не ID портала Microsoft'
+    );
+  }
+  if (longestHexRun(hex, 1) >= 10 || longestHexRun(hex, -1) >= 10) {
+    return (
+      `идентификатор отправки для ${label} «${id}» последовательный ` +
+      '(возрастающая или убывающая последовательность символов) — не ID портала Microsoft'
+    );
   }
   return null;
+}
+
+// Пара-счётчик (16:49 CET): два независимых ID портала не бывают
+// соседними значениями, не различаются одним-двумя символами и не
+// делят общий префикс первых четырёх групп (20 hex-символов). Такая пара — одно
+// значение, скопированное с правкой счётчика, а не две отправки.
+function counterPairProblem(setupId, portableId) {
+  const a = String(setupId || '')
+    .trim()
+    .toLowerCase();
+  const b = String(portableId || '')
+    .trim()
+    .toLowerCase();
+  if (!MICROSOFT_SUBMISSION_ID_RE.test(a) || !MICROSOFT_SUBMISSION_ID_RE.test(b) || a === b) {
+    return null;
+  }
+  const hexA = a.replaceAll('-', '');
+  const hexB = b.replaceAll('-', '');
+  const diff = BigInt('0x' + hexA) - BigInt('0x' + hexB);
+  const absDiff = diff < 0n ? -diff : diff;
+  let differing = 0;
+  let prefix = 0;
+  for (let i = 0; i < hexA.length; i++) {
+    if (hexA[i] !== hexB[i]) differing++;
+    else if (differing === 0) prefix++;
+  }
+  if (absDiff > 255n && differing > 2 && prefix < 20) return null;
+  return (
+    'идентификаторы отправки Setup и Portable — пара-счётчик: последовательные ' +
+    'или почти одинаковые значения (различаются только счётчиком), а не две ' +
+    'независимые отправки поименно'
+  );
 }
 
 const MICROSOFT_RESULTS = ['clean', 'detect', 'pending'];
@@ -162,6 +325,8 @@ function submissionVerdict(setupId, portableId, setupResult, portableResult) {
       'идентификаторы отправки Setup и Portable одинаковые — нужны две разные отправки поименно',
     );
   }
+  const counter = counterPairProblem(a, b);
+  if (counter) problems.push(counter);
   return { ok: problems.length === 0, problems };
 }
 
@@ -603,4 +768,5 @@ module.exports = {
   parseHashList,
   DEFENDER_SKIP_REASONS,
   MICROSOFT_RESULTS,
+  VT_MIN_CLEAN_ENGINES,
 };

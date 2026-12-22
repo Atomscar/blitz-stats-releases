@@ -44,7 +44,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { decodeYamlKey } = require('./yaml-key230.cjs');
+// P3 QC 22 Dec 2026 15:17 CET: дата канала строгим разбором всех
+// компонентов (час 24:00 раньше сдвигался в следующий день).
+const { decodeYamlKey, strictChannelDateMs } = require('./yaml-key230.cjs');
 
 function arg(name) {
   const i = process.argv.indexOf(name);
@@ -253,25 +255,13 @@ const data = fs.readFileSync(latestYmlPath);
                             Number(blockMapSize) <= 0 ||
                             Number(blockMapSize) > 16 * 1024 * 1024 /* DH1146D16-ZCC08 */
                           ? 'files[].blockMapSize вне 1..16 МБ'
-                          : !releaseDate ||
-                              !Number.isFinite(Date.parse(releaseDate)) ||
-                              Date.parse(releaseDate) >
+                          : strictChannelDateMs(releaseDate) === null ||
+                              strictChannelDateMs(releaseDate) >
                                 Date.now() +
                                   24 *
                                     60 *
                                     60 *
-                                    1000 /* DH0026D17-ZKZ02 дата из будущего, как verify */ ||
-                              !/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])/.test(releaseDate) ||
-                              (() => {
-                                const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(releaseDate);
-                                const d = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
-                                d.setUTCFullYear(+m[1]);
-                                return !(
-                                  d.getUTCFullYear() === +m[1] &&
-                                  d.getUTCMonth() === +m[2] - 1 &&
-                                  d.getUTCDate() === +m[3]
-                                );
-                              })() /* ПDH0246D16-TX10 класс */
+                                    1000 /* DH0026D17-ZKZ02 дата из будущего, как verify */
                             ? 'нет валидного releaseDate'
                             : stagingPresent && staging === undefined
                               ? 'stagingPercentage в неподдерживаемой форме'

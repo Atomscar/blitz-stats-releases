@@ -12,7 +12,8 @@ const {
   dailyGoalProgress,
   vsAveragePills,
 } = require('./obs-card.js');
-const { embeddedIpv4s, specialIpv6 } = require('./embedded-ipv4-230.js'); // П28MH28 (MH09)
+const { strictIsoMs } = require('./strict-num230.js');
+const { embeddedIpv4s, specialIpv6 } = require('./embedded-ipv4-230.js');
 const { MEDAL_GROUP_BY_NAME } = require('./medals-catalog230.js'); // Ф38-A дедуп группы медали
 const { tankIdValue } = require('./strict-num230.js'); // Ф38-A дедуп tankId
 const POPUP_TEMPLATES = Object.freeze(['always', 'win', 'record', 'streak', 'off']); // GL17-230
@@ -786,8 +787,7 @@ function battleStreak(history) {
     }
     if (typeof v === 'string' && v.trim()) {
       if (/^\d+(\.\d+)?$/.test(v.trim())) return epoch(+v);
-      if (impossibleIso(v)) return null;
-      const t = Date.parse(v);
+      const t = strictIsoMs(v);
       return Number.isFinite(t) && t > 0 ? t : null;
     }
     return null;

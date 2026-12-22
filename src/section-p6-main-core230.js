@@ -162,9 +162,9 @@ function cleanName(v) {
     .slice(0, 64);
   return s || null;
 }
-// LA07-230: WN8 — конечное число в физическом диапазоне, иначе «—» (null).
+// LA07-230 + QC1732-1222: WN8 — конечное число в капе формулы 0..20000, иначе «—».
 function wn8ok(v) {
-  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 10000 ? v : null;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20000 ? v : null;
 }
 // LA04-230: промпт уходит только на публичный https-шлюз (http —
 // только loopback-мок тестов), без userinfo и private-хостов.

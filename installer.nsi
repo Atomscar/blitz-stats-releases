@@ -589,9 +589,12 @@ FunctionEnd
 !macroend
 
 ; QC 21 Dec 2026 22:03 CET: проверка папки не знала правил имён
-; Windows — папка с запрещёнными символами (< > : " | ? *), вторым
+; Windows — папка с запрещёнными символами (< > : " | ? * и
+; управляющими с кодами 0-31, QC 22 Dec 2026 14:30 CET), вторым
 ; двоеточием альтернативного потока данных, зарезервированным именем
-; устройства (CON/PRN/AUX/NUL/COM0-COM9/LPT0-LPT9/CONIN$/CONOUT$) или
+; устройства (CON/PRN/AUX/NUL/COM0-COM9/LPT0-LPT9/CONIN$/CONOUT$/
+; CLOCK$ и надстрочные COM¹-COM³/LPT¹-LPT³, QC 22 Dec 2026 16:29 CET:
+; Windows читает надстрочные цифры как цифры имени устройства) или
 ; точкой/пробелом в конце компонента проходила страницу с активной
 ; «Далее», установка падала при создании staging и покупатель
 ; получал ложное «Копирование файлов не удалось». Валидация имени —
@@ -697,6 +700,21 @@ Function ${NAME}
         Goto name_char_done
       ${EndIf}
       StrCpy $8 $6 1 $7
+      ; QC 22 Dec 2026 14:30 CET: управляющие символы с кодами 0-31
+      ; Windows запрещает в именах так же, как < > : " | ? *, а цикл
+      ; их не отклонял: папка из /D= или реестра проходила страж и
+      ; падала при создании папок с общей причиной. Ordinal-сравнение
+      ; с пробелом (код 32) — точный диапазон без локали и коллации:
+      ; 1 = меньше пробела (0-31), 2 = пробел, 3 = больше; 0 = ошибка
+      ; API — отказ закрытый поименной причиной до копирования, а не
+      ; пропуск дальше. $9 в цикле символов не жив (перезаписывается
+      ; циклом базы ниже), регистры $0-$8 вызов не трогает.
+      System::Call 'kernel32::CompareStringOrdinal(w r8, i 1, w " ", i 1, i 0) i .r9'
+      ${If} $9 != 2
+      ${AndIf} $9 != 3
+        StrCpy $SafeDirReason "invalid-name-control-character"
+        Goto name_done
+      ${EndIf}
       ${If} $8 == ":"
         StrCpy $SafeDirReason "invalid-name-ads-colon"
         Goto name_done
@@ -733,6 +751,7 @@ Function ${NAME}
     ${OrIf} $8 == "NUL"
     ${OrIf} $8 == "CONIN$$"
     ${OrIf} $8 == "CONOUT$$"
+    ${OrIf} $8 == "CLOCK$$"
     ${OrIf} $8 == "COM0"
     ${OrIf} $8 == "COM1"
     ${OrIf} $8 == "COM2"
@@ -743,6 +762,9 @@ Function ${NAME}
     ${OrIf} $8 == "COM7"
     ${OrIf} $8 == "COM8"
     ${OrIf} $8 == "COM9"
+    ${OrIf} $8 == "COM¹"
+    ${OrIf} $8 == "COM²"
+    ${OrIf} $8 == "COM³"
     ${OrIf} $8 == "LPT0"
     ${OrIf} $8 == "LPT1"
     ${OrIf} $8 == "LPT2"
@@ -753,6 +775,9 @@ Function ${NAME}
     ${OrIf} $8 == "LPT7"
     ${OrIf} $8 == "LPT8"
     ${OrIf} $8 == "LPT9"
+    ${OrIf} $8 == "LPT¹"
+    ${OrIf} $8 == "LPT²"
+    ${OrIf} $8 == "LPT³"
       StrCpy $SafeDirReason "invalid-name-reserved-device"
       Goto name_done
     ${EndIf}
@@ -1481,8 +1506,16 @@ Function TryPrevDir
   ${If} $SafeDir == 0
     Return
   ${EndIf}
-  ; Каноничный вид того же живого кандидата после структурной проверки.
-  ${If} ${FileExists} "$0\Blitz Stats.exe"
+  ; QC 22 Dec 2026 17:16 CET (P3): вторая запись — только при пустой
+  ; зарегистрированной папке, как первая. Функция вызывается по
+  ; очереди для восьми кандидатов разных кустов/видов реестра, и
+  ; без условия пустоты второй живой кандидат перезаписывал первую
+  ; папку владельца (HKLM на E:): страж тихого переезда называл и
+  ; писал маркер результата во вторую копию. Первая запись
+  ; побеждает, приоритет HKLM сохраняется; сюда попадаем, только
+  ; если живой exe виден лишь после канонизации структурной проверки.
+  ${If} $PrevRegisteredDir == ""
+  ${AndIf} ${FileExists} "$0\Blitz Stats.exe"
     StrCpy $PrevRegisteredDir $0
     StrCpy $PrevRegisteredSource $PrevDirSource
   ${EndIf}
@@ -2585,15 +2618,15 @@ FunctionEnd
 LangString MsgFinishRun ${LANG_RUSSIAN} "Запустить Blitz Stats"
 LangString MsgFinishRun ${LANG_ENGLISH} "Run Blitz Stats"
 LangString MsgFinishRun ${LANG_UKRAINIAN} "Запустити Blitz Stats" ; П29PS29-PS07
-LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR (причина: $SafeDirReason). Выберите папку не в корне диска и не в профиле пользователя, без junction/симлинков и недопустимых имён Windows (запрещённые символы, второе двоеточие, зарезервированные имена устройств CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9, точка или пробел в конце имени папки), Диск должен существовать и быть записываемым локальным томом: несуществующий, сетевой и read-only диски недопустимы, subst-диск проверяется по реальному пути. Например C:\\Program Files\\Blitz Stats или E:\\Blitz-Stats."
-LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR (reason: $SafeDirReason). Choose a folder that is not a drive root or a user profile and has no junctions/symlinks and no invalid Windows names (forbidden characters, a second colon, reserved device names CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9, a trailing dot or space in a folder name), The drive must exist and be a writable local volume: nonexistent, network and read-only drives are not allowed, a subst drive is checked by its real path. For example C:\\Program Files\\Blitz Stats or E:\\Blitz-Stats."
-LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR (причина: $SafeDirReason). Виберіть папку не в корені диска і не в профілі користувача, без junction/симлінків і неприпустимих імен Windows (заборонені символи, друга двокрапка, зарезервовані імена пристроїв CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9, крапка або пробіл у кінці імені папки), Диск має існувати і бути записуваним локальним томом: неіснуючий, мережевий і read-only диски неприпустимі, subst-диск перевіряється за реальним шляхом. Наприклад C:\\Program Files\\Blitz Stats або E:\\Blitz-Stats." ; П29PS29-PS07
+LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR (причина: $SafeDirReason). Выберите папку не в корне диска и не в профиле пользователя, без junction/симлинков и недопустимых имён Windows (запрещённые и управляющие символы, второе двоеточие, зарезервированные имена устройств CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9/COM¹-COM³/LPT¹-LPT³, точка или пробел в конце имени папки), Диск должен существовать и быть записываемым локальным томом: несуществующий, сетевой и read-only диски недопустимы, subst-диск проверяется по реальному пути. Например C:\\Program Files\\Blitz Stats или E:\\Blitz-Stats."
+LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR (reason: $SafeDirReason). Choose a folder that is not a drive root or a user profile and has no junctions/symlinks and no invalid Windows names (forbidden and control characters, a second colon, reserved device names CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9/COM¹-COM³/LPT¹-LPT³, a trailing dot or space in a folder name), The drive must exist and be a writable local volume: nonexistent, network and read-only drives are not allowed, a subst drive is checked by its real path. For example C:\\Program Files\\Blitz Stats or E:\\Blitz-Stats."
+LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR (причина: $SafeDirReason). Виберіть папку не в корені диска і не в профілі користувача, без junction/симлінків і неприпустимих імен Windows (заборонені та керуючі символи, друга двокрапка, зарезервовані імена пристроїв CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9/COM¹-COM³/LPT¹-LPT³, крапка або пробіл у кінці імені папки), Диск має існувати і бути записуваним локальним томом: неіснуючий, мережевий і read-only диски неприпустимі, subst-диск перевіряється за реальним шляхом. Наприклад C:\\Program Files\\Blitz Stats або E:\\Blitz-Stats." ; П29PS29-PS07
 LangString MsgSilentMoveRefused ${LANG_RUSSIAN} "Обновление остановлено: прежняя версия Blitz Stats зарегистрирована в папке $PrevRegisteredDir, но установщик не может доверять этой папке, а молча переносить установку в $INSTDIR без вашего согласия нельзя. Прежняя версия не тронута. Запустите установщик вручную и выберите папку сами."
 LangString MsgSilentMoveRefused ${LANG_ENGLISH} "Update stopped: the previous Blitz Stats version is registered in $PrevRegisteredDir, but setup cannot trust that folder, and silently moving the installation to $INSTDIR without your consent is not allowed. The previous version is untouched. Run setup manually and choose the folder yourself."
 LangString MsgSilentMoveRefused ${LANG_UKRAINIAN} "Оновлення зупинено: попередня версія Blitz Stats зареєстрована в папці $PrevRegisteredDir, але встановлювач не може довіряти цій папці, а мовчки переносити встановлення в $INSTDIR без вашої згоди не можна. Попередню версію не зачеплено. Запустіть встановлювач вручну і виберіть папку самі."
-LangString MsgDirTop ${LANG_RUSSIAN} "Выберите папку установки. Можно на любом диске, например E:\\Blitz-Stats или E:\\Program Files\\Blitz Stats: установщик сам защитит папку (владелец Administrators, обычным пользователям только чтение). Недопустимы: корень диска, папка профиля пользователя, junction/симлинк, системные папки, слишком длинные пути и недопустимые имена Windows (запрещённые символы, второе двоеточие, зарезервированные имена устройств, точка или пробел в конце имени папки) — несуществующий, сетевой и read-only диски недопустимы, subst-диск проверяется по реальному пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой."
-LangString MsgDirTop ${LANG_ENGLISH} "Choose the install folder. Any drive is allowed, for example E:\\Blitz-Stats or E:\\Program Files\\Blitz Stats: setup will protect the folder itself (owner Administrators, standard users read-only). Not allowed: a drive root, a user-profile folder, junctions/symlinks, system folders, over-long paths and invalid Windows names (forbidden characters, a second colon, reserved device names, a trailing dot or space in a folder name) — nonexistent, network and read-only drives are not allowed, a subst drive is checked by its real path — Next stays disabled until the folder is valid."
-LangString MsgDirTop ${LANG_UKRAINIAN} "Виберіть папку встановлення. Можна на будь-якому диску, наприклад E:\\Blitz-Stats або E:\\Program Files\\Blitz Stats: встановлювач сам захистить папку (власник Administrators, звичайним користувачам лише читання). Неприпустимі: корінь диска, папка профілю користувача, junction/симлінк, системні папки, задовгі шляхи та неприпустимі імена Windows (заборонені символи, друга двокрапка, зарезервовані імена пристроїв, крапка або пробіл у кінці імені папки) — неіснуючий, мережевий і read-only диски неприпустимі, subst-диск перевіряється за реальним шляхом — кнопка «Далі» лишиться неактивною, поки папка не стане допустимою."
+LangString MsgDirTop ${LANG_RUSSIAN} "Выберите папку установки. Можно на любом диске, например E:\\Blitz-Stats или E:\\Program Files\\Blitz Stats: установщик сам защитит папку (владелец Administrators, обычным пользователям только чтение). Недопустимы: корень диска, папка профиля пользователя, junction/симлинк, системные папки, слишком длинные пути и недопустимые имена Windows (запрещённые и управляющие символы, второе двоеточие, зарезервированные имена устройств, точка или пробел в конце имени папки) — несуществующий, сетевой и read-only диски недопустимы, subst-диск проверяется по реальному пути — кнопка «Далее» останется неактивной, пока папка не станет допустимой."
+LangString MsgDirTop ${LANG_ENGLISH} "Choose the install folder. Any drive is allowed, for example E:\\Blitz-Stats or E:\\Program Files\\Blitz Stats: setup will protect the folder itself (owner Administrators, standard users read-only). Not allowed: a drive root, a user-profile folder, junctions/symlinks, system folders, over-long paths and invalid Windows names (forbidden and control characters, a second colon, reserved device names, a trailing dot or space in a folder name) — nonexistent, network and read-only drives are not allowed, a subst drive is checked by its real path — Next stays disabled until the folder is valid."
+LangString MsgDirTop ${LANG_UKRAINIAN} "Виберіть папку встановлення. Можна на будь-якому диску, наприклад E:\\Blitz-Stats або E:\\Program Files\\Blitz Stats: встановлювач сам захистить папку (власник Administrators, звичайним користувачам лише читання). Неприпустимі: корінь диска, папка профілю користувача, junction/симлінк, системні папки, задовгі шляхи та неприпустимі імена Windows (заборонені та керуючі символи, друга двокрапка, зарезервовані імена пристроїв, крапка або пробіл у кінці імені папки) — неіснуючий, мережевий і read-only диски неприпустимі, subst-диск перевіряється за реальним шляхом — кнопка «Далі» лишиться неактивною, поки папка не стане допустимою."
 LangString MsgHardenFailed ${LANG_RUSSIAN} "Не удалось защитить папку установки $INSTDIR (права доступа). Установка в эту папку остановлена, прежняя версия не тронута. Папку менять не нужно: пришлите лог установщика из папки %TEMP% разработчику, прежняя папка установки сохранена."
 LangString MsgHardenFailed ${LANG_ENGLISH} "Could not protect the install folder $INSTDIR (access rights). Installation into this folder was stopped, the previous version is untouched. You do not need to choose another folder: send the installer log from the %TEMP% folder to the developer; your previous install folder is kept."
 LangString MsgHardenFailed ${LANG_UKRAINIAN} "Не вдалося захистити папку встановлення $INSTDIR (права доступу). Встановлення в цю папку зупинено, попередню версію не зачеплено. Папку змінювати не потрібно: надішліть лог встановлювача з папки %TEMP% розробнику, попередню папку встановлення збережено."

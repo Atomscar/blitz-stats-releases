@@ -1,3 +1,4 @@
+// biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
 // diagnostics-core6.js — проверки wg-api…ui самодиагностики (распил diagnostics.js, порция 4): порядок/статусы прежние, unknown не ok.
 const Pr228 = require('./pr228.js'); // ПР 2.2.8: health приёмника, снимки
 const ReportGuard = require('./report-guard230.js'); // 2.3.0 пакет 2: вердикт UI
@@ -30,8 +31,10 @@ async function runChecksWgToUi(ctx) {
         'fail',
         'Ключ Wargaming не той формы: application_id — 32 шестнадцатеричных символа без пробелов.',
       );
-    } else if (!d.hasApiKey) {
-      push('wg-api', 'warn', 'Ключ Wargaming не введён — живая статистика недоступна.');
+    } else if (!d.hasApiKey && d.keyDecryptFailed === true) {
+      push('wg-api', 'warn', 'Ключ Wargaming введён, но не расшифровался на этом ПК — введите его заново в настройках; показаны сохранённые данные.'); /* П22KEY232 */
+    } else if (!d.hasApiKey && !(d.lastRefresh && d.lastRefresh.ok === true && d.lastRefresh.at && Date.now() - new Date(d.lastRefresh.at).getTime() < 10 * 60 * 1000)) {
+      push('wg-api', 'warn', 'Ключ Wargaming не введён — живая статистика недоступна, показаны сохранённые данные.');
     } else if (d.lastRefresh && d.lastRefresh.ok === true && d.lastRefresh.at) {
       /* DH0106D17-ZLN41 */
       const ageMs = now().getTime() - new Date(d.lastRefresh.at).getTime();
@@ -113,7 +116,14 @@ async function runChecksWgToUi(ctx) {
           'Не удалось загрузить снимок с сервера (' +
             fetchFailReason(r) +
             ') — периоды считаются по локальным данным.';
-        if (info && info.status === 'ok') {
+        if (r.status === 404) {
+          // П22SNAP232: серверный снимок есть только для заранее настроенных
+          // аккаунтов; 404 ожидаем и не держит предупреждение — статус даёт
+          // локальная история поименно.
+          // D3: причина честная (HTTP 404 в detail); без локальной истории
+          // warn — зелёный только по доказанному info, не по самому 404.
+          push('snapshots', info ? info.status : 'warn', (info ? info.detail + ' ' : '') + 'Серверный снимок для этого аккаунта не публикуется — ' + reason);
+        } else if (info && info.status === 'ok') {
           push('snapshots', 'ok', info.detail + ' ' + reason);
         } else {
           push('snapshots', 'warn', (info ? info.detail + ' ' : '') + reason);

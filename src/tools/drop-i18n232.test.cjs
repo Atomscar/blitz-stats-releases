@@ -45,3 +45,21 @@ test('все ключи drop из разметки есть в словаре', 
     assert.ok(SectionA.I18N.ru[key], `ключ ${key} использован, но в словаре нет`);
   }
 });
+
+test('ник предпросмотра импорта капится по кодовым точкам: 63 буквы, эмодзи, хвост', () => {
+  // Контроль качества 22 Dec 2026 14:01 CET: повторный срез строки до 64
+  // единиц UTF-16 рвал суррогатную пару эмодзи на границе капа.
+  const html = fs.readFileSync(path.join(SRC, 'renderer/drop-import230.js'), 'utf8');
+  assert.ok(
+    !/cleanDropNameUL\([^)]*\)\.slice\(/.test(html),
+    'повторная обрезка cleanDropNameUL по UTF-16 вернулась',
+  );
+  assert.match(html, /Array\.from\(cleanDropNameUL\(accImport\.nickname\)\)\s*\.slice\(0, 64\)/);
+  const probe = `${'a'.repeat(63)}😀хвост`;
+  const capped = Array.from(probe).slice(0, 64).join('');
+  assert.equal([...capped].length, 64);
+  assert.ok(capped.endsWith('😀'), 'эмодзи на границе капа целый');
+  assert.ok(!/[\uD800-\uDBFF]$/.test(capped), 'одинокая старшая суррогатная половина');
+  // Seeded: старый срез по UTF-16 на той же пробе красный поименно.
+  assert.ok(/[\uD800-\uDBFF]$/.test(probe.slice(0, 64)));
+});

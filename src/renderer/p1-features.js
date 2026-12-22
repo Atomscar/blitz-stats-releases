@@ -1,19 +1,9 @@
 // Blitz Stats — P1-фичи (поток 5), общий модуль для сайта и .exe.
 // biome-ignore-all format: уплотнённый родитель p1 (лимит 590 строк); только переносы, код прежний.
-// UMD: браузер (window.P1Features) + Node (module.exports). Без зависимостей, без сети, без DOM (HTML-строители возвращают строки). Только
-// честные вычисления из данных, которые уже есть в приложении: если данных нет — функция возвращает {available:false, note} или null, и
-// никогда не подставляет выдуманные цифры. ES5-вариант для сайта, синхронизирован 13.12.2026 (2.3.0, фронт GD/GE) транспайлом из
-// app-версии: esbuild src-build/renderer/p1-features.js --target=es5 --charset=utf8 + Object.hasOwn заменён на
-// Object.prototype.hasOwnProperty.call. Правки вносить в app-версию и перетранспайливать, не править здесь вручную (комментарии esbuild
-// срезает — они живут в app-версии). Источники данных и формула WN8 — см. шапку app-версии. Распил 2.3.0 порция 1:
-// алиасы/parseJsonBom/константы/хелперы/ averages/WN8/wn8ForTank — p1-features-core.js (грузится перед этим файлом в браузере, в Node —
-// require ниже), API прежний. Порция 2: wn8Overall/percentileApprox/rankBar/averagePlayerRow/ evolutionFromSnapshots/evolutionSvg —
-// p1-features-core2.js (после core, перед этим файлом), API прежний. Порция 3: clanAverages/clanCompare/радар/coachPlan/
-// cleanTankNameForPrompt — p1-features-core3.js (после core2, перед этим файлом). Порция 4:
-// coachPrompt/Tankopedia/milestones/mastery/watchlist/ playlist + aiAnswerLangWeb (прелюдия) — p1-features-core4.js (после core3, перед
-// этим файлом), API прежний. Порция 5: consistency/performance/period/economy/streamer + bundle secrets/medals — p1-features-core5.js
-// (после core4, перед этим файлом), API прежний. Порция 6 (финальная): validateImportBundle — p1-features-core6.js (после core5, перед этим
-// файлом), API прежний; meta/mixer/quiz остаются здесь.
+// UMD: браузер (window.P1Features) + Node (module.exports). Без зависимостей, сети и DOM (HTML-строители возвращают строки); нет данных — {available:false, note} или null, выдуманных цифр нет.
+// ES5-вариант сайта синхронизирован 13.12.2026 (2.3.0, GD/GE) esbuild-транспайлом app-версии (--target=es5 --charset=utf8, Object.hasOwn → hasOwnProperty.call); правки — в app-версию с перетранспайлом, не вручную. Источники и WN8 — шапка app-версии.
+// Распил 2.3.0, API прежний, ядра грузятся перед этим файлом (Node — require ниже): core — алиасы/parseJsonBom/константы/averages/WN8/wn8ForTank; core2 — wn8Overall/percentile/rankBar/averagePlayerRow/evolution; core3 — clan/радар/coachPlan/cleanTankNameForPrompt;
+// core4 — coachPrompt/Tankopedia/milestones/mastery/watchlist/playlist/aiAnswerLangWeb; core5 — consistency/performance/period/economy/streamer, secrets/medals; core6 — validateImportBundle. Здесь meta/mixer/quiz.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(
@@ -158,7 +148,7 @@
     }
     return value;
   }
-  // HN25-230: публичный stripBundleSecrets(value) — depth/maxArray/state снаружи не принимаются (чужой memo не подменяет результат).
+  // HN25-230: публичный stripBundleSecrets(value) не принимает depth/maxArray/state снаружи (чужой memo результат не подменяет).
   function stripBundleSecrets(value) {
     try {
       return stripBundleSecretsInner(value, 0, 50000, null); // MAXR2-T5
@@ -179,9 +169,7 @@
     });
     return out;
   }
-  // П27FT-WI02 (остаток ПDH0359TW-TW05): канонический ключ идентичности
-  // аккаунта — safe integer >0 или цифровая строка с ведущими нулями;
-  // прочие типы ([123], {}, true, дробь) идентичностью не являются.
+  // П27FT-WI02 (остаток ПDH0359TW-TW05): ключ идентичности аккаунта: safe integer >0 или цифровая строка с ведущими нулями; прочее ([123], {}, true, дробь) идентичностью не является.
   function canonAccountId230(v) {
     if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return v;
     if (typeof v === 'string' && /^[+]?(?:0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)|\d+(?:\.(?:0|00|0{4,}))?)$/.test(v.trim())) {
@@ -194,9 +182,7 @@
     }
     return null;
   }
-  // П29QF29: полнота переноса — предпочтения и локальные данные вне settings
-  // (колонки техники, база дня, muted/recentN, celebrated, рекорды за бой)
-  // едут тем же белым списком в файле настроек и в пакете exe+web.
+  // П29QF29: предпочтения и локальные данные вне settings (колонки техники, база дня, muted/recentN, celebrated, рекорды за бой) едут тем же белым списком в файл настроек и пакет exe+web.
   var QF_COLS = 'mastery battles wins losses winrate avgDamage damage avgDamageReceived damageRatio accuracy survival winSurvival avgXp xp fragsPerBattle frags deaths kdRatio spottedPerBattle spotted shotsPerBattle capturePerBattle droppedPerBattle avgBattleTime'.split(' ');
   function cleanVehiclesColumnsQF(v) { if (!isArr(v)) return null; var seen = {}, out = []; v.slice(0, 64).forEach((k) => { if (typeof k === 'string' && QF_COLS.indexOf(k) !== -1 && !seen[k]) { seen[k] = 1; out.push(k); } }); return out.length ? out : null; }
   function cleanDailyBaseQF(v) { if (!v || typeof v !== 'object' || isArr(v)) return null; var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof v.date === 'string' ? v.date : ''); if (!m) return null; var dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (dt.getUTCFullYear() !== +m[1] || dt.getUTCMonth() !== +m[2] - 1 || dt.getUTCDate() !== +m[3] || v.date < '2014-01-01' || dt.getTime() > Date.now() + 864e5) return null; /* П30VH01 база дня не до эпохи Blitz, как валидатор */ if (!isInt(v.battles) || v.battles < 0 || v.battles > 1e6) return null; var out = { date: v.date, battles: v.battles }; var aid = canonAccountId230(v.accountId != null ? v.accountId : v.account_id); if (aid != null) out.accountId = aid; var reg = typeof v.region === 'string' ? v.region.trim().toLowerCase().replace(/^com$/, 'na') : null; if (reg && ['eu', 'na', 'asia', 'ru'].indexOf(reg) !== -1) out.region = reg; ['wins', 'damage', 'survived', 'hits', 'shots', 'xp', 'frags'].forEach((k) => { if (v[k] === null) out[k] = null; else if (isInt(v[k]) && v[k] >= 0 && v[k] <= (k === 'wins' || k === 'survived' ? v.battles : k === 'frags' ? 7 * v.battles : k === 'xp' ? 1e4 * v.battles : 5e4 * Math.max(1, v.battles))) out[k] = v[k]; }); if (v.provisional === true) out.provisional = true; return out; }
@@ -216,9 +202,7 @@
     if (!doc.settings || typeof doc.settings !== 'object' || isArr(doc.settings)) return null;
     if (!exportedAtOkQF(doc.exportedAt) || (Object.hasOwn(doc, 'exportedAt') && (typeof doc.exportedAt !== 'string' || !doc.exportedAt.trim()))) return null; /* ПDH2009D16-ZIB06 пустая дата settingsBackup — как верх пакета */
     if (Object.hasOwn(doc, 'appVersion') && doc.appVersion != null && typeof doc.appVersion !== 'string') return null; /* ПDH2009D16-ZIB06 appVersion не-строка — как верх пакета */
-    // DH1114-FL03: отсутствие поля != пустое/null. Отсутствующий раздел
-    // в результат не попадает (потребитель локальное не стирает), явный
-    // null/[] сохраняется как очистка, битый тип — пропуск поля.
+    // DH1114-FL03: отсутствие поля ≠ пустое/null: отсутствующий раздел в результат не попадает (локальное не стирается), явный null/[] — очистка, битый тип — пропуск поля.
     var out = {
       kind: doc.kind,
       version: 1,
@@ -312,7 +296,7 @@
   function buildExportBundle(input) {
     var rawInputOP = input || {}; var liveSecretsOG = collectLiveOG(rawInputOP); var droppedOP = []; var snapOP = (v, seen, depth, path) => { if (!v || typeof v !== 'object') return v; if (depth > 100) { droppedOP.push(path || 'input'); return null; } if (seen.has(v)) return seen.get(v); if (!isArr(v) && Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) return v; var out = isArr(v) ? [] : {}; seen.set(v, out); try { oKeys(v).forEach((k) => { try { Object.defineProperty(out, k, { value: snapOP(v[k], seen, depth + 1, path ? path + '.' + k : k), enumerable: true, writable: true, configurable: true }); } catch (_e) { droppedOP.push(path ? path + '.' + k : k); if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); } }); } catch (_e2) { droppedOP.push(path || 'input'); if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e2); } return out; }; input = snapOP(rawInputOP, new WeakMap(), 0, ''); if (!input || typeof input !== 'object' || isArr(input)) input = {}; /* П28OP28-OP03 снимок входа: бросающий геттер любого уровня пропускает поле с предупреждением, не роняет экспорт; живые секреты собраны из исходного входа */
     var history = isArr(input.battleHistory) ? input.battleHistory.slice() : []; // DH1429-IN05 + П25DC-RI02: кап после хронологии/дедупа ниже, не срез хвоста по позиции
-    // DH2304-AO2: экспорт режется/дедупится до капов импорта — собственный пакет обязан импортироваться обратно (roundtrip).
+    // DH2304-AO2: экспорт режется/дедупится до капов импорта — собственный пакет импортируется обратно (roundtrip).
     // П28LB28-LH03: конфликтный дубль решает не порядок строк, а новейшая
     // метка времени, при равной/отсутствующей — детерминированная каноническая
     // копия; конфликт назван предупреждением во всех коллекциях dedupCap.
@@ -342,7 +326,7 @@
       return keepLast ? out.slice(-cap) : out.slice(0, cap);
     };
     var warnings = droppedOP.length ? ['экспорт: недоступные для чтения поля опущены: ' + droppedOP.slice(0, 8).join(', ')] : []; // П28OP28-OP03
-    // DH2219-PU02: содержание коллекций чистится до валидатора импорта, отброшенное названо. biome-ignore format: компактно (лимит 600 строк модуля)
+    // DH2219-PU02: содержание коллекций чистится до валидатора, отброшенное названо. biome-ignore format: компактно (лимит 600 строк модуля)
     var ownerIdNum = canonAccountId230(input.account?.account_id); var canonRegionNS = (v) => { var r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].indexOf(r) !== -1 ? r : null; }; var ownerRegionNS = canonRegionNS(input.account?.region); var alienOwnerNS = (r) => { if (!r || typeof r !== 'object' || isArr(r)) return false; var rids = [r.accountId, r.account_id, r.ownerAccountId, r.owner_account_id].filter((v) => v != null && v !== ''); if (rids.some((v) => ownerIdNum == null || canonAccountId230(v) !== ownerIdNum)) return true; return [r.region, r.ownerRegion, r.owner_region].some((v) => v != null && String(v).trim() !== '' && (!canonRegionNS(v) || (ownerRegionNS != null && canonRegionNS(v) !== ownerRegionNS))); }; // П28MR28-MR04 + П28NS28-NS01/NS02 владелец экспорта — пара ID+регион: чужая/битая метка знака, раздела и строки отбрасывается с предупреждением, legacy без меток живёт
     var intOk = (v, lo, hi) => v == null || (isInt(v) && v >= lo && v <= hi); var pctOk = (v) => v == null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100);
     // П26DT-SX06: лента/архивы чистятся до канона валидатора целиком:
@@ -442,10 +426,7 @@
       dates.slice(-5000).forEach((d) => { capped[d] = map[d]; });
       return capped;
     };
-    // П25DB-RE03/RE04/RE05: экспорт приводится к канону валидатора
-    // импорта поименно с предупреждениями, а не молча даёт файл,
-    // который собственный импорт отклонит; чужая идентичность
-    // называется предупреждением и отклоняется валидатором.
+    // П25DB-RE03/RE04/RE05: экспорт приводится к канону валидатора импорта поименно с предупреждениями, а не молча даёт файл, который собственный импорт отклонит; чужая идентичность названа и отклоняется валидатором.
     var truncDeep = (v, cap, depth) => { if (typeof v === 'string') return capStrOG(v, cap); /* П28OG28DH-OG04 */ if (!v || typeof v !== 'object') return v; if (depth > 200) return null; /* П26EE-UG08 */ if (isArr(v)) return v.map((x) => truncDeep(x, cap, depth + 1)); var o = {}; oKeys(v).forEach((k) => { if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') o[k] = truncDeep(v[k], cap, depth + 1); }); return o; };
     var alienId = alienOwnerNS; // П28NS28-NS02 все разделы/строки экспорта сверяют пару ID+регион, не только ID
     // П28MR28-MR04 (остаток RE04/JW06): чужие разделы/строки чистятся
@@ -466,7 +447,7 @@
         (cc.winrate != null && cc.wins != null && cb > 0 && Math.abs(cc.winrate - (100 * cc.wins) / cb) > 0.1) ||
         (cb === 0 && typeof cc.winrate === 'number' && cc.winrate > 0) ||
         // П26DT-SX07: остальные капы/согласованность валидатора карьеры.
-        (cc.wn8 != null && !(typeof cc.wn8 === 'number' && Number.isFinite(cc.wn8) && cc.wn8 >= 0 && cc.wn8 <= 1e4)) ||
+        (cc.wn8 != null && !(typeof cc.wn8 === 'number' && Number.isFinite(cc.wn8) && cc.wn8 >= 0 && cc.wn8 <= 2e4)) ||
         (cc.avgXp != null && !(typeof cc.avgXp === 'number' && Number.isFinite(cc.avgXp) && cc.avgXp >= 0 && cc.avgXp <= 1e4)) ||
         (cc.ratedAvgDamage != null && !(typeof cc.ratedAvgDamage === 'number' && Number.isFinite(cc.ratedAvgDamage) && cc.ratedAvgDamage >= 0 && cc.ratedAvgDamage <= (cc.ratedBattles > 0 ? Math.max(2e4, 5e4 / cc.ratedBattles) : cc.ratedBattles === 0 ? 0 : 5e4))) ||
         (cc.regularBattles != null && cc.totalBattles != null && cc.regularBattles > cc.totalBattles) ||
@@ -503,9 +484,7 @@
     if (dailyGoalsSrc && alienId(dailyGoalsSrc)) warnings.push('dailyGoals: цели дня чужого аккаунта отброшены'); else if (dailyGoalsSrc && oKeys(dailyGoalsSrc).length) { dailyGoalsClean = {}; var dgBZIS = typeof dailyGoalsSrc.targetBattles === 'string' && /^\d+$/.test(dailyGoalsSrc.targetBattles.trim()) ? Number(dailyGoalsSrc.targetBattles.trim()) : dailyGoalsSrc.targetBattles; var dgWZIS = typeof dailyGoalsSrc.targetWinrate === 'string' && /^\d+(?:\.\d+)?$/.test(dailyGoalsSrc.targetWinrate.trim()) ? Number(dailyGoalsSrc.targetWinrate.trim()) : dailyGoalsSrc.targetWinrate; if (isInt(dgBZIS) && dgBZIS >= 0) dailyGoalsClean.targetBattles = Math.min(100000, dgBZIS); else if (dailyGoalsSrc.targetBattles != null) warnings.push('dailyGoals.targetBattles: невалидное значение опущено'); if (typeof dgWZIS === 'number' && Number.isFinite(dgWZIS) && dgWZIS >= 0) dailyGoalsClean.targetWinrate = Math.min(100, dgWZIS); else if (dailyGoalsSrc.targetWinrate != null) warnings.push('dailyGoals.targetWinrate: невалидное значение опущено'); /* DH2114D16-ZIS08 */ if (oKeys(dailyGoalsSrc).length > oKeys(dailyGoalsClean).length) warnings.push('dailyGoals: лишние/невалидные поля опущены, чтобы пакет импортировался обратно'); if (!oKeys(dailyGoalsClean).length) dailyGoalsClean = null; else { if (dailyGoalsClean.targetBattles === undefined) dailyGoalsClean.targetBattles = 0; if (dailyGoalsClean.targetWinrate === undefined) dailyGoalsClean.targetWinrate = 0; } } // П26DT-SX07 + П29RO29-RO06 значения целей дня до канона валидатора
     var playlistClean = null;
     if (input.playlist && alienId(input.playlist)) warnings.push('playlist: плейлист чужого аккаунта отброшен'); else if (input.playlist && typeof input.playlist === 'object' && !isArr(input.playlist)) { playlistClean = {}; if (typeof input.playlist.available === 'boolean') playlistClean.available = input.playlist.available; else if (input.playlist.available != null) warnings.push('playlist.available: небулево значение опущено'); if (typeof input.playlist.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.playlist.date) && input.playlist.date >= '2014-01-01' && input.playlist.date <= (() => { var n = new Date(); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })() /* DH0859D16-ZP03: граница — локальный календарный день, как SP01; UTC-завтра пропускало +2 игровых дня */ && Number.isFinite(Date.parse(input.playlist.date)) && new Date(input.playlist.date + 'T00:00:00Z').toISOString().slice(0, 10) === input.playlist.date) playlistClean.date = input.playlist.date; /* П30VH04 окно снимков и на экспорте */ else if (input.playlist.date != null) warnings.push('playlist.date: невалидная дата опущена'); /* П26DT-SX07 */ if (typeof input.playlist.note === 'string') playlistClean.note = capStrOG(input.playlist.note, 512); else if (input.playlist.note != null) warnings.push('playlist.note: нестроковая заметка опущена'); playlistClean.picks = dedupCap(canonRows(isArr(input.playlist.picks) ? input.playlist.picks.filter((r) => !alienId(r)) : input.playlist.picks, (r) => { /* П28NS28-NS01 чужой пик метку владельца молча не теряет */ if (r.tankId == null && r.tank_id != null) r.tankId = r.tank_id; if (r.tankId == null && r.id != null) r.tankId = r.id; if (r.tankId != null) r.tankId = canonNumId(r.tankId); var pk = {}; /* ПDH0544D16-VX01 sweep: пик плейлиста по алиасам tank_id/id не теряется */ if (r.tankId !== undefined) pk.tankId = r.tankId; if (typeof r.name === 'string') pk.name = capStrOG(r.name, 128); if (typeof r.reason === 'string') pk.reason = capStrOG(r.reason, 512); if (typeof r.played === 'boolean') pk.played = r.played; return pk; }), 10, (r) => r.tankId == null ? null : 't' + r.tankId, false, 'playlist.picks').filter((r) => isInt(r.tankId) && r.tankId > 0); }
-    // П26DT-SX05: содержание карт снимков чистится до канона валидатора
-    // (wins<=battles, avgDamage, w<=b, знак 0-4, чужая идентичность) с
-    // предупреждением, а не впервые ломается при обратном импорте.
+    // П26DT-SX05: содержание карт снимков чистится до канона валидатора (wins<=battles, avgDamage, w<=b, знак 0-4, чужая идентичность) с предупреждением.
     var snapRowOk = (snap) => { if (!snap || typeof snap !== 'object' || isArr(snap)) return false; if (alienId(snap)) return false; if (!intOk(snap.battles, 0, 1e6) || !intOk(snap.wins, 0, 1e6)) return false; if (snap.wins != null && snap.battles != null && snap.wins > snap.battles) return false; if (!pctOk(snap.winrate)) return false; if (snap.winrate != null && snap.wins != null && snap.battles > 0 && Math.abs(snap.winrate - (100 * snap.wins) / snap.battles) > 0.1) return false; if (snap.battles === 0 && typeof snap.winrate === 'number' && snap.winrate > 0) return false; if (snap.avgDamage != null && !(typeof snap.avgDamage === 'number' && Number.isFinite(snap.avgDamage) && snap.avgDamage >= 0 && snap.avgDamage <= (snap.battles > 0 ? Math.max(2e4, 5e4 / snap.battles) : snap.battles === 0 ? 0 : 5e4))) return false; if (snap.damage != null && !(isInt(snap.damage) && snap.damage >= 0 && (snap.battles == null || snap.damage <= (snap.battles > 0 ? Math.max(2e4 * snap.battles, 5e4) : snap.battles === 0 ? 0 : 2e4)))) return false; var sInts = ['xp', 'frags', 'survived', 'shots', 'hits']; for (var sii = 0; sii < sInts.length; sii++) if (!intOk(snap[sInts[sii]], 0, 1e11)) return false; if (snap.survived != null && snap.battles != null && snap.survived > snap.battles) return false; if (snap.hits != null && snap.shots != null && snap.hits > snap.shots) return false; if (snap.battles != null && snap.frags != null && snap.frags > 14 * snap.battles /* DH1746D16-ZFZ01 */) return false; if (snap.xp != null && snap.xp > 1e4 * (snap.battles || 0) /* DH1746D16-ZFZ04 */) return false; if (snap.shots != null && snap.shots > 1000 * (snap.battles || 0)) return false; if (snap.hits != null && snap.battles != null && snap.hits > 1000 * (snap.battles || 0)) return false; if (snap.secondaryRaw != null) { if (!snap.secondaryRaw || typeof snap.secondaryRaw !== 'object' || isArr(snap.secondaryRaw)) return false; var srCaps = { survived: snap.battles || 0, frags: 14 * (snap.battles || 0), xp: 1e4 * (snap.battles || 0) /* DH1746D16-ZFZ01/ZFZ04 */, shots: 1000 * (snap.battles || 0), hits: 1000 * (snap.battles || 0) }; for (var srk in srCaps) if (snap.secondaryRaw[srk] != null && !intOk(snap.secondaryRaw[srk], 0, srCaps[srk])) return false; if (oKeys(snap.secondaryRaw).some((k) => !(k in srCaps))) return false; } return true; }; /* П28LB28-LH06 */
     var cleanSnapshots = (map) => { var capped = capSnapMap(map, 'snapshots'); var out = {}; var dropped = 0; oKeys(capped).forEach((d) => { if (snapRowOk(capped[d])) out[d] = capped[d]; else dropped += 1; }); if (dropped) warnings.push('snapshots: отброшено невалидных/чужих дней ' + dropped); return out; };
     var cleanTankSnapshots = (map) => { var capped = capSnapMap(canonMapKeys(map), 'tankSnapshots'); var out = {}; var dropped = 0; oKeys(capped).forEach((d) => { var day = capped[d]; if (!day || typeof day !== 'object' || isArr(day)) { dropped += 1; return; } var nd = {}; oKeys(day).forEach((id) => { var row = day[id]; if (/^(0|[1-9]\d*)$/.test(id) && Number(id) > 0 && row && typeof row === 'object' && !isArr(row) && !alienId(row) && intOk(row.b, 0, 1e6) /* П28NS28-NS02 */ && intOk(row.w, 0, 1e6) && !(row.w != null && row.b != null && row.w > row.b) && (row.d == null || (isInt(row.d) && row.d >= 0 && (row.b == null || row.d <= 2e4 * row.b) && row.d <= 2e4 * 1e6))) nd[id] = row; else dropped += 1; }); out[d] = nd; }); if (dropped) warnings.push('tankSnapshots: отброшено невалидных строк ' + dropped); return out; };
@@ -531,9 +510,7 @@
     if (settingsBackupCleanMR && isArr(settingsBackupCleanMR.sessionBattles) && settingsBackupCleanMR.sessionBattles.length > 100) { warnings.push('settingsBackup.sessionBattles обрезан до 100 из ' + settingsBackupCleanMR.sessionBattles.length.toLocaleString('ru-RU')); /* DH2349D16-ZKR04 */ settingsBackupCleanMR.sessionBattles = settingsBackupCleanMR.sessionBattles.slice(-100); } /* DH1129D16-ZBU09 канон store 100, как exe */
     if (settingsBackupCleanMR) { ['sessionBattles', 'goals'].forEach((k) => { if (isArr(settingsBackupCleanMR[k])) { var beforeMR = settingsBackupCleanMR[k].length; settingsBackupCleanMR[k] = settingsBackupCleanMR[k].filter((r) => !alienId(r)); if (settingsBackupCleanMR[k].length < beforeMR) warnings.push('settingsBackup.' + k + ': отброшено строк чужого аккаунта ' + (beforeMR - settingsBackupCleanMR[k].length)); } });
       ['session', 'dailyGoals'].forEach((k) => { if (alienId(settingsBackupCleanMR[k])) { settingsBackupCleanMR[k] = null; warnings.push('settingsBackup.' + k + ': раздел чужого аккаунта отброшен'); } }); }
-    // П29QF29: верхний раздел пакета — те же поля, что settingsBackup
-    // (вход производителя или уже очищенный файл настроек); аккаунтные
-    // разделы без владельца/чужие не едут, предпочтения едут всегда.
+    // П29QF29: верхний раздел пакета — те же поля, что settingsBackup (вход производителя или очищенный файл настроек); аккаунтные разделы без владельца/чужие не едут, предпочтения едут всегда.
     var qfSrc = (k) => input[k] !== undefined ? input[k] : settingsBackupCleanMR ? settingsBackupCleanMR[k] : undefined;
     var qfAccOk = ownerIdNum != null;
     var qfDailyBase = qfAccOk && !alienId(qfSrc('dailyBase')) ? cleanDailyBaseQF(qfSrc('dailyBase')) : null;
@@ -610,7 +587,7 @@
     var warnCap = (field, before, after) => { if (typeof before !== 'number' || typeof after !== 'number' || before <= after) return; var namedZBU = 0; warnings.forEach((w) => { var mZBU = new RegExp('^' + field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ': отброшено [^0-9]*([0-9]+)').exec(w); if (mZBU) namedZBU += Number(mZBU[1]); var m2ZBU = new RegExp('^' + field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' обрезан до ([0-9][0-9\\s\\u00a0\\u202f]*) из ([0-9][0-9\\s\\u00a0\\u202f]*)').exec(w); if (m2ZBU) namedZBU += Number(m2ZBU[2].replace(/[^0-9]/g, '')) - Number(m2ZBU[1].replace(/[^0-9]/g, '')); /* DH2349D16-ZKR04 парсер понимает группировку */ }); var capDropZBU = before - after - namedZBU; if (capDropZBU > 0) warnings.push(field + ' обрезан/дедуплицирован до ' + after.toLocaleString('ru-RU') + ' из ' + (after + capDropZBU).toLocaleString('ru-RU')); /* DH2349D16-ZKR04 */ }; /* DH1129D16-ZBU04 уже названный отброс чужих/невалидных не называется обрезкой второй раз */
     var lenOf = (v) => isArr(v) ? v.length : null; var keysOf = (v) => v && typeof v === 'object' && !isArr(v) ? oKeys(v).length : null;
     warnCap('goals', lenOf(isArr(input.goals) ? input.goals : input.settingsBackup?.goals), lenOf(bundle.goals)); warnCap('watchlist', lenOf(isArr(input.watchlist) ? input.watchlist : input.settingsBackup?.watchlist), lenOf(bundle.watchlist)); warnCap('topTanks', lenOf(input.topTanks), lenOf(bundle.topTanks)); warnCap('battleHistory', lenOf(input.battleHistory), lenOf(bundle.battleHistory)); warnCap('replayFeed', lenOf(input.replayFeed), lenOf(bundle.replayFeed)); warnCap('sessionArchive', lenOf(input.sessionArchive), lenOf(bundle.sessionArchive)); warnCap('seasonArchive', lenOf(input.seasonArchive), lenOf(bundle.seasonArchive)); warnCap('replayArchive', lenOf(input.replayArchive), lenOf(bundle.replayArchive)); warnCap('achievements.list', lenOf(input.achievements?.list), lenOf(bundle.achievements?.list)); warnCap('playlist.picks', lenOf(input.playlist?.picks), lenOf(bundle.playlist?.picks)); warnCap('tracking.baseTanks', keysOf(input.tracking?.baseTanks), keysOf(bundle.tracking?.baseTanks)); warnCap('sessionTanksBase.tanks', keysOf(input.sessionTanksBase?.tanks), keysOf(bundle.sessionTanksBase?.tanks)); if (input.settingsBackup && bundle.settingsBackup) { warnCap('settingsBackup.sessionBattles', lenOf(input.settingsBackup.sessionBattles), lenOf(bundle.settingsBackup.sessionBattles)); warnCap('settingsBackup.goals', lenOf(input.settingsBackup.goals), lenOf(bundle.settingsBackup.goals)); warnCap('settingsBackup.watchlist', lenOf(input.settingsBackup.watchlist), lenOf(bundle.settingsBackup.watchlist)); }
-    // DH2304-AO3 + DH0844-CJ06: пакет влезает в кап импорта 32 МБ, какая бы коллекция ни раздулась.
+      // DH2304-AO3 + DH0844-CJ06: пакет влезает в кап импорта 32 МБ при раздутии коллекций.
     var sizeOf = () => {
       try { var json = JSON.stringify(bundle, null, 2); return typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(json).length : json.length; } catch (_e) { return 0; }
     };
@@ -625,37 +602,29 @@
       heavyFields.forEach((f) => { if (isArr(bundle[f])) bundle[f] = bundle[f].map(trimRow); });
       // П24BG-MT03: бои сессии внутри settingsBackup — та же тяжёлая коллекция.
       if (bundle.settingsBackup && isArr(bundle.settingsBackup.sessionBattles)) bundle.settingsBackup.sessionBattles = bundle.settingsBackup.sessionBattles.map(trimRow);
-      // ПDH0129D17-ZLS05: обрезка до 256 — по всему пакету глубиной, включая
-      // settingsBackup.settings/session/widgetLayout и вложенные объекты:
-      // предупреждение ниже описывает обрезку, которая реально была, а
-      // собственный пакет с раздутыми настройками влезает в кап импорта.
+      // ПDH0129D17-ZLS05: обрезка до 256 — по всему пакету глубиной, включая settingsBackup.settings/session/widgetLayout и вложенные объекты;
+      // предупреждение описывает реальную обрезку, раздутые настройки в кап импорта влезают.
       bundle = truncDeep(bundle, 256, 0);
       warnings.push('длинные строки пакета обрезаны до 256 символов ради лимита 32 МБ');
+      // П22QC1549: обрезка по виновнику размера — кандидат по байтам секции, не по числу записей: раздутые снимки ужимаются раньше лёгкого топа. Подпись называет отброшенный конец: топ/цели/вотчлист теряют хвост, хронологии и снимки — старейшие.
+      var bytesOfTrim = (v) => { try { return JSON.stringify(v).length; } catch (_e) { return 0; } };
+      var headKeepTrim = { topTanks: 'хвост рейтинга topTanks отброшен (сохранено начало топа)', goals: 'хвост списка goals отброшен (сохранено начало списка)', watchlist: 'хвост списка watchlist отброшен (сохранено начало списка)' };
       var guard = 0;
       while (sizeOf() > 31 * 1024 * 1024 && guard++ < 64) {
-        var biggest = null;
-        heavyFields.forEach((f) => { if (isArr(bundle[f]) && bundle[f].length > 1 && (!biggest || bundle[f].length > bundle[biggest].length)) biggest = f; });
+        var candTrim = [];
+        heavyFields.forEach((f) => { if (isArr(bundle[f]) && bundle[f].length > 1) candTrim.push({ kind: 'arr', name: f, bytes: bytesOfTrim(bundle[f]) }); });
         var sbBattles = bundle.settingsBackup && isArr(bundle.settingsBackup.sessionBattles) ? bundle.settingsBackup.sessionBattles : null; // П24BG-MT03
-        if (sbBattles && sbBattles.length > 1 && (!biggest || sbBattles.length > bundle[biggest].length)) { bundle.settingsBackup.sessionBattles = sbBattles.slice(Math.ceil(sbBattles.length / 2)); warnings.push('старейшие записи settingsBackup.sessionBattles отброшены ради лимита импорта 32 МБ'); continue; }
-        if (!biggest) break;
-        var keep = Math.ceil(bundle[biggest].length / 2); // топ/цели/вотчлист значимы с начала, история/архивы — с конца
-        bundle[biggest] = biggest === 'topTanks' || biggest === 'goals' || biggest === 'watchlist' ? bundle[biggest].slice(0, keep) : bundle[biggest].slice(bundle[biggest].length - keep);
-        warnings.push('старейшие записи ' + biggest + ' отброшены ради лимита импорта 32 МБ');
+        if (sbBattles && sbBattles.length > 1) candTrim.push({ kind: 'sb', name: 'settingsBackup.sessionBattles', bytes: bytesOfTrim(sbBattles) });
+        ['snapshots', 'tankSnapshots', 'masterySnapshots'].forEach((f) => { if (bundle[f] && typeof bundle[f] === 'object' && oKeys(bundle[f]).length > 1) candTrim.push({ kind: 'snap', name: f, bytes: bytesOfTrim(bundle[f]) }); });
+        if (!candTrim.length) break;
+        candTrim.sort((a, b) => b.bytes - a.bytes);
+        var pickTrim = candTrim[0];
+        if (pickTrim.kind === 'snap') { var datesTrim = oKeys(bundle[pickTrim.name]).sort(); datesTrim.slice(0, Math.ceil(datesTrim.length / 2)).forEach((d) => { delete bundle[pickTrim.name][d]; }); warnings.push('старейшие снимки ' + pickTrim.name + ' отброшены (сохранены новейшие даты) ради лимита импорта 32 МБ'); }
+        else if (pickTrim.kind === 'sb') { bundle.settingsBackup.sessionBattles = sbBattles.slice(sbBattles.length - Math.ceil(sbBattles.length / 2)); warnings.push('старейшие записи settingsBackup.sessionBattles отброшены (сохранён хвост — новейшие бои) ради лимита импорта 32 МБ'); }
+        else if (headKeepTrim[pickTrim.name]) { bundle[pickTrim.name] = bundle[pickTrim.name].slice(0, Math.ceil(bundle[pickTrim.name].length / 2)); warnings.push(headKeepTrim[pickTrim.name] + ' ради лимита импорта 32 МБ'); }
+        else { var arrTrim = bundle[pickTrim.name]; bundle[pickTrim.name] = arrTrim.slice(arrTrim.length - Math.ceil(arrTrim.length / 2)); warnings.push('старейшие записи ' + pickTrim.name + ' отброшены (сохранён хвост — новейшие) ради лимита импорта 32 МБ'); }
       }
-      var snapFields = ['snapshots', 'tankSnapshots', 'masterySnapshots']; guard = 0;
-      while (sizeOf() > 31 * 1024 * 1024 && guard++ < 64) {
-        var trimmedSnap = false;
-        snapFields.forEach((f) => {
-          var dates = bundle[f] && typeof bundle[f] === 'object' ? oKeys(bundle[f]).sort() : [];
-          if (dates.length > 1) { dates.slice(0, Math.ceil(dates.length / 2)).forEach((d) => { delete bundle[f][d]; }); trimmedSnap = true; }
-        });
-        if (!trimmedSnap) break;
-        warnings.push('старейшие снимки отброшены ради лимита импорта 32 МБ');
-      }
-      // ПDH0129D17-ZLS05: если и после 256 пакет велик (много ключей/записей),
-      // строки ужимаются дальше, затем отбрасываются крупнейшие записи карт
-      // и половины длиннейших массивов — с честным предупреждением, а не
-      // неимпортируемый собственный экспорт молча.
+      // ПDH0129D17-ZLS05: если и после 256 пакет велик (много ключей/записей), строки ужимаются дальше, затем отбрасываются крупнейшие записи карт и половины длиннейших массивов — с честным предупреждением.
       [64, 16].forEach((capZLS) => { if (sizeOf() > 31 * 1024 * 1024) { bundle = truncDeep(bundle, capZLS, 0); warnings.push('длинные строки пакета дополнительно обрезаны до ' + capZLS + ' символов ради лимита 32 МБ'); } });
       guard = 0;
       while (sizeOf() > 31 * 1024 * 1024 && guard++ < 64) {
@@ -665,11 +634,11 @@
         var arraysZLS = [];
         oKeys(bundle).forEach((f) => { if (isArr(bundle[f]) && bundle[f].length > 1) arraysZLS.push([bundle, f, f]); });
         if (bundle.settingsBackup && typeof bundle.settingsBackup === 'object') oKeys(bundle.settingsBackup).forEach((f) => { if (isArr(bundle.settingsBackup[f]) && bundle.settingsBackup[f].length > 1) arraysZLS.push([bundle.settingsBackup, f, 'settingsBackup.' + f]); });
-        var bestMapZLS = null;
-        mapsZLS.forEach((pair) => { if (!bestMapZLS || oKeys(pair[0]).length > oKeys(bestMapZLS[0]).length) bestMapZLS = pair; });
-        var bestArrZLS = null;
-        arraysZLS.forEach((tri) => { if (!bestArrZLS || tri[0][tri[1]].length > bestArrZLS[0][bestArrZLS[1]].length) bestArrZLS = tri; });
-        if (bestMapZLS && (!bestArrZLS || oKeys(bestMapZLS[0]).length >= bestArrZLS[0][bestArrZLS[1]].length)) {
+        var bestMapZLS = null; var bestMapBytesZLS = -1; // П22QC1549: крупнейший по байтам, не по числу записей
+        mapsZLS.forEach((pair) => { var bMapZLS = bytesOfTrim(pair[0]); if (bMapZLS > bestMapBytesZLS) { bestMapBytesZLS = bMapZLS; bestMapZLS = pair; } });
+        var bestArrZLS = null; var bestArrBytesZLS = -1;
+        arraysZLS.forEach((tri) => { var bArrZLS = bytesOfTrim(tri[0][tri[1]]); if (bArrZLS > bestArrBytesZLS) { bestArrBytesZLS = bArrZLS; bestArrZLS = tri; } });
+        if (bestMapZLS && (!bestArrZLS || bestMapBytesZLS >= bestArrBytesZLS)) {
           var keysZLS = oKeys(bestMapZLS[0]).map((k) => { var sz = k.length; try { sz += JSON.stringify(bestMapZLS[0][k]).length; } catch (_e) { sz += 0; } return [k, sz]; }).sort((a, b) => b[1] - a[1]);
           var dropZLS = Math.max(1, Math.ceil(keysZLS.length / 4));
           for (var diZLS = 0; diZLS < dropZLS; diZLS++) delete bestMapZLS[0][keysZLS[diZLS][0]];
@@ -678,8 +647,10 @@
         }
         if (!bestArrZLS) break;
         var arrZLS = bestArrZLS[0][bestArrZLS[1]];
-        bestArrZLS[0][bestArrZLS[1]] = arrZLS.slice(Math.ceil(arrZLS.length / 2));
-        warnings.push('старейшие записи ' + bestArrZLS[2] + ' отброшены ради лимита импорта 32 МБ');
+        // П22QC1549: направление/подпись по факту: значимые с начала списки теряют хвост, остальные начало; «старейшие» здесь не заявляются.
+        var headZLS = !!headKeepTrim[bestArrZLS[2]] || /\.(goals|watchlist)$/.test(bestArrZLS[2]);
+        if (headZLS) { bestArrZLS[0][bestArrZLS[1]] = arrZLS.slice(0, Math.ceil(arrZLS.length / 2)); warnings.push('хвост списка ' + bestArrZLS[2] + ' отброшен (сохранено начало списка) ради лимита импорта 32 МБ'); }
+        else { bestArrZLS[0][bestArrZLS[1]] = arrZLS.slice(arrZLS.length - Math.ceil(arrZLS.length / 2)); warnings.push('начало списка ' + bestArrZLS[2] + ' отброшено (сохранён хвост списка) ради лимита импорта 32 МБ'); }
       }
       if (sizeOf() > 32 * 1024 * 1024) warnings.push('пакет всё равно больше 32 МБ: импорт такого файла будет отклонён');
     }
@@ -697,14 +668,12 @@
     if (bundle.settingsBackup && Array.isArray(bundle.settingsBackup.exportWarnings)) warnings.push.apply(warnings, bundle.settingsBackup.exportWarnings); /* П29RO29-RO03 */ if (warnings.length) bundle.exportWarnings = [...new Set(warnings)];
     return scrubExactOG(bundle, liveSecretsOG, 0); /* П28OG28DH-OG01 верхний раздел пакета — та же дословная чистка, что файл настроек */
   }
-  // validateImportBundle — в p1-features-core6.js дословно; сюда передаются stripBundleSecrets/cleanSettingsBackup родителя, логика
-  // вырезания секретов не дублируется (как exe core6).
+  // validateImportBundle — в p1-features-core6.js дословно; stripBundleSecrets/cleanSettingsBackup передаются отсюда, логика секретов не дублируется.
   var validateImportBundleCore6 = Core6.validateImportBundle;
   var validateImportBundle = (doc) => validateImportBundleCore6(doc, stripBundleSecretsInner, cleanSettingsBackup);
   function metaReport(specs, names) {
     // HN07-230: версия — только безопасный токен, не разметка в note/version.
-    // ПDH0949-YB09: версия не выдумывается — нет версии, честно null
-    // и подпись без цифры; дата таблицы показывается, если есть.
+    // ПDH0949-YB09: версия не выдумывается — нет версии, честно null и подпись без цифры; дата таблицы показывается при наличии.
     var versionText =
       specs &&
       (typeof specs.version === 'string' || typeof specs.version === 'number') &&
@@ -779,10 +748,8 @@
     if (!isNum(v)) v = 0;
     return mMin(len - 1, mMax(0, Math.floor(v * len)));
   }
-  // DH0514-AU9/AU2/AU6/AU8: tankId — только положительное число/числовая
-  // строка (мусор не танк, дубли миксера шанс не двоят); вопрос — с
-  // подсказкой из реальных данных ответа и локализацией ru/en/uk;
-  // прошлый ответ не повторяется подряд при наличии альтернативы.
+  // DH0514-AU9/AU2/AU6/AU8: tankId — только положительное число/числовая строка (мусор не танк, дубли шанс не двоят); вопрос с подсказкой из реальных данных
+  // ответа, локализация ru/en/uk; прошлый ответ подряд не повторяется при наличии альтернативы.
   function validTankId(v) { return (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) || (typeof v === 'string' && /^\d+$/.test(v.trim()) && Number.isSafeInteger(Number(v.trim())) && Number(v.trim()) > 0); } /* ПDH2346D16-ZKQ06 id танка — только положительное целое */
   function tankIdKey(v) { return String(Number(String(v).trim())); }
   function mixerPick(tankIds, rng) {
@@ -817,11 +784,8 @@
     if (list.length < 3) return { available: false, note: qTxt.need }; // MAXE-03a-230
     var r = typeof rng === 'function' ? rng : Math.random;
     var answerPool = opts && validTankId(opts.excludeId) && list.length > 3 ? list.filter((t) => tankIdKey(t.tankId) !== tankIdKey(opts.excludeId)) : list;
-    // B17-230: подсказка не должна подходить двум вариантам сразу
-    // (одинаковые уровень/тип/урон/винрейт/бои = чистая угадайка).
-    // Ответ перебирается от случайного старта; дистракторы с той же
-    // сигнатурой подсказки не берутся. Нет однозначного раунда —
-    // честно available:false, а не неиграбельный вопрос.
+    // B17-230: подсказка не подходит двум вариантам сразу (одинаковые уровень/тип/урон/винрейт/бои — угадайка). Ответ перебирается от случайного старта,
+    // дистракторы с той же сигнатурой не берутся; нет однозначного раунда — честно available:false.
     var clueSig = (t) => [t.tier, qTxt.types[t.type] ? t.type : null, t.damage, t.winrate == null ? null : Math.round(t.winrate * 10) / 10, t.battles].join('|'); /* ПDH2346D16-ZKQ05 названный в вопросе уровень — часть подсказки: одинаковые варианты раунд не дают */
     var startAt = rngIndex(r, answerPool.length);
     var answer = null, pool = null;
@@ -841,9 +805,7 @@
     var optionRows = options.map((t) => ({ tankId: t.tankId, name: nameCounts[String(t.name).trim().toLowerCase()] > 1 ? t.name + ' (ID ' + t.tankId + ')' : t.name, tier: t.tier }));
     var clueParts = [];
     if (answer.type && qTxt.types[answer.type]) clueParts.push(qTxt.types[answer.type]);
-    // FP01-230: числа подсказки — по локали языка викторины: разделитель
-    // процента, группировка тысяч и склонение боёв (en не получает «61,9%»
-    // и «1 battles», ru/uk — «1 боёв/боїв»).
+    // FP01-230: числа подсказки — по локали викторины: разделитель процента, группировка тысяч, склонение боёв (en без «61,9%» и «1 battles», ru/uk без «1 боёв/боїв»).
     var qLocale = qLang === 'en' ? 'en-US' : qLang === 'uk' ? 'uk-UA' : 'ru-RU';
     var qGroup = (v) => v.toLocaleString(qLocale);
     var qBattlesWord = (n) => {

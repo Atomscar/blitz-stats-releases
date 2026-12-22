@@ -118,17 +118,12 @@
     if (kind === 'goal' && canon.indexOf('goal:') === 0) canon = canon.slice(5); // только goal: win/streak ключи в store исторически с префиксом вида
     return kind + ':' + canon;
   }
-  // П21UNM232: ключ празднования несёт владельца (ID+регион): чужой занятый
-  // ключ не глушит празднование нового владельца, свой не двоится.
-  function ownerCelebrationKey(ownerId, region, key) {
-    var id = cleanKeyPart(ownerId == null ? '' : ownerId);
-    var reg = cleanKeyPart(region == null ? '' : region)
-      .toLowerCase()
-      .replace(/^com$/, 'na');
-    var k = cleanKeyPart(key == null ? '' : key);
-    if (!/^\d+$/.test(id) || ['eu', 'na', 'asia', 'ru'].indexOf(reg) < 0 || !k) return '';
-    return 'acc:' + id + ':' + reg + ':' + k;
-  }
+  // П21UNM232: ключ празднования несёт владельца (ID+регион).
+  // biome-ignore format: компактно (ratchet модуля)
+  function ownerCelebrationKey(ownerId, region, key) { var id = cleanKeyPart(ownerId == null ? '' : ownerId); var reg = cleanKeyPart(region == null ? '' : region).toLowerCase().replace(/^com$/, 'na'); var k = cleanKeyPart(key == null ? '' : key); return /^\d+$/.test(id) && ['eu', 'na', 'asia', 'ru'].indexOf(reg) >= 0 && k ? 'acc:' + id + ':' + reg + ':' + k : ''; }
+  // П22MAIN232: ключ владельца + legacy-дубль без владельца (вынос из main).
+  // biome-ignore format: компактно (ratchet модуля)
+  function prepareCelebrationKey(celebrated, kind, key, ownerId, region) { var ownerKey = ownerCelebrationKey(ownerId, region, key); if (!ownerKey) return { key: '', legacyDuplicate: false }; return { key: ownerKey, legacyDuplicate: !!(celebrated && typeof celebrated === 'object' && isCelebrated(celebrated, kind, key)) }; }
   // HQ14: claim-значение 'false'/'0'/'off' — не отпраздновано.
   function validClaimValue(v) {
     if (v === true) return true;
@@ -630,6 +625,7 @@
     return enc(v);
   }
 
+  // biome-ignore format: компактно (ratchet модуля)
   return Object.freeze({
     BLITZ_CONFETTI_COLORS: BLITZ_CONFETTI_COLORS,
     CELEBRATION_KINDS: CELEBRATION_KINDS,
@@ -639,19 +635,9 @@
     eachSafe: eachSafe,
     safeSave: safeSave,
     canonicalKeyPart: canonicalKeyPart,
-    ownerCelebrationKey: ownerCelebrationKey, // П21UNM232
-    eventKey: eventKey,
-    validEventKey: validEventKey,
-    validNowIso: validNowIso,
-    cleanLabel: cleanLabel,
-    isCelebrated: isCelebrated,
-    claimCelebration: claimCelebration,
-    markCelebratedSilent: markCelebratedSilent,
-    unclaimCelebration: unclaimCelebration,
-    reducedMotionOn: reducedMotionOn,
-    burstsFor: burstsFor,
-    strictGoalNum: strictGoalNum,
-    canonicalIdKey: canonicalIdKey,
-    canonicalJson: canonicalJson,
+    ownerCelebrationKey: ownerCelebrationKey, prepareCelebrationKey: prepareCelebrationKey, // П21UNM232
+    eventKey, validEventKey, validNowIso, cleanLabel,
+    isCelebrated, claimCelebration, markCelebratedSilent, unclaimCelebration, reducedMotionOn, burstsFor,
+    strictGoalNum, canonicalIdKey, canonicalJson,
   });
 });

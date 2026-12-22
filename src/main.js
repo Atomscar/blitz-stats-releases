@@ -1,17 +1,10 @@
-// Blitz Stats — Electron main process: framed full window + frameless widget.
-// OTA: electron-updater, единственный канал GitHub (DIRECT_UPDATE_BASE, /latest.yml);
-// Muse-discovery удалён (dev-security P0). Отозванные ключи — REVOKED_KEYS_URL.
-// Self-update только у NSIS; portable — ручная загрузка. API-ключ вводит пользователь.
+// Blitz Stats — Electron main process: framed full window + frameless widget. OTA: electron-updater, единственный канал GitHub (DIRECT_UPDATE_BASE, /latest.yml); Muse-discovery удалён (dev-security P0). Отозванные ключи — REVOKED_KEYS_URL. Self-update только у NSIS; portable — ручная загрузка. API-ключ вводит пользователь.
 'use strict';
-// ПКАТЧ230: пустой catch запрещён — каждая проглоченная ошибка считается здесь и видна в диагностике (diagCounters.swallowedErrors), лог —
-// первая и каждая сотая, только имя ошибки: message может нести URL с ключом, его не логируем. Счётчик пустых catch в main/index держит
-// tools/catch-ratchet.test.cjs (только вниз).
+// ПКАТЧ230: пустой catch запрещён — каждая проглоченная ошибка считается здесь и видна в диагностике (diagCounters.swallowedErrors), лог — первая и каждая сотая, только имя ошибки: message может нести URL с ключом, его не логируем. Счётчик пустых catch в main/index держит tools/catch-ratchet.test.cjs (только вниз).
 let swallowedErrorCount = 0;
 let swallowedLogging = false;
 function noteSwallowedError(err) {
-  // П28KT28-KY02: обработчик catch сам не бросает (бросающий геттер name,
-  // бросающий console.log) и флаг лога сбрасывается всегда — иначе лог
-  // проглоченных ошибок глохнет до конца процесса.
+  // П28KT28-KY02: обработчик catch сам не бросает (бросающий геттер name, бросающий console.log) и флаг лога сбрасывается всегда — иначе лог проглоченных ошибок глохнет до конца процесса.
   try {
     swallowedErrorCount += 1;
     if (swallowedLogging || (swallowedErrorCount !== 1 && swallowedErrorCount % 100 !== 0)) return;
@@ -23,37 +16,27 @@ function noteSwallowedError(err) {
 }
 // ПBF16-230: модули main-процесса отмечают проглоченные ошибки сюда.
 globalThis.__blitzNoteSwallowed = noteSwallowedError;
-// П23CO-HR02: buyer-audit — один слушатель ошибок на окно (guard
-// __errsInstalled), между сценариями только сброс массива: одна ошибка
-// записывается один раз, а не по числу прошедших сценариев.
+// П23CO-HR02: buyer-audit — один слушатель ошибок на окно (guard __errsInstalled), между сценариями только сброс массива: одна ошибка записывается один раз, а не по числу прошедших сценариев.
 const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = true; window.__errs=[]; window.addEventListener('error', function(e){ window.__errs.push(String(e.message||e.error||e) + ' @@ ' + ((e.error && e.error.stack) || '').split(String.fromCharCode(10)).slice(0,3).join(' | ')); }); } else { window.__errs = []; } 'ok'";
-// 2.2.6 (D-M1, R-PERF-02): отсчёт запуска — от загрузки модуля.
-// QO29 (QO2154-01): вычистка BLITZ_* в packaged — ДО compile cache:
-// enableNodeCompileCache читает BLITZ_DISABLE_COMPILE_CACHE, чужой env
-// покупателя не должен действовать раньше гейта (повторная вычистка ниже
-// идемпотентна и страхует остальные чтения).
+// 2.2.6 (D-M1, R-PERF-02): отсчёт запуска — от загрузки модуля. QO29 (QO2154-01): вычистка BLITZ_* в packaged — ДО compile cache: enableNodeCompileCache читает BLITZ_DISABLE_COMPILE_CACHE, чужой env покупателя не должен действовать раньше гейта (повторная вычистка ниже идемпотентна и страхует остальные чтения).
 const BLITZ_E2E_MODE = process.env.BLITZ_E2E === '1'; const WIDGET_EMPTY_HOOK = process.env.BLITZ_TEST_WIDGET_EMPTY === '1' ? '1' : undefined; // Ф45-B/Ф57-P: оба флага — точное '1', захват ДО вычистки BLITZ_* ниже, дальше только константы; env в packaged вычищается как раньше. E2E гасит фоновую сеть/updater/трей/диалоги и гарантирует окно; WIDGET_EMPTY — единственный allowlist testOverride в packaged (smoke установленного exe, свежий store), адреса/ключи не открывает.
 try { const __appQO = require('electron').app; if (__appQO?.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
 const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('node:path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
-// 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова
-// зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
+// 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
 try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) { noteSwallowedError(e);}
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } // ПБК2-230+Ф23-C: packaged вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) до чтений/модулей: BLITZ_TEST_* и BLITZ_PERF/BLITZ_SHOTS у покупателя не действуют, dev/xvfb хуки сохраняются; одна строка — main не растёт
 const path = require('node:path');
 const fs = require('node:fs');
-// Распил main.js порция 1 (2.3.0): чистые функции/константы — в
-// main-core230.js, имена в main прежние (деструктуризация).
+// Распил main.js порция 1 (2.3.0): чистые функции/константы — в main-core230.js, имена в main прежние (деструктуризация).
 const { safeFilePart, escapeHtmlText, plural, localAchPath, ACH_IMG_FALLBACK, achNameRu, achDescRu, FULL_W, FULL_H, WIDGET_H, WIDGET_SIZES, WIDGET_SCALE_MIN, WIDGET_SCALE_MAX, clampWidgetScale, scaledWidgetSize, WIDGET_ROW_DEFS, WIDGET_ROW_IDS,
   defaultWidgetRows, normalizeWidgetRows, visibleWidgetRows, widgetGridPos, nearestGridCell, clampWidgetPos, clampWidgetPosNearest, clampWidgetPosForDisplay, SYSTEM32_DIR, POWERSHELL_EXE, DAY_MS, WIDGET_RESTART_LIMIT, WIDGET_RESTART_WINDOW_MS, WIDGET_RESTART_DELAYS_MS, widgetRestartDecision, sessionStreak,
   GAME_DAY_HOUR, gameDayStr, gameDayShift, isStoreLike, assignStoreSafe, pruneUnknownStoreFields, STORE_SCHEMA_VERSION, migrateStore, wgApiErrorMessage, wgApiBodyError, classifyApiError, API_ERROR_KIND_TEXT, mapApiErrorKindToNew, apiErrorNewKind, STATS_RETRY_DELAYS_MS, WG_RATE_LIMIT_DELAYS_MS, jitteredDelay, fmtIntLang, fmtPctLang, battlesWordLang, winsWordLang } = require('./main-core230.js'); // П23AB-BR01/BR02
-// Распил main.js порция 2 (2.3.0): чистые функции/константы — в
-// main-core2-230.js, имена в main прежние (деструктуризация).
+// Распил main.js порция 2 (2.3.0): чистые функции/константы — в main-core2-230.js, имена в main прежние (деструктуризация).
 const { lazyRequire, isAllowedAuthNavigation, SNAPSHOT_KEEP_DAYS, BATTLE_HISTORY_KEEP_DAYS, BATTLE_HISTORY_MAX_ENTRIES, fmtLogArg, sessionMetricBase, RECENT_OPTIONS, TANK_PROFILE_FIELDS, tankIconId, blitzkitTankIconExe, coalesceSearch, RATED_LEAGUE_RU, buildCareer,
   goalCurrentValue, normalizeGoal, normalizeAchImage, cleanAchName, classifyError, masteryFromAchievements, masteryFromTankRecord, strictMasteryMark, masteryDiagShape, blitzkitTankIcon, trackingTotals, deltaField, TRACK_STAT_KEYS, DEFAULT_TRACKING_COLUMNS, AVERAGES_TTL_MS, BLITZKIT_AVERAGES_URL, averagesToCompact,
   averagesFromCompact, pruneTankSnapshots, DIRECT_UPDATE_BASE, REVOKED_KEYS_URL, AI_PROVIDERS, cleanAiText, duoSideTotals, BOOLEAN_CHANNELS, channelAllowedForWindow, rejectedSettingsFields, isPlainObj } = require('./main-core2-230.js');
-// Распил main.js порция 3 (2.3.0): чистые функции/константы — в
-// main-core3-230.js, имена в main прежние (деструктуризация).
+// Распил main.js порция 3 (2.3.0): чистые функции/константы — в main-core3-230.js, имена в main прежние (деструктуризация).
 const { eventOrderMonitor, inputJournal, eventLoopDelay, eventLoopDelaySummary, perfMark, protoArgs, pendingDeepLinks, isPortableExe, recoveryNotices,
   noteRecovery, ERROR_LOG_MAX_BYTES, errorLogSuppressor, guardedDialog, guardedMessageBox, dialogCancelResult, widgetAutoCompact, widgetWidth, storeMutationJournal, KEY_ENC_PREFIX,
   keyEncFailedBySlot, cachedSecretEncs, STORE_SIZE_LIMIT_BYTES, STORE_WRITE_DEBOUNCE_MS, atomicFallbackLog, ERROR_REPORT_URL, AI_GATEWAY_URL, aiExact,
@@ -72,11 +55,7 @@ const P1Features = lazyRequire('./renderer/p1-features.js'); // п.304: WN8/пр
 const GameFeatures = lazyRequire('./renderer/game-features.js'); // пакет 5б: одна копия с рендерером (корневой дубль удалён) // 2.2.5 (P1): streaks/tilt, карты/режимы из реплеев, hall of fame — общий модуль с сайтом
 const TankSpecs = lazyRequire('./renderer/tank-specs.js'); // пакет 5б: одна копия с рендерером (корневой дубль удалён) // 2.2.5 (P1): базовые ТТХ 724 танков из файлов игры 11.22 — Tankopedia-лайт
 const ReplayParser = lazyRequire('./replay-parser.js'); // 2.2.5 (P1, п.59–60): чистый парсер .wotbreplay (порт wotbreplay-parser, MIT) — карты/режимы/взвод/кредиты только из реплеев
-// 2.2.6 (D-M1, Q02): Discord — ОПЦИОНАЛЬНЫЙ модуль: если файл повреждён/недоступен, приложение работает без Rich Presence, а не падает при
-// запуске. Заглушка повторяет интерфейс discord-rpc.js (createDiscordPresence + DISCORD_SETUP): status() возвращает те же поля {enabled,
-// hasClientId, installed, connected}, что и настоящий модуль (рендерер читает hasClientId / installed, renderer/index.html:2908,3101), а
-// opts.getEnabled / getClientId учитываются — иначе в fallback-пути UI всегда показывал бы «Client ID не задан», даже когда он задан.
-// installed=false — честно: библиотека в этом пути недоступна. DISCORD_SETUP — та же инструкция, что в discord-rpc.js.
+// 2.2.6 (D-M1, Q02): Discord — ОПЦИОНАЛЬНЫЙ модуль: если файл повреждён/недоступен, приложение работает без Rich Presence, а не падает при запуске. Заглушка повторяет интерфейс discord-rpc.js (createDiscordPresence + DISCORD_SETUP): status() возвращает те же поля {enabled, hasClientId, installed, connected}, что и настоящий модуль (рендерер читает hasClientId / installed, renderer/index.html:2908,3101), а opts.getEnabled / getClientId учитываются — иначе в fallback-пути UI всегда показывал бы «Client ID не задан», даже когда он задан. installed=false — честно: библиотека в этом пути недоступна. DISCORD_SETUP — та же инструкция, что в discord-rpc.js.
 let DiscordRPC;
 try { DiscordRPC = require('./discord-rpc.js'); } catch (e) { DiscordRPC = { DISCORD_SETUP: ['1. Открой сайт Discord для разработчиков и нажми «New Application».', '2. Имя — «Blitz Stats». Сохрани, скопируй Application ID (это Client ID).', '3. Слева «Rich Presence» → «Art Assets»: загрузи картинку-логотип (ключ: blitz_logo, до 300 ассетов бесплатно).', '4. Вставь Client ID в настройки Blitz Stats (поле «Discord Client ID») и включи Rich Presence.', '5. Discord должен быть запущен на том же ПК. Без Discord статус просто не показывается — ошибки нет.'].join('\n'), createDiscordPresence: (opts) => { const o = opts && typeof opts === 'object' ? opts : {}; const safeStub = (fn, fb) => { try { return typeof fn === 'function' ? fn() : fb; } catch (e) { return fb; } }; const getEnabled = () => { try { return o.getEnabled; } catch (e) { return null; } }; const getClientId = () => { try { return o.getClientId; } catch (e) { return null; } }; return { status: () => ({ enabled: safeStub(getEnabled(), false) === true, hasClientId: /^[1-9]\d{16,19}$/.test(typeof safeStub(getClientId(), '') === 'string' ? safeStub(getClientId(), '').trim() : ''), installed: false, connected: false, reconnecting: false, setFailed: false }), update: () => ({ ok: false, reason: 'not-installed' }), start: async () => ({ ok: false, reason: 'not-installed' }), stop: async () => ({ ok: true, already: true }), buildActivity: () => ({ details: 'World of Tanks Blitz', state: 'Blitz Stats', largeImageKey: 'blitz_logo', largeImageText: 'Blitz Stats', smallImageKey: undefined, startTimestamp: undefined, instance: false }), DISCORD_SETUP: '' }; } /* DH1304D16-ZDC03 заглушка повторяет контракт discord-rpc: строгий enabled, snowflake, setFailed */ }; try { console.log('[discord] модуль недоступен, Rich Presence отключён: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2);} } // 2.2.6 (№3): Discord Rich Presence — без Client ID честно отключён
 const Hotkeys = lazyRequire('./hotkeys.js'); // 2.2.6 (№4): горячие клавиши виджета, по умолчанию Ctrl+Shift+B
@@ -92,8 +71,7 @@ try {
 } catch (e) { /* линт не роняет приложение */ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
 function uiLang() { return SectionA.normalizeLang(store?.settings?.language); }
 const trU = (k) => SectionA.translate(uiLang(), k); // П25CM-PR03: диалоги main на языке интерфейса, как трей
-// П23BF-FA04: задачи jump list строятся по текущему языку; регистрация —
-// при старте и повторно при смене языка интерфейса (без перезапуска).
+// П23BF-FA04: задачи jump list строятся по текущему языку; регистрация — при старте и повторно при смене языка интерфейса (без перезапуска).
 let jumpListOk = null;
 function setJumpListForLang() { try { if (process.platform === 'win32' && app.setJumpList && !process.defaultApp && !isPortableExe()) jumpListOk = app.setJumpList(jumpListTasks()) === true; } catch (e) { jumpListOk = false; noteSwallowedError(e); } } /* ПDH0509D16-VQ07 единый живой jump list */
 function jumpListTasks() {
@@ -107,7 +85,7 @@ function jumpListTasks() {
 function aiAnswerLang() { return { ru: 'по-русски', en: 'in English', uk: 'українською' }[uiLang()]; }
 function wgLanguage() { return uiLang(); }
 const SectionA3 = lazyRequire('./section-a3.js');
-const SectionA4 = require('./section-a4.js'); const A12Main = lazyRequire('./section-a12-main.js'); // П7 А12 п.135–151
+const SectionA4 = require('./section-a4.js'); const { decodeImportTextBuffer } = require('./section-a4-core6.js'); // ПBQ-GA02 декодер импорта в core6 (ratchet main) const A12Main = lazyRequire('./section-a12-main.js'); // П7 А12 п.135–151
 const SectionP6 = lazyRequire('./renderer/section-p6.js'); const Charts228 = lazyRequire('./renderer/charts228.js'); const Pt228 = lazyRequire('./renderer/pt228.js'); const Pe228 = lazyRequire('./renderer/pe228.js'); const Pek228 = lazyRequire('./renderer/pek228.js'); const Pd228 = require('./renderer/pd228.js'); // ПД: подтверждения разрушительных действий + сброс виджета (renderer/pd228.js в build.files) // ПЭК экономика аккаунта (renderer/pek228.js в build.files) // ПЭ покрытие ТТХ (renderer/pe228.js в build.files) // ПТ таблица техники: колонки/пилюли/честные тоталы (renderer/pt228.js в build.files) // П6 №119-123,132-134; ПГ графики (renderer/**/* в build.files)
 const P6Main = require('./section-p6-main.js'); const Resilience230 = require('./resilience230.js'); /* DH0944D16-ZAC01/ZAC03 реестр буфера main */ const A13Main = lazyRequire('./section-a13-main.js'); const PermissionPolicy230 = require('./permission-policy230.js'); try { app.on('session-created', (ses) => { try { PermissionPolicy230.installPermissionPolicy(ses); } catch (e) { noteSwallowedError(e); } }); app.__blitzPermissionHook = true; } catch (e) { noteSwallowedError(e); } /* ZDP02 флаг после регистрации хука */ try { app.on('select-client-certificate', (event, _wc, url, _list, callback) => { event.preventDefault(); try { logAppError('ERROR', '[net] клиентский сертификат запрошен (' + (() => { try { return new URL(String(url)).host; } catch (_e) { return '—'; } })() + '), предъявление отклонено: приложение сертификаты пользователя не предъявляет'); } catch (e) { noteSwallowedError(e); } callback(); }); app.on('login', (event, _wc, _details, authInfo, callback) => { event.preventDefault(); const hostZAR = String((authInfo?.host) || '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 160); const isProxyZAR = !!(authInfo?.isProxy); const msgZAR = isProxyZAR ? 'Прокси требует аутентификацию (proxy-auth' + (hostZAR ? ': ' + hostZAR : '') + ') — Blitz Stats пароль прокси не запрашивает и не хранит. Настройте доступ в системном прокси или обратитесь к администратору сети.' : 'Сервер требует базовую аутентификацию' + (hostZAR ? ' (' + hostZAR + ')' : '') + ' — Blitz Stats учётные данные не запрашивает и не хранит.'; try { logAppError('ERROR', '[net] ' + (isProxyZAR ? 'proxy-auth' : 'server-auth') + ' отклонена без запроса пароля: ' + (hostZAR || '—')); } catch (e) { noteSwallowedError(e); } try { store.lastApiError = { at: new Date().toISOString(), message: msgZAR }; broadcast(); } catch (e) { noteSwallowedError(e); } callback(); }); } catch (e) { noteSwallowedError(e); } /* DH1009D16-ZAR01/ZAR05 deny-by-default: сертификат не предъявляется, basic/proxy-auth честно названа без сбора пароля */ // фаза23-F №1204: deny-by-default разрешения на каждой сессии с момента создания, до окон/контента; main не растёт // П8 А13 п.152-156: OCR-попап/онбординг/own-WN8, main не растёт
 let p6svcCache = null;
@@ -119,9 +97,7 @@ const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null;
       const shapeOk = (o) => !!(o && typeof o === 'object' && !Array.isArray(o) && o.settings && typeof o.settings === 'object' && Number.isInteger(o.schemaVersion));
       if (shapeOk(store)) return false;
       if (fs.statSync(storePath + '.bak').size > 64 * 1024 * 1024) throw new Error('store.json.bak: too large');
-      // П27HB-XP02: self-heal восстановление тем же строгим путём, что
-      // обычная загрузка: parseJsonBom (дубли ключей), verifyChecksum,
-      // диапазон схемы — подменённая копия не запечатывается новой суммой.
+      // П27HB-XP02: self-heal восстановление тем же строгим путём, что обычная загрузка: parseJsonBom (дубли ключей), verifyChecksum, диапазон схемы — подменённая копия не запечатывается новой суммой.
       const bak = readJsonFileCappedSync(storePath + '.bak', 64 * 1024 * 1024);
       if (!isStoreLike(bak)) throw new Error('store.json.bak: not store-like');
       if (Stability.verifyChecksum(bak).reason === 'mismatch') throw new Error('store.json.bak: checksum mismatch');
@@ -182,34 +158,20 @@ const { spawn } = require('node:child_process'); // nosemgrep: blitz-no-shell-op
 const os = require('node:os');
 const { autoUpdater } = require('electron-updater');
 const parseJsonSafe = (s) => { try { return JSON.parse(s); } catch (_e) { return null; } }; const parseJsonOrThrow = (s) => { const v = parseJsonSafe(s); if (v === null && String(s).trim() !== 'null') throw new Error('json-parse'); return v; }; const testJson = parseJsonOrThrow; // ППЕРФ230: битый JSON сети/файла — null/честный throw теста, не сырой SyntaxError
-// 2.2.6 (D-M1, Q02): тестовый режим (любой BLITZ_TEST_*) — диалоги об ошибках и перезагрузке в нём не показываются, чтобы автотесты под
-// xvfb не висели в ожидании клика.
+// 2.2.6 (D-M1, Q02): тестовый режим (любой BLITZ_TEST_*) — диалоги об ошибках и перезагрузке в нём не показываются, чтобы автотесты под xvfb не висели в ожидании клика.
 function isTestMode() { try { return BLITZ_E2E_MODE || (!app.isPackaged && Object.keys(process.env).some((k) => k.indexOf('BLITZ_TEST') === 0)); } catch (e) { return BLITZ_E2E_MODE; } } /* Ф45-B: в e2e модальные диалоги/отчёты подавлены тем же гейтом; адреса/ключи по-прежнему только testOverride вне packaged */ /* DH1926D16-ZHM02 тестовый режим в packaged не включается средой */
-// DH1714-LO02–LO04 + Ф57-P: единый гейт тестовых env-переопределений:
-// вне packaged — все, в packaged поименно только BLITZ_TEST_WIDGET_EMPTY
-// (захваченная константа, точное '1', smoke установленного exe); адреса,
-// ключи и mock-режимы в packaged по-прежнему undefined, env вычищен.
+// DH1714-LO02–LO04 + Ф57-P: единый гейт тестовых env-переопределений: вне packaged — все, в packaged поименно только BLITZ_TEST_WIDGET_EMPTY (захваченная константа, точное '1', smoke установленного exe); адреса, ключи и mock-режимы в packaged по-прежнему undefined, env вычищен.
 function testOverride(name) { return app.isPackaged ? (name === 'BLITZ_TEST_WIDGET_EMPTY' ? WIDGET_EMPTY_HOOK : undefined) : process.env[name]; }
 function setTestOverride(name, value) { if (!app.isPackaged) process.env[name] = value; } /* DH1926D16-ZHM02 запись тестового env в packaged запрещена */
 function aiGatewayUrl() { return testOverride('BLITZ_TEST_AI_GATEWAY_URL') || AI_GATEWAY_URL; }
-// 2.2.6 (D-M1, Q02): было ли создано хоть одно окно — для диалога «Приложение не запустилось» (ставится в createMainWindow /
-// createWidgetWindow; объявляется здесь, до обработчиков падений).
+// 2.2.6 (D-M1, Q02): было ли создано хоть одно окно — для диалога «Приложение не запустилось» (ставится в createMainWindow / createWidgetWindow; объявляется здесь, до обработчиков падений).
 let anyWindowCreated = false;
 let mainRecoveryAttempts = []; // 2.2.8 (А2 п.18): автоперезагрузки главного окна за окно
 let toastRecoveryAttempts = []; // П24BD-MM03: перезагрузки тоста за окно, с лимитом и задержкой
 let widgetSettingsRecoveryAttempts = []; /* ПDH0406D16-UQ05 */
 
-// 2.2.5: single-instance lock — повторный запуск (клик по значку на панели задач, второй запуск .exe) НЕ открывает вторую копию, а
-// возвращает существующее окно. Без этого в режиме виджета клик по значку открывал приложение второй раз (тот же класс багов, что падение
-// smoke-теста 2.2.4). Второй экземпляр завершается сразу. 2.2.6 (S2): лок запрашивается ЗДЕСЬ, до загрузки store.json и до любых
-// сайд-эффектов верхнего уровня (миграции store, trialStartedAt, clearStaleUpdateAvailable — все они делают saveStore()). Раньше лок был
-// почти в конце файла, ПОСЛЕ всего этого: второй экземпляр успевал записать store.json и только потом завершался — гонка записи с первым
-// экземпляром. app.quit() до app.ready — тот же приём, что был и раньше, просто раньше по файлу: для первого экземпляра ничего не меняется,
-// для второго — ноль записей на диск. Обработчик 'second-instance' регистрируется здесь же; его тело трогает
-// mainWin/widgetMode/setWidgetMode только по событию — к тому моменту модуль уже полностью выполнен (объявления let ниже), а в
-// патологическом случае события во время выполнения модуля try/catch внутри обработчика проглотит ошибку, и окно всё равно создастся
-// обычным путём при app.whenReady. DH04: --unregister-protocol обрабатывается ДО single-instance lock: деинсталлятор при запущенном
-// приложении не должен молча exit(0), не сняв ассоциацию. DH14: argv[1]-флаг (--hidden) — не путь приложения.
+// 2.2.5: single-instance lock — повторный запуск (клик по значку на панели задач, второй запуск .exe) НЕ открывает вторую копию, а возвращает существующее окно. Без этого в режиме виджета клик по значку открывал приложение второй раз (тот же класс багов, что падение smoke-теста 2.2.4). Второй экземпляр завершается сразу. 2.2.6 (S2): лок запрашивается ЗДЕСЬ, до загрузки store.json и до любых сайд-эффектов верхнего уровня (миграции store, trialStartedAt, clearStaleUpdateAvailable — все они делают saveStore()). Раньше лок был почти в конце файла, ПОСЛЕ всего этого: второй экземпляр успевал записать store.json и только потом завершался — гонка записи с первым экземпляром. app.quit() до app.ready — тот же приём, что был и раньше, просто раньше по файлу: для первого экземпляра ничего не меняется,
+// для второго — ноль записей на диск. Обработчик 'second-instance' регистрируется здесь же; его тело трогает mainWin/widgetMode/setWidgetMode только по событию — к тому моменту модуль уже полностью выполнен (объявления let ниже), а в патологическом случае события во время выполнения модуля try/catch внутри обработчика проглотит ошибку, и окно всё равно создастся обычным путём при app.whenReady. DH04: --unregister-protocol обрабатывается ДО single-instance lock: деинсталлятор при запущенном приложении не должен молча exit(0), не сняв ассоциацию. DH14: argv[1]-флаг (--hidden) — не путь приложения.
 if (SectionA4.argvFlagBeforeDashDash(process.argv, '--unregister-protocol')) { // П25CI-PE08
   let removed = false;
   try { removed = protoArgs ? app.removeAsDefaultProtocolClient('blitz-stats', process.execPath, protoArgs) : app.removeAsDefaultProtocolClient('blitz-stats'); } catch (e) { noteSwallowedError(e); }
@@ -218,14 +180,11 @@ if (SectionA4.argvFlagBeforeDashDash(process.argv, '--unregister-protocol')) { /
 }
 // DH22: причина второго запуска передаётся первому экземпляру.
 const gotSingleInstanceLock = BLITZ_E2E_MODE ? true : app.requestSingleInstanceLock({ reason: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') ? 'hidden' : 'launch', hidden: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') }); // П25CI-PE08; Ф45-B: в e2e лок не запрашиваем — профиль одноразовый (--user-data-dir аудита), зависший держатель лока прошлого прогона не должен съедать окно второго экземпляра (process.exit(0) без окна = firstWindow timeout #32); покупательский лок не тронут
-// 2.2.7 (строка меню): стандартное меню Electron «Файл Правка Вид Окно Справка» не нужно — всё управление уже в интерфейсе. null убирает
-// строку меню у всех окон. Меню трея это не трогает — оно задаётся отдельно и продолжает работать.
+// 2.2.7 (строка меню): стандартное меню Electron «Файл Правка Вид Окно Справка» не нужно — всё управление уже в интерфейсе. null убирает строку меню у всех окон. Меню трея это не трогает — оно задаётся отдельно и продолжает работать.
 try {
   Menu.setApplicationMenu(null);
 } catch (e) { noteSwallowedError(e);}
-// 2.2.7 (баг 2): AppUserModelID — иначе Windows считает запущенное приложение и закреплённый ярлык разными приложениями: клик по
-// закреплённому значку открывает ВТОРОЙ значок на панели задач вместо фокуса на работающем окне. ID совпадает с build.appId. Если ярлык был
-// закреплён до этого фикса — открепить и закрепить заново уже запущенное приложение (у старого ярлыка ID нет).
+// 2.2.7 (баг 2): AppUserModelID — иначе Windows считает запущенное приложение и закреплённый ярлык разными приложениями: клик по закреплённому значку открывает ВТОРОЙ значок на панели задач вместо фокуса на работающем окне. ID совпадает с build.appId. Если ярлык был закреплён до этого фикса — открепить и закрепить заново уже запущенное приложение (у старого ярлыка ID нет).
 if (process.platform === 'win32') {
   try {
     app.setAppUserModelId('com.blitzstats.app');
@@ -238,8 +197,7 @@ const initialLicensePathsZBB = SectionA4.licensePathsFromArgv(process.argv, proc
 function pendingPathKeyZBB(p) { return String(p).replace(/\//g, '\\').split('\\').map((seg) => seg.replace(/[. ]+$/, '')).join('\\').toLowerCase(); }
 function queuePendingReplayPaths(paths) { const excess = []; for (const p of paths || []) { if (pendingReplayPaths.some((x) => pendingPathKeyZBB(x) === pendingPathKeyZBB(p))) continue; if (pendingReplayPaths.length < 200) pendingReplayPaths.push(p); else excess.push(p); } return excess; }
 function queuePendingLicensePaths(paths) { const excess = []; for (const p of paths || []) { if (pendingLicensePaths.some((x) => pendingPathKeyZBB(x) === pendingPathKeyZBB(p))) continue; if (pendingLicensePaths.length < 20) pendingLicensePaths.push(p); else excess.push(p); } return excess; }
-// П25BX-NY06: подтверждения лицензий строго последовательно (кап 20),
-// не десятки конкурентных диалогов из одного ярлыка.
+// П25BX-NY06: подтверждения лицензий строго последовательно (кап 20), не десятки конкурентных диалогов из одного ярлыка.
 async function importLicensePathsSequential(paths) { for (const p of (paths || []).slice(0, 20)) { try { await importLicenseFromPath(p, true); } catch (e) { noteSwallowedError(e); } } }
 function deferPendingFileImports(replayPaths, licensePaths) { // DH1449-IU03
   try {
@@ -255,8 +213,7 @@ function deferPendingDeepLinks(links, opts) { // DH1609-KB06: ссылка во 
     for (const link of links || []) {
       if (!link || typeof link !== 'object') continue;
       const clean = SectionA4.cleanPendingDeepLink(link); // П25CI-PE06: одна форма записи и чтения
-      // DH0926D16-ZAA03: метка времени и silent хранятся с ссылкой — TTL
-      // и скрытый старт следующего запуска не воскрешают её как свежую.
+      // DH0926D16-ZAA03: метка времени и silent хранятся с ссылкой — TTL и скрытый старт следующего запуска не воскрешают её как свежую.
       const entryZAA = { link: clean, at: Date.now(), silent: !!(opts?.silent) };
       const sameZAA = (x) => JSON.stringify(x?.link ? x.link : x) === JSON.stringify(clean);
       if (clean && deferred.length < 20 && !deferred.some(sameZAA)) deferred.push(entryZAA);
@@ -268,9 +225,7 @@ function deferPendingDeepLinks(links, opts) { // DH1609-KB06: ссылка во 
 function deferPendingLaunch() { /* П26EC-UC06 намерение показать приложение при выходе не теряется */
   try { setStoreField('pendingLaunchShow', { at: Date.now() }); flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); }
 }
-// П27ET-VM04: отложенная очередь снимается из store только после
-// исполнения (at-least-once): падение в окне задержки намерение не
-// теряет, повтор после успеха-до-снятия безопаснее потери.
+// П27ET-VM04: отложенная очередь снимается из store только после исполнения (at-least-once): падение в окне задержки намерение не теряет, повтор после успеха-до-снятия безопаснее потери.
 function removeDeferredFileImports(done) {
   try { const cur = Array.isArray(store.pendingFileImports) ? store.pendingFileImports : []; const left = cur.filter((x) => !(done || []).some((d) => d && x && d.kind === x.kind && d.path === x.path)); if (left.length !== cur.length) { setStoreField('pendingFileImports', left); saveStore(); } } catch (e) { noteSwallowedError(e); }
 }
@@ -280,10 +235,7 @@ function removeDeferredDeepLink(done) {
 let pendingShowOnReady = false, pendingWidgetOnReady = false; // DH0909-DF01: показ/виджет до ready откладываются в whenReady
 let startHiddenPending = BLITZ_E2E_MODE ? false : startHidden; let trayRescueArmed = BLITZ_E2E_MODE ? false : startHidden; /* Ф45-B: --hidden в e2e не прячет главное окно */ // П24BC-MH09: спасение окна при мёртвом трее — только пока окно ни разу не показывалось // П23BR-GF02: скрытый старт одноразовый — потребляется первым ready-to-show, пересоздание окна по действию пользователя показывается
 if (!gotSingleInstanceLock) {
-  // 2.2.6 smoke #11 (11 Dec 2026): второй экземпляр обязан выйти МГНОВЕННО и детерминированно. app.quit() до 'ready' ненадёжен: выход может
-  // отложиться до ready, а зависший второй экземпляр выглядит в дыме ровно как зависший первый: процесс жив, inspector подключён, окна нет,
-  // DevTools молчит. process.exit(0) — сразу. Проверка на Linux/xvfb: второй экземпляр и так выходит за ~3 с, но на Windows-раннере это
-  // надо гарантировать, а не надеяться.
+  // 2.2.6 smoke #11 (11 Dec 2026): второй экземпляр обязан выйти МГНОВЕННО и детерминированно. app.quit() до 'ready' ненадёжен: выход может отложиться до ready, а зависший второй экземпляр выглядит в дыме ровно как зависший первый: процесс жив, inspector подключён, окна нет, DevTools молчит. process.exit(0) — сразу. Проверка на Linux/xvfb: второй экземпляр и так выходит за ~3 с, но на Windows-раннере это надо гарантировать, а не надеяться.
   try { console.log('[BOOT] second instance, exiting (lock held by another instance)'); } catch (e) { noteSwallowedError(e);}
   process.exit(0);
 } else {
@@ -311,17 +263,13 @@ if (!gotSingleInstanceLock) {
         if (links.some((link) => link.action === 'widget')) { pendingWidgetOnReady = true; pendingShowOnReady = false; } else { pendingShowOnReady = true; pendingWidgetOnReady = false; } /* ПDH0509D16-VQ03 позднее явное намерение побеждает */
         return;
       }
-      // DH15: cwd/ключи в лог только санитизированными — перевод
-      // строки не подделывает строки [BOOT] (log injection).
+      // DH15: cwd/ключи в лог только санитизированными — перевод строки не подделывает строки [BOOT] (log injection).
       const sanitizeLog = (v) => String(v == null ? '' : v).replace(/[\p{Cf}\u2065]/gu, '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').slice(0, 300).replace(/[\ud800-\udbff]$/, ''); // П25CL-PP06 все разделители и ESC; DH1859D16-ZGZ01/ZGZ06 невидимки до капа, пара не режется
       try { console.log('[BOOT] second-instance cwd=' + sanitizeLog(workingDirectory) + ' additionalData=' + sanitizeLog(additionalData && typeof additionalData === 'object' ? Object.keys(additionalData).join(',') + ' reason=' + (additionalData.reason || '') : typeof additionalData)); } catch (e) { noteSwallowedError(e);}
       if (links.length) {
-        // widget-ссылка не проходит через полное окно (вспышка+фокус):
-        // обработчик ссылки для widget сразу включает виджет.
+        // widget-ссылка не проходит через полное окно (вспышка+фокус): обработчик ссылки для widget сразу включает виджет.
         links.forEach((link, i) => { setTimeout(() => handleDeepLink(link), 300 + i * 150); }); // ПDH0009D16-SD05: задержка монотонна по индексу — порядок argv не обращается таймерами
-        // П23BS-GD10: только widget-ссылки + файл реплея/лицензии —
-        // импорт без показа главного окна; ссылка+лицензия без реплея
-        // лицензию не теряет.
+        // П23BS-GD10: только widget-ссылки + файл реплея/лицензии — импорт без показа главного окна; ссылка+лицензия без реплея лицензию не теряет.
         if (links.every((link) => link.action === 'widget')) {
           if (replayPaths.length) setTimeout(() => { importReplayPathsList(replayPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })); }, 350);
           if (licensePaths.length) importLicensePathsSequential(licensePaths); /* П25BX-NY06 */
@@ -333,8 +281,7 @@ if (!gotSingleInstanceLock) {
       if (replayPaths.length) setTimeout(() => { importReplayPathsList(replayPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })); }, 350);
       if (licensePaths.length) importLicensePathsSequential(licensePaths); /* П25BX-NY06 */ // П23AV-EB03
       cancelPendingTrayClickPJ(); /* П29PJ29-PJ04 второй экземпляр — явный показ */ if (widgetMode) setWidgetMode(false);
-      // 2.2.6 (S1): если главное окно уничтожено, а виджет жив (или виджета нет вовсе), — пересоздать главное окно вместо того, чтобы молча
-      // завершить второй экземпляр, ничего не показав.
+      // 2.2.6 (S1): если главное окно уничтожено, а виджет жив (или виджета нет вовсе), — пересоздать главное окно вместо того, чтобы молча завершить второй экземпляр, ничего не показав.
       if (!mainWin || mainWin.isDestroyed()) createMainWindow();
       if (mainWin && !mainWin.isDestroyed()) {
         if (mainWin.isMinimized()) mainWin.restore();
@@ -346,11 +293,9 @@ if (!gotSingleInstanceLock) {
   });
 }
 
-// Версия — из package.json (app.getVersion()), а не захардкоженный литерал:
-// иначе проверки обновлений и «Что нового» расходятся с тегом релиза.
+// Версия — из package.json (app.getVersion()), а не захардкоженный литерал: иначе проверки обновлений и «Что нового» расходятся с тегом релиза.
 const APP_VERSION = app.getVersion();
-// ПНЕИЗВ1-230: системный стек (Electron net/Chromium) для всех main-сетей определён рано: лицензия/trial/отчёты зовут его из функций выше
-// по файлу. Политика двух стеков — system-net230.js; fetchJson/postForm (WG, нужен __netFetch+rateGate) собираются ниже у wgRateGate.
+// ПНЕИЗВ1-230: системный стек (Electron net/Chromium) для всех main-сетей определён рано: лицензия/trial/отчёты зовут его из функций выше по файлу. Политика двух стеков — system-net230.js; fetchJson/postForm (WG, нужен __netFetch+rateGate) собираются ниже у wgRateGate.
 const __systemNetDeps = { systemFetch: (u, init) => electronNet.fetch(u, init), resolveProxy: (u) => session.defaultSession.resolveProxy(u), userAgent: 'BlitzStats/' + APP_VERSION };
 const systemFetchMain = SystemNet230.createSystemFetch({ primary: (u, init) => globalThis.fetch(u, init), ...__systemNetDeps });
 const __systemPostJson = SystemNet230.createSystemPostJson({ primary: (u, o, h, t) => postJsonPrimary(u, o, h, t), ...__systemNetDeps });
@@ -359,16 +304,11 @@ const systemDeltaRange = (url, start, end, o) => systemDeltaBuffer(url, { ...(o 
 // Целевой ремонт (repair-zip Range): primary — integrity.defaultFetchRange.
 const systemRepairBuffer = SystemNet230.createSystemFetchBuffer({ primary: (u, o) => Integrity.defaultFetchRange(u, o.rangeStart, o.rangeEnd), ...__systemNetDeps });
 const systemRepairRange = (url, start, end) => systemRepairBuffer(url, { rangeStart: start, rangeEnd: end, maxBytes: end - start + 1, timeoutMs: 60000 });
-// 2.2.8 (п.80): deep-link blitz-stats:// — регистрация протокола и маршрутизация. Параметры валидирует SectionA4.parseDeepLink (белый
-// список вкладок, tankId только цифры), чужое молча игнорируется. DH17: очередь deep-link, а не одна ссылка — вторая до ready-to-show не
-// перезаписывает первую, порядок сохраняется.
+// 2.2.8 (п.80): deep-link blitz-stats:// — регистрация протокола и маршрутизация. Параметры валидирует SectionA4.parseDeepLink (белый список вкладок, tankId только цифры), чужое молча игнорируется. DH17: очередь deep-link, а не одна ссылка — вторая до ready-to-show не перезаписывает первую, порядок сохраняется.
 for (const link of SectionA4.deepLinksFromArgv(process.argv)) { if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: startHidden }); } // П23S-BD10 + ПDH0009D16-SD02: silent каждой ссылки хранится в очереди
 let protocolRegistered = null; // П27ET-VM08: true/false честно в диагностике, null — portable/неизвестно, не «рабочий»
 try {
-  // Не перехватываем ассоциацию на каждом старте (две копии приложения воевали за протокол): регистрируемся, только если ещё не мы. В
-  // установщике протокол также прописан через build.protocols. ПBI19-230: portable распаковывается в %TEMP% — регистрировать протокол на
-  // временный exe нельзя: после уборки TEMP ссылка мертва, а ассоциация украдена у установленной копии. DH13: граница разделителя —
-  // TempEvil не считается portable.
+  // Не перехватываем ассоциацию на каждом старте (две копии приложения воевали за протокол): регистрируемся, только если ещё не мы. В установщике протокол также прописан через build.protocols. ПBI19-230: portable распаковывается в %TEMP% — регистрировать протокол на временный exe нельзя: после уборки TEMP ссылка мертва, а ассоциация украдена у установленной копии. DH13: граница разделителя — TempEvil не считается portable.
   const protoPortable = BLITZ_E2E_MODE ? true : isPortableExe(); // Ф45-B: в e2e регистрацию протокола и синхронный reg.exe (timeout 3 с до окна) пропускаем, protocolRegistered честно null; П25CZ-RD03: единый источник portable (guard корня TEMP и разбор значения флага), второй копии логики нет
   const isDefaultProto = protoPortable ? true
     : (protoArgs ? app.isDefaultProtocolClient('blitz-stats', process.execPath, protoArgs) : app.isDefaultProtocolClient('blitz-stats'));
@@ -410,36 +350,25 @@ app.on('open-file', (event, filePath) => { try { event.preventDefault(); const p
     if (paths.length) { if (mainWin && !mainWin.isDestroyed()) importReplayPathsList(paths).then((res) => notifyReplayImportResult(res)).catch((e) => noteSwallowedError(e)); else queuePendingReplayPaths(paths); }
     if (licPaths.length) { if (app.isReady()) importLicensePathsSequential(licPaths); /* П25BX-NY06 */ else queuePendingLicensePaths(licPaths); }
   } catch (e) { noteSwallowedError(e); } });
-// П23BR-GF03 (остаток DH03): lock НЕ освобождаем в начале relaunch —
-// app.relaunch стартует новый экземпляр только после выхода текущего,
-// а раннее освобождение открывало окно второму экземпляру на время
-// асинхронного before-quit flush (два процесса пишут store.json).
-// Освобождение — в will-quit после синхронного flush, перед выходом.
+// П23BR-GF03 (остаток DH03): lock НЕ освобождаем в начале relaunch — app.relaunch стартует новый экземпляр только после выхода текущего, а раннее освобождение открывало окно второму экземпляру на время асинхронного before-quit flush (два процесса пишут store.json). Освобождение — в will-quit после синхронного flush, перед выходом.
 let relaunchArmed = false, relaunchPendingArgs = null; // П27ET-VM05: не более одного вооружённого relaunch
 function disarmRelaunch() { relaunchArmed = false; relaunchPendingArgs = null; try { globalThis.__blitzRelaunchLockRelease = false; } catch (e) { noteSwallowedError(e); } }
 function relaunchApp() {
   if (relaunchArmed) return; relaunchArmed = true;
   try { globalThis.__blitzRelaunchLockRelease = true; } catch (e) { noteSwallowedError(e); }
-  // П25DF-RL02: portable relaunch идёт из той же TEMP-распаковки, а
-  // лаунчер (portable.nsi) ждёт второй экземпляр из неё перед уборкой;
-  // флаги --portable-exe=/--portable-launcher= фильтр ниже не снимает.
+  // П25DF-RL02: portable relaunch идёт из той же TEMP-распаковки, а лаунчер (portable.nsi) ждёт второй экземпляр из неё перед уборкой; флаги --portable-exe=/--portable-launcher= фильтр ниже не снимает.
   if (isPortable()) { /* relaunch portable: распаковку держит лаунчер до выхода второго экземпляра */ }
-  // EC15-230: relaunch не повторяет --hidden/deep-link/test argv: скрытый автозапуск после перезапуска показывается, ссылка не
-  // проигрывается второй раз. Путь приложения (dev) сохраняется.
+  // EC15-230: relaunch не повторяет --hidden/deep-link/test argv: скрытый автозапуск после перезапуска показывается, ссылка не проигрывается второй раз. Путь приложения (dev) сохраняется.
   const args = process.argv.slice(1).filter((a) =>
     a !== '--hidden' && a !== '--unregister-protocol' &&
     !a.toLowerCase().startsWith('blitz-stats:') /* DH1429-IN08 все формы */ && !a.startsWith('--blitz-test') && !/\.(wotbreplay|blitz-license)[. ]*$/i.test(a) &&
-    // П29PK29-PK03: опасные Chromium-переключатели relaunch не наследует
-    // (прямой запуск с ними — явное действие/аудит, перезапуск чистый).
+    // П29PK29-PK03: опасные Chromium-переключатели relaunch не наследует (прямой запуск с ними — явное действие/аудит, перезапуск чистый).
     !/^--(remote-debugging-(port|address|pipe)|no-sandbox|disable-web-security|disable-gpu-sandbox|allow-running-insecure-content|ignore-certificate-errors|disable-site-isolation-trials|single-process|in-process-gpu|js-flags|inspect|inspect-brk|user-data-dir|load-extension|utility-cmd-prefix|renderer-cmd-prefix|gpu-launcher|browser-subprocess-path|proxy-server|proxy-pac-url|proxy-bypass-list|host-resolver-rules|auth-server-whitelist|auth-negotiate-delegate-whitelist|allow-insecure-localhost|ignore-certificate-errors-spki-list|enable-features|disable-features|app-path|plugin-path|ppapi-flash-path|widevine-cdm-path|crash-dump-dir|log-file|enable-logging|vmodule|debug-devtools|devtools-flags|gpu-process-host|utility-process-host|network-service|in-process-network-service)(=|$)/i.test(a)); /* DH2229D16-ZJU01 профиль/код/сеть Chromium relaunch не наследует */ // П23AV-EB03 // П23S-BD03 + DH0909-DF08: схема регистронезависима, как parseDeepLink
-  // П27ET-VM05: app.relaunch — только в will-quit. Вооружённый здесь
-  // relaunch нельзя снять при отменённом выходе (API отмены нет), и
-  // следующий ручной выход сам перезапускал приложение.
+  // П27ET-VM05: app.relaunch — только в will-quit. Вооружённый здесь relaunch нельзя снять при отменённом выходе (API отмены нет), и следующий ручной выход сам перезапускал приложение.
   relaunchPendingArgs = args;
   app.quit();
 }
-// П25CI-PE02: push в главное окно — очередью до did-finish-load,
-// как deep-link; свежесозданное окно слушателя ещё не имеет.
+// П25CI-PE02: push в главное окно — очередью до did-finish-load, как deep-link; свежесозданное окно слушателя ещё не имеет.
 function sendMainWhenReady(channel, payload) {
   if (!mainWin || mainWin.isDestroyed()) return false;
   const win = mainWin;
@@ -519,8 +448,7 @@ function handleDeepLink(link, opts) {
     else sendWhenReady('deep-link', link);
   } catch (e) { noteSwallowedError(e); /* deep-link не роняет приложение */ }
 }
-// 2.2.8 (п.69): клик по OS-уведомлению фокусирует главное окно и
-// открывает релевантную вкладку (deep-link механизм п.80).
+// 2.2.8 (п.69): клик по OS-уведомлению фокусирует главное окно и открывает релевантную вкладку (deep-link механизм п.80).
 function focusMainWindow(tab) {
   try {
     if (quitting) return; cancelPendingTrayClickPJ(); // П29PJ29-PJ04
@@ -591,37 +519,12 @@ function closeAllAccountToastsZAK() {
   }
   try { if (osNotifier && typeof osNotifier.closeAll === 'function') osNotifier.closeAll(); } catch (e) { noteSwallowedError(e); }
 } /* ПDH0959D16-ZAK08 смена/clear аккаунта закрывает живые тосты и повторы прежнего, обновление цело */
-// 2.2.8 (п.45): лимит дискового кэша Chromium 64 МБ — иконки/фоны не
-// должны раздувать userData без границы. До app.ready, как и GPU-флаги.
+// 2.2.8 (п.45): лимит дискового кэша Chromium 64 МБ — иконки/фоны не должны раздувать userData без границы. До app.ready, как и GPU-флаги.
 try { app.commandLine.appendSwitch('disk-cache-size', '67108864'); app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp'); } catch (e) { noteSwallowedError(e);} // П29PK29-PK01 WebRTC не используется: не-проксируемый UDP запрещён, datachannel/ICE не обходят CSP connect-src 'none'
 
-// ---------- 2.2.8 (А2 п.19): GPU-краши и белая полоса ----------
-// Маркер renderer-crash-loop.json: серия крашей рендерера/GPU (>=3 за 10 мин, recordCrash в обработчиках ниже) выставляет hwDisablePending
-// — ЭТОТ запуск идёт один раз без аппаратного ускорения. Маркер читается и потребляется синхронно ДО app.ready: disableHardwareAcceleration
-// после ready не работает. Один запуск без ускорения — не навсегда: следующий снова с ускорением, пока краши не повторятся.
+// ------ 2.2.8 (А2 п.19): GPU-краши и белая полоса ------ Маркер renderer-crash-loop.json: серия крашей рендерера/GPU (>=3 за 10 мин, recordCrash в обработчиках ниже) выставляет hwDisablePending — ЭТОТ запуск идёт один раз без аппаратного ускорения. Маркер читается и потребляется синхронно ДО app.ready: disableHardwareAcceleration после ready не работает. Один запуск без ускорения — не навсегда: следующий снова с ускорением, пока краши не повторятся.
 const crashMarkerPath = path.join(app.getPath('userData'), 'renderer-crash-loop.json');
-// AC: JSON-файл с капом размера, BOM/UTF-16 (Блокнот) и отказом дублей
-// ключей (P1Features.parseJsonBom + hasDuplicateJsonKeys внутри).
-// ПBQ-GA02: один декодер файлов импорта: UTF-8 и UTF-16 LE/BE по BOM
-// (пакет, пересохранённый Блокнотом как «Unicode», не отклоняется).
-function decodeImportTextBuffer(buf) {
-  // DH1604-JW07: UTF-32 по BOM и cp1251 (windows-1251) при невалидном
-  // UTF-8 — кириллица пересохранённого файла не портится в U+FFFD молча.
-  const utf32 = (le) => { if ((buf.length - 4) % 4 !== 0) throw new Error('Файл импорта обрезан: неполный хвост UTF-32.'); /* DH2219-PU10 */ let out = ''; for (let i = 4; i + 3 < buf.length; i += 4) { const cp = le ? buf.readUInt32LE(i) : buf.readUInt32BE(i); out += cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\uFFFD'; } return out; };
-  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0x00 && buf[3] === 0x00) return utf32(true);
-  if (buf.length >= 4 && buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0xfe && buf[3] === 0xff) return utf32(false);
-  // П26DT-SX10: нечётный хвост UTF-16 — порча видна знаком замены, как web, а не молчаливая потеря байта в целый файл.
-  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return buf.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : '');
-  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) { const swapped = Buffer.alloc(buf.length); for (let i = 0; i + 1 < buf.length; i += 2) { swapped[i] = buf[i + 1]; swapped[i + 1] = buf[i]; } return swapped.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : ''); }
-  // П30UL03: UTF-16/32 без BOM — по ASCII-паттерну первых JSON-знаков, паритет web/renderer.
-  const sniffUL = (() => { let le = 0, be = 0, le32 = 0, be32 = 0; const pr = (c) => c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127); for (let i = 0; i < Math.min(64, Math.floor(buf.length / 2)); i++) { const x = buf[2 * i], y = buf[2 * i + 1]; if (y === 0 && pr(x)) le++; if (x === 0 && pr(y)) be++; } for (let i = 0; i < Math.min(32, Math.floor(buf.length / 4)); i++) { const a = buf[4 * i], c = buf[4 * i + 1], d = buf[4 * i + 2], e = buf[4 * i + 3]; if (pr(a) && c === 0 && d === 0 && e === 0) le32++; if (a === 0 && c === 0 && d === 0 && pr(e)) be32++; } if (le32 >= 3 && le32 > be32) return 'utf-32le'; if (be32 >= 3 && be32 > le32) return 'utf-32be'; if (le >= 3 && le > be * 4) return 'utf-16le'; if (be >= 3 && be > le * 4) return 'utf-16be'; return null; })();
-  if (sniffUL === 'utf-32le' || sniffUL === 'utf-32be') { if (buf.length % 4 !== 0) throw new Error('Файл импорта обрезан: неполный хвост UTF-32.'); let out = ''; for (let i = 0; i + 3 < buf.length; i += 4) { const cp = sniffUL === 'utf-32le' ? buf.readUInt32LE(i) : buf.readUInt32BE(i); out += cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff) ? String.fromCodePoint(cp) : '\uFFFD'; } return out; }
-  if (sniffUL === 'utf-16le') return buf.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : '');
-  if (sniffUL === 'utf-16be') { const swapped = Buffer.alloc(buf.length); for (let i = 0; i + 1 < buf.length; i += 2) { swapped[i] = buf[i + 1]; swapped[i + 1] = buf[i]; } return swapped.toString('utf16le') + (buf.length % 2 ? '\uFFFD' : ''); }
-  const noBomWB = buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf ? buf.subarray(3) : buf; // ПDH0559D16-WB05 UTF-8 BOM поверх cp1251-тела снимается до выбора кодировки
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(noBomWB); }
-  catch (e) { let validZY = 0, badZY = 0; for (let i = 0; i < noBomWB.length;) { const c = noBomWB[i]; if (c < 128) { i++; continue; } const lenZY = c >= 194 && c <= 223 ? 2 : c >= 224 && c <= 239 ? 3 : c >= 240 && c <= 244 ? 4 : 0; let okZY = lenZY > 0 && i + lenZY <= noBomWB.length; if (okZY) for (let j = 1; j < lenZY; j++) if ((noBomWB[i + j] & 192) !== 128) okZY = false; if (okZY) { validZY++; i += lenZY; } else { badZY++; i++; } } if (validZY >= 1 && badZY <= validZY) /* DH1859D16-ZGZ08 один валидный символ при битом байте — повреждение, не cp1251 */ throw new Error('Файл импорта повреждён: битый UTF-8, а не windows-1251 — пересохраните файл в UTF-8.'); return new TextDecoder('windows-1251').decode(noBomWB); } /* ПDH0929D16-ZY07 один битый байт валидного UTF-8 не превращает весь файл в cp1251-мохибейк; настоящий cp1251 по-прежнему читается */
-}
+// AC: JSON-файл с капом размера, BOM/UTF-16 (Блокнот) и отказом дублей ключей (P1Features.parseJsonBom + hasDuplicateJsonKeys внутри). ПBQ-GA02: один декодер файлов импорта: UTF-8 и UTF-16 LE/BE по BOM (пакет, пересохранённый Блокнотом как «Unicode», не отклоняется).
 function readImportTextSync(filePath) { return decodeImportTextBuffer(fs.readFileSync(filePath)); }
 function readJsonFileCappedSync(filePath, maxBytes) {
   if (fs.statSync(filePath).size > maxBytes) throw new Error(filePath + ': too large');
@@ -638,8 +541,7 @@ try {
   // Находка #115: boot-маркер + постоянный gpuSafeMode читаются ДО ready.
   const boot = Stability.bootDecision(Stability.pruneCrashMarker(readCrashMarker(), Date.now()), Date.now());
   const consumed = Stability.consumeHwDisable(boot.marker, Date.now());
-  // AM10: авто-safe-mode живёт, пока жив gpuSafeMode+gpuSafeModeAuto в маркере, а не только в буте перехода: иначе со 2-го бута сырые фичи
-  // снова включены при программном рендере.
+  // AM10: авто-safe-mode живёт, пока жив gpuSafeMode+gpuSafeModeAuto в маркере, а не только в буте перехода: иначе со 2-го бута сырые фичи снова включены при программном рендере.
   gpuSafeModeAuto = boot.marker.gpuSafeMode === true && boot.marker.gpuSafeModeAuto === true;
   gpuSafeModeJustEnabled = boot.autoSafeMode;
   if (BLITZ_E2E_MODE || boot.disableHw || consumed.disable) { /* Ф45-B: CI без GPU/дисплея — программный рендер сразу, не после серии крашей; ready-to-show не ждёт GPU-процесс */
@@ -683,25 +585,11 @@ function noteRendererCrash(kind) {
   } catch (e) { return null; }
 }
 
-// ---------- Песочница (поток 3, п.115) ----------
-// app.enableSandbox() — все renderer'ы песочные; окна ниже задают sandbox: true явно. preload.js использует только contextBridge +
-// ipcRenderer и в песочнице работает (см. шапку preload.js). WG-окно входа грузит удалённую страницу Wargaming без preload — песочница ему
-// не мешает, навигация в нём — по allowlist ниже. ТОЛЬКО Windows: app.enableSandbox() перебивает даже флаг --no-sandbox (доказано A/B 10
-// Dec 2026: с ним под root в Linux — 73 FATAL 'Running as root without --no-sandbox' и краш-луп Utility-процесса, без него — 0). Приложение
-// — только для Windows, а дымовые тесты гоняются в Linux под root с --no-sandbox; per-window sandbox: true при этом всё равно действует.
-// 2.2.6 smoke #9 (11 Dec 2026): app.enableSandbox() ОТКЛЮЧЁН на Windows. Причина: с ним Playwright electron.launch виснет 180 с на GitHub
-// Windows-раннерах (процесс стартует, debugger подключается, но окно так и не появляется — 0/18 комбинаций); на Linux, где песочница не
-// включалась, тот же тест проходит 18/18. Прямой запуск на реальном ПК работает и с песочницей, и без неё. Per-window sandbox: true в окнах
-// остаётся — изоляция рендереров сохраняется. Включить обратно — только через BLITZ_ENABLE_SANDBOX=1, после зелёного дыма с песочницей.
+// ------ Песочница (поток 3, п.115) ------ app.enableSandbox() — все renderer'ы песочные; окна ниже задают sandbox: true явно. preload.js использует только contextBridge + ipcRenderer и в песочнице работает (см. шапку preload.js). WG-окно входа грузит удалённую страницу Wargaming без preload — песочница ему не мешает, навигация в нём — по allowlist ниже. ТОЛЬКО Windows: app.enableSandbox() перебивает даже флаг --no-sandbox (доказано A/B 10 Dec 2026: с ним под root в Linux — 73 FATAL 'Running as root without --no-sandbox' и краш-луп Utility-процесса, без него — 0). Приложение — только для Windows, а дымовые тесты гоняются в Linux под root с --no-sandbox; per-window sandbox: true при этом всё равно действует. 2.2.6 smoke #9 (11 Dec 2026): app.enableSandbox() ОТКЛЮЧЁН на Windows. Причина: с ним Playwright electron.launch виснет 180 с на GitHub
+// Windows-раннерах (процесс стартует, debugger подключается, но окно так и не появляется — 0/18 комбинаций); на Linux, где песочница не включалась, тот же тест проходит 18/18. Прямой запуск на реальном ПК работает и с песочницей, и без неё. Per-window sandbox: true в окнах остаётся — изоляция рендереров сохраняется. Включить обратно — только через BLITZ_ENABLE_SANDBOX=1, после зелёного дыма с песочницей.
 if (!BLITZ_E2E_MODE && process.env.BLITZ_ENABLE_SANDBOX === '1' && process.platform === 'win32') /* Ф45-B: enableSandbox в e2e не включаем даже при env — известный hang electron.launch на Windows-раннерах (smoke #9 выше) */ { try { app.enableSandbox(); } catch (e) { noteSwallowedError(e); /* старые версии Electron */ } }
 
-// ---------- error.log + непойманные ошибки (dev-security P0) ----------
-// Реализует пакет github-ops2/error-reports (exe-error-log-addendum.md, фрагменты 1–4: error.log, IPC log-renderer-error/open-error-log,
-// перехват в renderer) — НЕ применять тот пакет поверх: имена и формат те же, дублирования не будет. Плюс обработчики main-процесса
-// (uncaughtException/unhandledRejection), которых в пакете ops2 сознательно не было: здесь они логируют и НЕ делают вид, что всё в порядке
-// — uncaughtException после записи в лог завершает процесс с кодом 1 (поведение при падении то же, что и раньше, только теперь не молча:
-// причина остаётся в error.log), а unhandledRejection только пишется в лог — отклонённый промис не должен ронять приложение. error.log
-// пишется ВСЕГДА: это локальный файл на ПК игрока, никуда сам не отправляется. Отчёт о падении уходит через нашу самодиагностику
+// ------ error.log + непойманные ошибки (dev-security P0) ------ Реализует пакет github-ops2/error-reports (exe-error-log-addendum.md, фрагменты 1–4: error.log, IPC log-renderer-error/open-error-log, перехват в renderer) — НЕ применять тот пакет поверх: имена и формат те же, дублирования не будет. Плюс обработчики main-процесса (uncaughtException/unhandledRejection), которых в пакете ops2 сознательно не было: здесь они логируют и НЕ делают вид, что всё в порядке — uncaughtException после записи в лог завершает процесс с кодом 1 (поведение при падении то же, что и раньше, только теперь не молча: причина остаётся в error.log), а unhandledRejection только пишется в лог — отклонённый промис не должен ронять приложение. error.log пишется ВСЕГДА: это локальный файл на ПК игрока, никуда сам не отправляется. Отчёт о падении уходит через нашу самодиагностику
 // (enqueueErrorReportSync ниже) на собственный приёмник отчётов.
 const errorLogPath = path.join(app.getPath('userData'), 'error.log');
 let updaterLogWriteFailed = false;
@@ -711,21 +599,18 @@ const logAppError = errorLog.logAppError; const writeErrorLogLine = errorLog.wri
 // П24Q-1279: Node process.report — excludeEnv первым, каталог рядом с error.log, ротация 5 (diagnostics-core7).
 const processReportDir = path.join(app.getPath('userData'), 'diagnostic-reports');
 try { DiagCore7.setupProcessReport({ report: process.report, directory: processReportDir }); } catch (e) { noteSwallowedError(e); }
-// Сводки подавленных повторов, если ошибка прекратилась внутри окна:
-// счётчик ×N не теряется. Таймер лёгкий, процесс не держит (unref).
+// Сводки подавленных повторов, если ошибка прекратилась внутри окна: счётчик ×N не теряется. Таймер лёгкий, процесс не держит (unref).
 let logSummaryTimer = null; // П27GA-XD02: таймер сводок снимаем при выходе, а не живёт до конца процесса
 function startLogSummaryTimer() { if (logSummaryTimer) return; try { logSummaryTimer = setInterval(() => { try { if (typeof quitting !== 'undefined' && quitting) return; errorLog.flushSummaries(); } catch (e) { noteSwallowedError(e); } }, 30000); if (logSummaryTimer.unref) logSummaryTimer.unref(); } catch (e) { noteSwallowedError(e); /* таймер сводок недоступен — ×N встанет в следующую запись */ } }
 function stopLogSummaryTimer() { if (logSummaryTimer) { clearInterval(logSummaryTimer); logSummaryTimer = null; } } // П27GA-XD02
 startLogSummaryTimer();
 process.on('uncaughtException', (err) => {
   try { logAppError('FATAL', 'uncaughtException: ' + ((err?.stack) || (err?.message) || String(err))); } catch (e) { noteSwallowedError(e); /* лог недоступен */ }
-  // 2.2.6: автоотчёт о падении — синхронно в очередь на диск, чтобы
-  // отчёт ушёл при следующем запуске (процесс сейчас завершится).
+  // 2.2.6: автоотчёт о падении — синхронно в очередь на диск, чтобы отчёт ушёл при следующем запуске (процесс сейчас завершится).
   try { enqueueErrorReportSync(err); } catch (e) { noteSwallowedError(e); /* отчёт не должен ронять выход */ }
   try { DiagCore7.writeProcessReport({ report: process.report, directory: processReportDir, error: err, scrub: redactSecrets }); } catch (e) { noteSwallowedError(e); /* П24Q-1279 */ }
   try { console.error(errorLog.state.writeFailed ? '[fatal] uncaughtException — error.log записать не удалось (нет места/прав)' : '[fatal] uncaughtException — подробности в error.log'); } catch (e) { noteSwallowedError(e); /* ignore */ }
-  // 2.2.6 (D-M1, Q02): падение ДО первого окна — пользователь иначе видит только молча закрывшееся приложение. Честный диалог с указанием,
-  // где подробности (error.log). В тестах не показывается. Отложенная запись store.json при этом сбрасывается на диск синхронно.
+  // 2.2.6 (D-M1, Q02): падение ДО первого окна — пользователь иначе видит только молча закрывшееся приложение. Честный диалог с указанием, где подробности (error.log). В тестах не показывается. Отложенная запись store.json при этом сбрасывается на диск синхронно.
   try { if (typeof flushSaveStoreSync === 'function') flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); /* ignore */ }
   try { if (!anyWindowCreated && !isTestMode()) dialog.showErrorBox('Blitz Stats', errorLog.state.writeFailed ? 'Приложение не запустилось. Подробности записать не удалось — проверьте место на диске и права на папку приложения.' : 'Приложение не запустилось, подробности в error.log'); } catch (e) { noteSwallowedError(e); /* диалог не должен ронять выход */ }
   process.exit(1);
@@ -739,12 +624,9 @@ process.on('unhandledRejection', (reason) => {
   } catch (e) { noteSwallowedError(e); /* перехватчик не должен ронять приложение */ }
 });
 
-// ---------- crashReporter + падения процессов (поток 3, п.124) ----------
-// crashReporter: краши пишутся локально (Crashpad в userData), никуда не отправляются (uploadToServer: false). Вместе с error.log это даёт
-// след краша, даже когда main-процесс умер молча.
+// ------ crashReporter + падения процессов (поток 3, п.124) ------ crashReporter: краши пишутся локально (Crashpad в userData), никуда не отправляются (uploadToServer: false). Вместе с error.log это даёт след краша, даже когда main-процесс умер молча.
 try { crashReporter.start({ uploadToServer: false }); } catch (e) { noteSwallowedError(e); /* crashReporter недоступен */ }
-// 2.2.7 (пакет 6, находка 03:06): дампы Crashpad никогда не чистились — при серии крашей копились мегабайты в userData. Фоновая чистка при
-// старте: последние 5 дампов, не старше 30 дней (самый новый — всегда). Не блокирует запуск и не роняет приложение при ошибке.
+// 2.2.7 (пакет 6, находка 03:06): дампы Crashpad никогда не чистились — при серии крашей копились мегабайты в userData. Фоновая чистка при старте: последние 5 дампов, не старше 30 дней (самый новый — всегда). Не блокирует запуск и не роняет приложение при ошибке.
 setImmediate(() => {
   try {
     let dumpsDir = null;
@@ -758,9 +640,7 @@ setImmediate(() => {
 });
 app.on('render-process-gone', (_e, _wc, details) => {
   try { logAppError('FATAL', 'render-process-gone: reason=' + (details?.reason) + ' exitCode=' + (details?.exitCode)); } catch (e2) { noteSwallowedError(e2);}
-  // 2.2.7 (пакет 1, стабильность): упал рендерер ВИДЖЕТА — окно само перезапускается (scheduleWidgetRecovery: лимит + backoff + отчёт),
-  // диалог не нужен и только мешал бы в игре. Остальные окна — диалог ниже.
-  // DH0909-DF06: скрытый тост поверх игры крашится тихо (как виджет), без модального диалога посреди игры.
+  // 2.2.7 (пакет 1, стабильность): упал рендерер ВИДЖЕТА — окно само перезапускается (scheduleWidgetRecovery: лимит + backoff + отчёт), диалог не нужен и только мешал бы в игре. Остальные окна — диалог ниже. DH0909-DF06: скрытый тост поверх игры крашится тихо (как виджет), без модального диалога посреди игры.
   try {
     if (typeof toastWin !== 'undefined' && toastWin && !toastWin.isDestroyed() && _wc === toastWin.webContents) {
       const r = details?.reason;
@@ -804,8 +684,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
       return;
     }
   } catch (e2) { noteSwallowedError(e2); }
-  // 2.2.8 (А2 п.18/19): главное окно — автоперезагрузка с backoff и
-  // лимитом (раньше сразу диалог), краш пишется в лестницу п.19.
+  // 2.2.8 (А2 п.18/19): главное окно — автоперезагрузка с backoff и лимитом (раньше сразу диалог), краш пишется в лестницу п.19.
   try {
     const reason0 = details?.reason;
     if (typeof mainWin !== 'undefined' && mainWin && !mainWin.isDestroyed() && _wc === mainWin.webContents) {
@@ -824,13 +703,10 @@ app.on('render-process-gone', (_e, _wc, details) => {
       // dialog — дальше существующий диалог ниже
     }
   } catch (e2) { noteSwallowedError(e2); /* восстановление не должно ронять обработчик */ }
-  // 2.2.6 (D-M1, R-PERF-03): crashed/oom — не только запись в лог: предлагаем перезагрузить окно (данные уже в store.json, перезагрузка их
-  // не теряет). Остальные причины (clean-exit, killed и т.п.) — штатные, диалог не нужен. В тестах диалог не показывается.
+  // 2.2.6 (D-M1, R-PERF-03): crashed/oom — не только запись в лог: предлагаем перезагрузить окно (данные уже в store.json, перезагрузка их не теряет). Остальные причины (clean-exit, killed и т.п.) — штатные, диалог не нужен. В тестах диалог не показывается.
   try {
     const reason = details?.reason;
-    // П24BD-MM02: нормализация как recoveryDecision; диалог достижим для
-    // abnormal-exit/launch-failed/integrity-failure/неизвестной причины,
-    // а не только crashed/oom. clean-exit/killed — штатные, без диалога.
+    // П24BD-MM02: нормализация как recoveryDecision; диалог достижим для abnormal-exit/launch-failed/integrity-failure/неизвестной причины, а не только crashed/oom. clean-exit/killed — штатные, без диалога.
     const reasonNorm = String(reason || '').trim().replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase().replace(/[\s_]+/g, '-');
     const dialogReasons = ['crashed', 'oom', 'abnormal-exit', 'launch-failed', 'integrity-failure'];
     const dialogDue = dialogReasons.includes(reasonNorm) || (reasonNorm !== 'clean-exit' && reasonNorm !== 'killed' && reasonNorm !== '');
@@ -842,8 +718,7 @@ app.on('render-process-gone', (_e, _wc, details) => {
 });
 app.on('child-process-gone', (_e, details) => {
   try { logAppError('FATAL', 'child-process-gone: type=' + (details?.type) + ' reason=' + (details?.reason)); } catch (e2) { noteSwallowedError(e2);}
-  // 2.2.7 (пакет 1): упал GPU/Utility-процесс — плашка виджета может остаться мёртвой картинкой; перезапускаем окно виджета (тот же лимит
-  // попыток, что и у краша рендерера).
+  // 2.2.7 (пакет 1): упал GPU/Utility-процесс — плашка виджета может остаться мёртвой картинкой; перезапускаем окно виджета (тот же лимит попыток, что и у краша рендерера).
   try {
     const t = details?.type;
     const r = details?.reason;
@@ -896,26 +771,16 @@ app.on('child-process-gone', (_e, details) => {
   } catch (e2) { noteSwallowedError(e2); /* ignore */ }
 });
 
-// ---------- Защита окон: навигация, внешние ссылки, права (п.115/117/289) ----------
-// hardenWebContents: локальные окна не навигируют (кроме self-reload, Ф51) и не открывают окна; WG-вход — только allowlist. Наружу — только openDownloadUrl.
+// ------ Защита окон: навигация, внешние ссылки, права (п.115/117/289) ------ hardenWebContents: локальные окна не навигируют (кроме self-reload, Ф51) и не открывают окна; WG-вход — только allowlist. Наружу — только openDownloadUrl.
 const downloadGuardedSessions = new WeakSet(); // DH2049-G1
 const __hardenedWc = new WeakSet(); // П29PK29-PK04 окна под hardenWebContents
 const __fileGuardedSessions = new WeakSet(); // П29PK29-PK02
-// AG2 + П29PK29-PK04: полный default-deny каждому новому webContents,
-// даже если окно создано в обход hardenWebContents: новые окна, webview,
-// навигация/редиректы и загрузки запрещены, пока hardenWebContents не
-// пометит окно и не поставит свой allowlist (wg-auth — только вход).
-// П29PK29-PK02: file-подресурсы сессии — только внутри каталога
-// приложения (CSP 'self' на file:// каталог не ограничивает).
+// AG2 + П29PK29-PK04: полный default-deny каждому новому webContents, даже если окно создано в обход hardenWebContents: новые окна, webview, навигация/редиректы и загрузки запрещены, пока hardenWebContents не пометит окно и не поставит свой allowlist (wg-auth — только вход). П29PK29-PK02: file-подресурсы сессии — только внутри каталога приложения (CSP 'self' на file:// каталог не ограничивает).
 try { app.on('web-contents-created', (_e, wc) => { try { wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-attach-webview', (ev) => ev.preventDefault()); const denyNav = (ev) => { if (!__hardenedWc.has(wc)) ev.preventDefault(); }; wc.on('will-navigate', denyNav); wc.on('will-redirect', denyNav); wc.on('will-frame-navigate', denyNav); const ses = wc.session; if (ses && !downloadGuardedSessions.has(ses)) { downloadGuardedSessions.add(ses); ses.on('will-download', (ev, item) => { ev.preventDefault(); try { logAppError('ERROR', 'загрузка из окна заблокирована: ' + String(item?.getFilename ? item.getFilename() : '').slice(0, 120)); } catch (e2) { noteSwallowedError(e2); } }); } if (ses?.webRequest && !__fileGuardedSessions.has(ses)) { __fileGuardedSessions.add(ses); ses.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, cb) => cb({ cancel: !PermissionPolicy230.isAppFileUrl(details.url, __dirname) })); } } catch (e) { noteSwallowedError(e); } }); } catch (e) { noteSwallowedError(e); }
 function hardenWebContents(wc, kind, label) {
   if (!wc || typeof wc.on !== 'function') return;
   __hardenedWc.add(wc); // П29PK29-PK04 свой allowlist ниже вместо default-deny
-  // useful №1272: падение preload больше не слепая зона — путь и
-  // причина в журнал (error.log, чистка redactSecrets) и в отчёт
-  // самодиагностики. Ставится классом здесь, до/в тот же синхронный
-  // тик после loadFile: событие main-процессу раньше не доставят.
-  // У окон без preload (WG-вход, скрытые) событие не наступает.
+  // useful №1272: падение preload больше не слепая зона — путь и причина в журнал (error.log, чистка redactSecrets) и в отчёт самодиагностики. Ставится классом здесь, до/в тот же синхронный тик после loadFile: событие main-процессу раньше не доставят. У окон без preload (WG-вход, скрытые) событие не наступает.
   PreloadError230.attachPreloadErrorHandler(wc, label || kind, { log: logAppError, report: (err) => enqueueErrorReport(err), scrub: redactSecrets, note: noteSwallowedError });
   try {
     let navLogAt = 0; let navLogSuppressed = 0; // DH1619-KH02: журнал заблокированных навигаций — не чаще раза в 10 с, повторы считаются
@@ -932,14 +797,7 @@ function hardenWebContents(wc, kind, label) {
         const scrubRestoreObs = "(()=>{(window.__blitzSaveScrub||[]).forEach(([n,v,k])=>{if(k==='v')n.value=v;else if(k==='t')n.textContent=v;else n.nodeValue=v;});window.__blitzSaveScrub=null;})()"; // SK06 восстановление textarea/contenteditable
         const __etTD = ensureExtTarget(r.filePath, 'html', (p) => fs.existsSync(p)); if (isOwnAppFilePath(__etTD.path, storePath)) { try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'warning', title: trU('dialog.savePageTitle'), message: ownAppFileMessageZBK06 })); } catch (e2) { noteSwallowedError(e2); } } else if (__etTD.needsConfirm) { /* DH1054D16-ZBK06 */ try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'warning', title: trU('dialog.savePageTitle'), message: __etTD.message })); } catch (e2) { noteSwallowedError(e2); } } else { const __tmpSavePage = path.join(path.dirname(__etTD.path), '.blitz-savepage-' + process.pid + '-' + Date.now() + '.html'); const __tmpAssetsTD = __tmpSavePage.replace(/\.html$/i, '_files'); try { await wc.executeJavaScript(scrubObsScript); await wc.savePage(__tmpSavePage, 'HTMLComplete'); /* ПDH0144D16-TD08: пара HTML+ассеты ставится только после успеха, прежний файл при сбое цел */ const __tgtAssetsTD = __etTD.path.replace(/\.html?$/i, '_files'); const __bakAssetsTD = __tmpAssetsTD + '-old'; let __movedOldTD = false; try { if (fs.existsSync(__tgtAssetsTD)) { fs.renameSync(__tgtAssetsTD, __bakAssetsTD); __movedOldTD = true; } if (fs.existsSync(__tmpAssetsTD)) fs.renameSync(__tmpAssetsTD, __tgtAssetsTD); fs.renameSync(__tmpSavePage, __etTD.path); if (__movedOldTD) fs.rmSync(__bakAssetsTD, { recursive: true, force: true }); } catch (e) { if (__movedOldTD) { try { fs.rmSync(__tgtAssetsTD, { recursive: true, force: true }); fs.renameSync(__bakAssetsTD, __tgtAssetsTD); } catch (_e) { noteSwallowedError(_e); } } throw e; } } catch (e) { noteSwallowedError(e); try { fs.rmSync(__tmpSavePage, { force: true }); fs.rmSync(__tmpAssetsTD, { recursive: true, force: true }); } catch (_e) { noteSwallowedError(_e); } try { await guardedMessageBox(() => dialog.showMessageBox(win && !win.isDestroyed() ? win : null, { type: 'warning', title: trU('dialog.savePageTitle'), message: trU('dialog.savePageFailMsg'), detail: scrubErrorText(e) + ' Прежний файл, если он был, не изменён.' })); } catch (e2) { noteSwallowedError(e2); } } finally { try { await wc.executeJavaScript(scrubRestoreObs); } catch (e3) { noteSwallowedError(e3); } } } } }, extraContextItems: kind === 'local-main' ? (params) => SectionP6.contextMenuModel(params, !app.isPackaged, trU, [app.getAppPath(), process.resourcesPath, __dirname]) /* ПDH0609D16-WD03 корни приложения */.map((it) => ({ id: it.id, label: it.label, click: () => { const win = mainWin && !mainWin.isDestroyed() ? mainWin : null; if (win) p6svc().runMenuItem(win, params, it.id).catch((e) => noteSwallowedError(e)); } })) : null }; wc.on('before-input-event', (e, input) => Keyboard230.handleInput(wc, kind, e, input, kbDeps)); wc.on('context-menu', (_e, params) => Keyboard230.popupContextMenu(wc, kind, params, kbDeps)); wc.on('found-in-page', (_e, result) => Keyboard230.reportFound(wc, kind, result, kbDeps)); // фронт L + П23AV-EB01 + П28LL28-LO01: одно меню главного окна, F5/Ctrl+R = обновление данных (не reload рендерера), контекстное меню главного окна/настроек/WG-входа, счётчик Ctrl+F; обработчики не внутри комментария
     wc.on('will-frame-navigate', (details) => guardNavigation(details, details?.url, details?.isInPlace, details?.isMainFrame)); // П25DB-RG01: Electron даёт один объект details с url, второго аргумента нет; подфреймы под тем же allowlist
-    // П23U-BH1: главное окно и настройки виджета — собственный CSS-зум
-    // рендерера (__uiZoom) единственный источник правды: нативный
-    // Ctrl+колесо/щипок не уводит визуальный зум в рассинхрон.
-    // DH1534-JG04: тот же замок у виджета и тоста (kind local): их
-    // масштаб программный (widgetScale/toastScale + размер окна), жест
-    // щипка не должен уводить zoomFactor мимо настроек. Программный
-    // setZoomFactor замок визуального зума не блокирует. WG-вход
-    // (wg-auth) не запирается: там зум страницы — доступность.
+    // П23U-BH1: главное окно и настройки виджета — собственный CSS-зум рендерера (__uiZoom) единственный источник правды: нативный Ctrl+колесо/щипок не уводит визуальный зум в рассинхрон. DH1534-JG04: тот же замок у виджета и тоста (kind local): их масштаб программный (widgetScale/toastScale + размер окна), жест щипка не должен уводить zoomFactor мимо настроек. Программный setZoomFactor замок визуального зума не блокирует. WG-вход (wg-auth) не запирается: там зум страницы — доступность.
     if (kind !== 'wg-auth') {
       try { wc.setVisualZoomLevelLimits(1, 1).catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); }
       wc.on('zoom-changed', (e) => { e.preventDefault(); });
@@ -948,8 +806,7 @@ function hardenWebContents(wc, kind, label) {
     wc.on('will-attach-webview', (e) => { e.preventDefault(); });
     // Серверный редирект не должен обходить allowlist навигации.
     wc.on('will-redirect', guardNavigation);
-    // DH2049-G1: загрузки из рендерера/WG-окна запрещены явно, а не по умолчанию Electron в папку загрузок без UI. Обновления и экспорт
-    // качает/пишет main сам, рендереру download не нужен. Один обработчик на сессию (окна делят defaultSession).
+    // DH2049-G1: загрузки из рендерера/WG-окна запрещены явно, а не по умолчанию Electron в папку загрузок без UI. Обновления и экспорт качает/пишет main сам, рендереру download не нужен. Один обработчик на сессию (окна делят defaultSession).
     try {
       const ses = wc.session;
       if (ses && typeof ses.on === 'function' && !downloadGuardedSessions.has(ses)) {
@@ -974,56 +831,35 @@ function applyWidgetSettings() {
   if (!widgetWin || widgetWin.isDestroyed()) return;
   if (!widgetApplyCacheXC || widgetApplyCacheXC.win !== widgetWin) widgetApplyCacheXC = { win: widgetWin };
   const applyCacheXC = widgetApplyCacheXC;
-  // П25DC-RJ02: ручной жест — единственный владелец геометрии до
-  // отпускания: применение настроек посреди жеста окно не двигает и не
-  // переразмеряет (отложенное применится на конце жеста).
+  // П25DC-RJ02: ручной жест — единственный владелец геометрии до отпускания: применение настроек посреди жеста окно не двигает и не переразмеряет (отложенное применится на конце жеста).
   if (widgetManualDrag) return;
   // p.19: content protection for streamers (WDA_EXCLUDEFROMCAPTURE).
   try { const cpXC = !!(store.settings?.widgetContentProtection); if (applyCacheXC.contentProtection !== cpXC) { widgetWin.setContentProtection(cpXC); applyCacheXC.contentProtection = cpXC; } } catch (e) { noteSwallowedError(e); /* old Electron */ }
   try { const cpXC = !!(store.settings?.widgetContentProtection); if (toastWin && !toastWin.isDestroyed() && (applyCacheXC.toastWin !== toastWin || applyCacheXC.toastContentProtection !== cpXC)) { toastWin.setContentProtection(cpXC); applyCacheXC.toastWin = toastWin; applyCacheXC.toastContentProtection = cpXC; } } catch (e) { noteSwallowedError(e); /* П29QW29-QW02 смена галочки — и видимому попапу */ }
   // p.8: lock = window not movable (drag handle/grip disabled too).
   try { const movableXC = !(store.settings?.widgetLocked); if (typeof widgetWin.isMovable !== 'function' || widgetWin.isMovable() !== movableXC) widgetWin.setMovable(movableXC); } catch (e) { noteSwallowedError(e); /* ignore */ }
-  // 2.2.7 (п.115): click-through — плашка пропускает клики в игру, а mousemove продолжает приходить в рендерер (forward: true) — без него
-  // hover/mouseleave логика виджета мертва. Выкл — окно снова принимает клики (грип, кнопки, панель настроек).
+  // 2.2.7 (п.115): click-through — плашка пропускает клики в игру, а mousemove продолжает приходить в рендерер (forward: true) — без него hover/mouseleave логика виджета мертва. Выкл — окно снова принимает клики (грип, кнопки, панель настроек).
   try { const ignoreXC = !!(store.settings?.widgetClickThrough); if (!widgetManualDrag && applyCacheXC.ignoreMouse !== ignoreXC) { widgetWin.setIgnoreMouseEvents(ignoreXC, { forward: true }); applyCacheXC.ignoreMouse = ignoreXC; } } catch (e) { noteSwallowedError(e); /* ignore */ } // П24X-230: посреди ручного drag мышь не отбираем
   // p.8: scale 90-200% (UX 13 Dec) — window size AND renderer zoom move together.
   try { const zoomXC = clampWidgetScale(store.settings?.widgetScale); const curZoomXC = typeof widgetWin.webContents.getZoomFactor === 'function' ? widgetWin.webContents.getZoomFactor() : null; if (curZoomXC == null || Math.abs(curZoomXC - zoomXC) > 1e-9) widgetWin.webContents.setZoomFactor(zoomXC); } catch (e) { noteSwallowedError(e); /* ignore */ }
-  // 2.2.0: фон виджета — rgba в рендерере (applyWidgetOpacity), а не setOpacity всего окна: setOpacity тускнил и цифры тоже, а ниже 0.5
-  // окно становилось почти невидимым. Окно всегда непрозрачное.
+  // 2.2.0: фон виджета — rgba в рендерере (applyWidgetOpacity), а не setOpacity всего окна: setOpacity тускнил и цифры тоже, а ниже 0.5 окно становилось почти невидимым. Окно всегда непрозрачное.
   try {
     const [x, y] = widgetWin.getPosition();
-    // The strip is resizable:false for the user, but setSize() is ignored on a non-resizable window (compact stayed 440 in the xvfb test) —
-    // briefly allow resizing, apply the size, lock it again.
-    // DH1639-KR05: вычисления ниже — до setResizable(true), бросок не оставляет окно изменяемым.
-    // 2.2.6: высота — от ПОСЛЕДНЕГО ИЗМЕРЕННОГО контента (CSS-px × scale), а не от текущей высоты окна: curH уже содержит масштаб, и каждый
-    // вызов умножал её заново (48→72→108→162… при 1.5x). Панель настроек и список танков сессии попадают сюда через lastWidgetCssH — их
-    // высоту сообщает рендерер (reportWidgetHeight учитывает низ панели). Ширина — max(размер по настройке, измеренный контент) × scale:
-    // сброс к базовому размеру обрезал бы автоширину 2.2.5, а рендерер не пересообщает неизменную CSS-ширину (dedupe), и окно осталось бы
-    // узким. В доке ширина всегда 120 × scale.
+    // The strip is resizable:false for the user, but setSize() is ignored on a non-resizable window (compact stayed 440 in the xvfb test) — briefly allow resizing, apply the size, lock it again. DH1639-KR05: вычисления ниже — до setResizable(true), бросок не оставляет окно изменяемым. 2.2.6: высота — от ПОСЛЕДНЕГО ИЗМЕРЕННОГО контента (CSS-px × scale), а не от текущей высоты окна: curH уже содержит масштаб, и каждый вызов умножал её заново (48→72→108→162… при 1.5x). Панель настроек и список танков сессии попадают сюда через lastWidgetCssH — их высоту сообщает рендерер (reportWidgetHeight учитывает низ панели). Ширина — max(размер по настройке, измеренный контент) × scale: сброс к базовому размеру обрезал бы автоширину 2.2.5, а рендерер не пересообщает неизменную CSS-ширину (dedupe), и окно осталось бы узким. В доке ширина всегда 120 × scale.
     const sc = clampWidgetScale(store.settings?.widgetScale);
     const docked = !!(store.settings?.widgetDocked);
     const dockBase = widgetDockBaseSize();
     const baseW = docked ? dockBase.width : widgetWidth();
-    // П25DC-RJ04: в доке открытое меню расширяет окно отчётами рендерера —
-    // применение настроек размер меню не схлопывает до 120x48 (закрытое
-    // меню рендерер отчитывает обратно 120/48).
+    // П25DC-RJ04: в доке открытое меню расширяет окно отчётами рендерера — применение настроек размер меню не схлопывает до 120x48 (закрытое меню рендерер отчитывает обратно 120/48).
     const contentW = docked ? Math.max(baseW, lastWidgetDockCssW || 0) : Math.max(baseW, lastWidgetCssW || 0);
     const contentH = docked ? Math.max(dockBase.height, lastWidgetDockCssHReported ? lastWidgetDockCssH || 0 : dockBase.height) : Math.max(WidgetLayoutCore.WIDGET_CONTENT_MIN_H, lastWidgetCssHReported ? lastWidgetCssH || 0 : WidgetLayoutCore.WIDGET_INITIAL_H); // высота каждого режима своя: док не наследует полную плашку и наоборот
-    // 2.2.7 (пакет 2, HiDPI): размеры окна — DIP, контент — CSS-px при zoomFactor=sc; масштаб Windows (125/150%) Electron учитывает сам
-    // (per-monitor DPI awareness, devicePixelRatio=scaleFactor, текст рисуется векторно — размытия нет). Здесь два фикса: (1) ceil, а не
-    // round — округление вниз при дробном sc обрезало правый/нижний пиксель контента; (2) кламп в workArea монитора виджета — при масштабе
-    // Windows 150% workArea в DIP меньше, и окно с большим widgetScale могло уехать за край (раньше клампился только путь
-    // widget-width/widget-height, а не applyWidgetSettings).
+    // 2.2.7 (пакет 2, HiDPI): размеры окна — DIP, контент — CSS-px при zoomFactor=sc; масштаб Windows (125/150%) Electron учитывает сам (per-monitor DPI awareness, devicePixelRatio=scaleFactor, текст рисуется векторно — размытия нет). Здесь два фикса: (1) ceil, а не round — округление вниз при дробном sc обрезало правый/нижний пиксель контента; (2) кламп в workArea монитора виджета — при масштабе Windows 150% workArea в DIP меньше, и окно с большим widgetScale могло уехать за край (раньше клампился только путь widget-width/widget-height, а не applyWidgetSettings).
     const wa = widgetActualWorkArea(); // ПDH0246D16-TW02
     // 2.2.8 (А2 п.41): та же HiDPI-математика — чистым модулем с тестами.
     const dip = Stability.dipWindowSize(contentW, contentH, sc, wa);
     const physW = dip.width;
     const physH = dip.height;
-    // Запас 8 DIP при клампе в полный workArea: при scaleFactor>1 Electron квантует размер к физическим пикселям и getBounds() может
-    // вернуть ширину больше запрошенной (замер WCLR sf1.25: setSize(1024) -> bounds 1028 при workArea 1024). Контент в этом режиме и так
-    // переносится, 8px ничего не решают, а окно остаётся внутри экрана.
-    // ПAJ-CP05: минимум окна зависит от док-режима (док 120xscale
-    // достижим, обычный режим — 432), не шире workArea.
+    // Запас 8 DIP при клампе в полный workArea: при scaleFactor>1 Electron квантует размер к физическим пикселям и getBounds() может вернуть ширину больше запрошенной (замер WCLR sf1.25: setSize(1024) -> bounds 1028 при workArea 1024). Контент в этом режиме и так переносится, 8px ничего не решают, а окно остаётся внутри экрана. ПAJ-CP05: минимум окна зависит от док-режима (док 120xscale достижим, обычный режим — 432), не шире workArea.
     const minWXC = Math.min(docked ? Math.ceil(dockBase.width * sc) : 432, dip.width);
     const minHXC = Math.min(docked ? Math.ceil(dockBase.height * sc) : 48, dip.height);
     try { if (applyCacheXC.minW !== minWXC || applyCacheXC.minH !== minHXC) { widgetWin.setMinimumSize(minWXC, minHXC); applyCacheXC.minW = minWXC; applyCacheXC.minH = minHXC; } } catch (e) { noteSwallowedError(e); } // П26EB-230 (TX04): минимум не шире/выше dip-размера на крошечной workArea
@@ -1032,41 +868,30 @@ function applyWidgetSettings() {
       widgetWin.setResizable(true);
       try { widgetWin.setSize(physW, physH); } finally { widgetWin.setResizable(false); } // AD4
     }
-    // Запас 2 DIP: при scaleFactor 1,25/1,5 позиция квантуется к физическим
-    // пикселям и getBounds() может вернуть край на 1 DIP за workArea.
-    // П26EJ-UX01: целиком видимая позиция на стыке мониторов
-    // (объединение workArea) не телепортируется в одну workArea.
+    // Запас 2 DIP: при scaleFactor 1,25/1,5 позиция квантуется к физическим пикселям и getBounds() может вернуть край на 1 DIP за workArea. П26EJ-UX01: целиком видимая позиция на стыке мониторов (объединение workArea) не телепортируется в одну workArea.
     const insideWaXC = wa && x >= wa.x && y >= wa.y && x + physW <= wa.x + wa.width && y + physH <= wa.y + wa.height;
     const coveredUnion = insideWaXC ? true : (() => { try { return WidgetUx.rectCoveredByUnion({ x, y, width: physW, height: physH }, screen.getAllDisplays()); } catch (e) { noteSwallowedError(e); return false; } })();
     const nx = coveredUnion ? x : wa ? Math.max(wa.x, Math.min(x, wa.x + Math.max(0, wa.width - physW - 2))) : x;
     const ny = coveredUnion ? y : wa ? Math.max(wa.y, Math.min(y, wa.y + Math.max(0, wa.height - physH - 2))) : y;
-    // П29QW29-QW03: кламп применения настроек обратим, как сдвиг под
-    // меню: исходная позиция запоминается, обратное сжатие возвращает.
+    // П29QW29-QW03: кламп применения настроек обратим, как сдвиг под меню: исходная позиция запоминается, обратное сжатие возвращает.
     if (nx !== x || ny !== y) shiftWidgetForContent(nx, ny);
     else restoreWidgetAfterContentShrink();
   } catch (e) { noteSwallowedError(e); /* ignore */ } applyWidgetShape();
 }
 
 function apiHost(region) { const r = typeof region === 'string' ? region.trim().toLowerCase() : ''; return r === 'na' || r === 'com' ? 'api.wotblitz.com' : r === 'asia' ? 'api.wotblitz.asia' : r === 'ru' ? 'api.wotblitz.ru' : 'api.wotblitz.eu'; } // П23CM-HM07: ru/com явно, не молча EU
-// 2.2.8 (п.54/71): TEST ONLY — мок WG API для сетевого хаоса. Работает
-// только в тестовом режиме (любой BLITZ_TEST_*), в проде база — всегда WG.
+// 2.2.8 (п.54/71): TEST ONLY — мок WG API для сетевого хаоса. Работает только в тестовом режиме (любой BLITZ_TEST_*), в проде база — всегда WG.
 function wgBase(region) { const testBase = !app.isPackaged && isTestMode() ? testOverride('BLITZ_TEST_WG_BASE') : null; return testBase ? testBase.replace(/\/+$/, '') : 'https://' + apiHost(region); } // ПА фикс 07:19: была бесконечная рекурсия вне тестового режима
 
-// 2.2.4: сессия живёт один игровой день. При смене игрового дня (например, приложение открыто с вечера, а игрок сел играть после 05:00)
-// сессия сбрасывается сама: база = текущая карьера, счёт 0. Вызывается из getState() и в начале refreshStats().
+// 2.2.4: сессия живёт один игровой день. При смене игрового дня (например, приложение открыто с вечера, а игрок сел играть после 05:00) сессия сбрасывается сама: база = текущая карьера, счёт 0. Вызывается из getState() и в начале refreshStats().
 function maybeResetSessionForGameDay() {
   if (!store.session || !store.career) return false;
-  // ID01-230: граница сброса — настроенный sessionAutoResetHour, как web
-  // и a12 autoResetDue; игровой день 05:00 час 6–23 больше не опережает.
+  // ID01-230: граница сброса — настроенный sessionAutoResetHour, как web и a12 autoResetDue; игровой день 05:00 час 6–23 больше не опережает.
   const resetHour =
     store.settings && Number.isInteger(store.settings.sessionAutoResetHour) &&
     store.settings.sessionAutoResetHour >= 0 && store.settings.sessionAutoResetHour <= 23
       ? store.settings.sessionAutoResetHour : 6;
-  // П26EK-UZ02 + П29PO29-PO01: ключ — та же поминутная граница
-  // последних 48 часов, что web sessionResetDayKeyWeb (KV03) и a12
-  // autoResetDue (YE08), без зашитых 60 минут: точный час сброса,
-  // момент отката уже за часом сброса (в т.ч. час 0–1 и Lord Howe
-  // 30 мин) и момент весеннего прыжка через несуществующий час.
+  // П26EK-UZ02 + П29PO29-PO01: ключ — та же поминутная граница последних 48 часов, что web sessionResetDayKeyWeb (KV03) и a12 autoResetDue (YE08), без зашитых 60 минут: точный час сброса, момент отката уже за часом сброса (в т.ч. час 0–1 и Lord Howe 30 мин) и момент весеннего прыжка через несуществующий час.
   const resetDayKey = (ms) => {
     const d = new Date(ms);
     if (!Number.isFinite(d.getTime())) return null;
@@ -1110,22 +935,15 @@ function maybeResetSessionForGameDay() {
   if (Number.isFinite(startedMs) && startedMs > 0 && startedMs <= Date.now() + 300000 && resetDayKey(startedMs) >= resetDayKey(Date.now())) return false;
   const today = gameDayStr();
   const rawSessDay = store.session.gameDay || (Number.isFinite(startedMs) ? gameDayStr(startedMs) : null); /* DH1054D16-ZBI02 день сессии из того же строгого разбора, без второго голого Date.parse */
-  // ПDU-CZAS3-230: невалидный день сессии (мусорный startedAt) — не
-  // повод сбрасывать сессию и чистить бои: считаем её сегодняшней.
+  // ПDU-CZAS3-230: невалидный день сессии (мусорный startedAt) — не повод сбрасывать сессию и чистить бои: считаем её сегодняшней.
   const sessDay = /^\d{4}-\d{2}-\d{2}$/.test(String(rawSessDay || '')) && gameDayShift(rawSessDay, 0) === rawSessDay ? rawSessDay : today;
   if (!store.session.gameDay || sessDay !== rawSessDay) store.session.gameDay = sessDay;
-  // DH1649-KX02: граница одна — настроенный час (гейт выше по
-  // resetDayKey); игровой день 05:00 сброс не блокирует, иначе час
-  // 00–04 мёртв до 05:00. Гейты по игровому дню — только fallback
-  // для битой/отсутствующей даты старта (legacy gameDay).
+  // DH1649-KX02: граница одна — настроенный час (гейт выше по resetDayKey); игровой день 05:00 сброс не блокирует, иначе час 00–04 мёртв до 05:00. Гейты по игровому дню — только fallback для битой/отсутствующей даты старта (legacy gameDay).
   const startedValid = Number.isFinite(startedMs) && startedMs > 0;
   if (!startedValid && sessDay === today) return false;
-  // П23R-BB01: игровой день сессии из будущего (откат часов/переезд на
-  // запад) — сессию не стираем, держим до наступления её дня.
+  // П23R-BB01: игровой день сессии из будущего (откат часов/переезд на запад) — сессию не стираем, держим до наступления её дня.
   if (!startedValid && sessDay > today) return false;
-  // П23R-BB06: уходящую вечернюю сессию архивируем тем же путём a12 ДО
-  // сброса по игровому дню (05:00), иначе автосброс-архив в 06:00 уже
-  // нечего архивировать. Ошибка архива не блокирует сброс дня.
+  // П23R-BB06: уходящую вечернюю сессию архивируем тем же путём a12 ДО сброса по игровому дню (05:00), иначе автосброс-архив в 06:00 уже нечего архивировать. Ошибка архива не блокирует сброс дня.
   try {
     const arch = require('./section-a12-core.js').archiveSession(
       store.sessionArchive,
@@ -1142,16 +960,12 @@ function maybeResetSessionForGameDay() {
   } catch (e) { noteSwallowedError(e); }
   const c = store.career;
   const oldSession = store.session || {};
-  // П24BE-MP04: база по кэшу до границы — бои до сброса, замеченные
-  // позже, подписаны (lastBattleTime кэша раньше границы сброса).
+  // П24BE-MP04: база по кэшу до границы — бои до сброса, замеченные позже, подписаны (lastBattleTime кэша раньше границы сброса).
   const boundaryMs = Date.parse(resetDayKey(Date.now()) || '');
   const boundary = new Date(Number.isFinite(boundaryMs) ? boundaryMs : Date.now());
   const cacheAt = store.lastFetchAt ? Date.parse(store.lastFetchAt) : NaN;
   const lastBattleTimeMs = typeof store.lastBattleTime === 'number' ? store.lastBattleTime : (c && typeof c.lastBattleTime === 'number' ? c.lastBattleTime : NaN);
-  // П26EK-UZ01 (остаток MZ05): кэш уже свежий и включает бои после
-  // границы — база по текущей карьере съедала их молча. Известная
-  // прежняя база сохраняется, startedAt — граница, включение боёв до
-  // границы честно подписано; без прежней базы потеря подписана.
+  // П26EK-UZ01 (остаток MZ05): кэш уже свежий и включает бои после границы — база по текущей карьере съедала их молча. Известная прежняя база сохраняется, startedAt — граница, включение боёв до границы честно подписано; без прежней базы потеря подписана.
   const freshAfterBoundary = Number.isFinite(cacheAt) && cacheAt >= boundary.getTime() && Number.isFinite(lastBattleTimeMs) && lastBattleTimeMs >= boundary.getTime();
   const keepOldBase = freshAfterBoundary && typeof oldSession.baseBattles === 'number' && c.regularBattles != null && oldSession.baseBattles <= c.regularBattles;
   const lateNote = keepOldBase
@@ -1167,11 +981,7 @@ function maybeResetSessionForGameDay() {
   setStoreField('sessionBattles', []);
   setStoreField('lastBattle', null);
   setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); // BN07 + П23BH-FF03
-  // П25CD-OQ02 (P1): сессия и трекинг — единая сессия. Автосброс
-  // перебазирует трекинг тем же путём, что ручной сброс: старая база
-  // сразу помечена до-сбросовой и вид погашен (вчерашние бои не
-  // показываются новой сессией), свежий снимок ставится в фоне;
-  // провал API оставляет честную preReset-пометку, а не вчерашний вид.
+  // П25CD-OQ02 (P1): сессия и трекинг — единая сессия. Автосброс перебазирует трекинг тем же путём, что ручной сброс: старая база сразу помечена до-сбросовой и вид погашен (вчерашние бои не показываются новой сессией), свежий снимок ставится в фоне; провал API оставляет честную preReset-пометку, а не вчерашний вид.
   if (store.tracking) {
     store.tracking.preReset = true;
     trackingView = null;
@@ -1227,17 +1037,14 @@ function isOwnAppFilePath(targetPath) {
   } catch (e) { return false; }
 } /* DH1054D16-ZBK06 + DH1926D16-ZHM01 экспорт не перезаписывает живой store и служебные файлы, в том числе через ссылку; другое имя в той же папке разрешено */
 const ownAppFileMessageZBK06 = 'Выбранный файл — служебный файл Blitz Stats (живые данные приложения). Экспорт туда запрещён: выберите другое имя или папку.';
-// П28KL28-KQ03: последнее записанное поколение и его пригодность в .bak
-// в памяти — обычная запись не парсит весь прежний store и не гоняет
-// verifyChecksum ради .bak; parse только при внешнем расхождении файла.
+// П28KL28-KQ03: последнее записанное поколение и его пригодность в .bak в памяти — обычная запись не парсит весь прежний store и не гоняет verifyChecksum ради .bak; parse только при внешнем расхождении файла.
 let lastWrittenStoreRaw230 = null;
 let lastWrittenStoreStatVA = null; // ПDH0426D16-VA02 size+mtime+ctime+ino нашей последней записи primary
 let lastWrittenBakRawVA = null; // ПDH0426D16-VA02 последнее записанное нами поколение .bak
 let lastWrittenBakStatVA = null; // ПDH0426D16-VA02 stat нашей последней записи .bak
 let lastWrittenStoreBakEligible230 = false;
 let lastSerializedStoreBakEligible230 = false;
-// П24BG-MV04: каждая отправка main->renderer валидируется по реестру
-// push-каналов; битый payload не уходит в renderer, а называется в логе.
+// П24BG-MV04: каждая отправка main->renderer валидируется по реестру push-каналов; битый payload не уходит в renderer, а называется в логе.
 const pushRejectRuntime = { count: 0, lastChannel: null, lastMessage: null, lastAt: null }; // П26DR-SP01: отказ push виден в диагностике, не только в логе
 function sendPush(win, channel, payload) {
   if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false;
@@ -1250,9 +1057,7 @@ function sendPush(win, channel, payload) {
 // П24BG-MT06: карантин битого store — redact секретов, уникальное имя (штамп+pid+случайный хвост).
 function quarantineStoreFile() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  // П28KG28-KO07: хвост непредсказуем (crypto), запись только wx+0600:
-  // пред-подсаженный симлинк/файл по имени не перезаписывается, при
-  // коллизии генерируется следующее имя, а не пишется поверх.
+  // П28KG28-KO07: хвост непредсказуем (crypto), запись только wx+0600: пред-подсаженный симлинк/файл по имени не перезаписывается, при коллизии генерируется следующее имя, а не пишется поверх.
   let target = storePath + '.corrupt-' + stamp + '-' + process.pid + '-' + crypto.randomBytes(8).toString('hex');
   const writeQuarantine = (text) => {
     for (let i = 0; i < 8; i++) {
@@ -1264,13 +1069,7 @@ function quarantineStoreFile() {
     }
     throw new Error('quarantine: не удалось подобрать свободное имя');
   };
-  // П27FE-VX03 (остаток ПDH1404HX03): obsToken в списке секретов, а
-  // классом — любое имя поля с token/secret/password/key/license/hwid/
-  // auth (как stripSecrets по подстроке): следующее секретное поле
-  // настроек карантин не пропустит.
-  // П28JN-ZX10: значение секретного поля вырезается целиком любой формы —
-  // скаляр, объект- и массив-контейнер сбалансированным сканом с учётом
-  // строк/экранирования, незакрытый контейнер битого store — до конца.
+  // П27FE-VX03 (остаток ПDH1404HX03): obsToken в списке секретов, а классом — любое имя поля с token/secret/password/key/license/hwid/ auth (как stripSecrets по подстроке): следующее секретное поле настроек карантин не пропустит. П28JN-ZX10: значение секретного поля вырезается целиком любой формы — скаляр, объект- и массив-контейнер сбалансированным сканом с учётом строк/экранирования, незакрытый контейнер битого store — до конца.
   const redact = (raw) => {
     const secretName = (k) => /(token|secret|password|passwd|passphrase|passcode|api[_-]?key|license|licence|hwid|auth|key|discord|analytics|gemini|credential|cookie|bearer|jwt|private|seed|mnemonic|recovery|backup[_-]?codes?|activation|redeem|totp|otp|2fa|twofactor|mfa|pin|session|vault|keystore|csrf|hmac|signature|salt|webhook|oauth|authorization|dsn)/i.test( /* ПDH0129D17-ZLS06 карантин тем же классом имён, что экспорт */k.replace(/\\u([0-9a-fA-F]{4})/g, (_m, h) => String.fromCharCode(parseInt(h, 16))));
     const keyRe = /"((?:\\.|[^"\\])*)"\s*:\s*/g;
@@ -1310,10 +1109,7 @@ function quarantineStoreFile() {
     return out + raw.slice(pos);
   };
   try {
-    // QQ03: карантин читает не больше 8 МБ (bounded read, гигантский
-    // файл в RAM целиком не тянем), но усечение карантина названо
-    // маркером в самой копии, флагом баннера и заметкой восстановления —
-    // хвост больше не теряется молча под видом полной диагностики.
+    // QQ03: карантин читает не больше 8 МБ (bounded read, гигантский файл в RAM целиком не тянем), но усечение карантина названо маркером в самой копии, флагом баннера и заметкой восстановления — хвост больше не теряется молча под видом полной диагностики.
     const capQQ = 8 * 1024 * 1024;
     const fdQQ = fs.openSync(storePath, 'r');
     let raw = '';
@@ -1331,10 +1127,7 @@ function quarantineStoreFile() {
     return true; // П27FA-VR02 результат карантина виден вызывающему и баннеру
   } catch (e) {
     noteSwallowedError(e);
-    // П27FE-VX03: fallback не уносит сырой store rename-ом со всеми
-    // секретами. Не удалось записать вырезанную копию — битый файл
-    // удаляется, а в карантин ложится заглушка без содержимого:
-    // диагностика теряется, секреты открытым текстом не остаются.
+    // П27FE-VX03: fallback не уносит сырой store rename-ом со всеми секретами. Не удалось записать вырезанную копию — битый файл удаляется, а в карантин ложится заглушка без содержимого: диагностика теряется, секреты открытым текстом не остаются.
     try {
       fs.unlinkSync(storePath);
       try { writeQuarantine('Карантин: содержимое битого store не сохранено (ошибка записи вырезанной копии), секреты не записывались.\n'); } catch (e3) { noteSwallowedError(e3); }
@@ -1346,8 +1139,7 @@ try { const __validStoreJson = (raw) => { try { const p = JSON.parse(raw); retur
 let store = { schemaVersion: 1, settings: { ...Pd228.widgetDefaults(), apiKey: '', nickname: '', region: 'eu', searchRegion: null, /* П25BZ-OF08 регион поиска отдельно от региона аккаунта */ aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, betaChannelChoice: null, tourDone: false, aiEnabled: false, aiModel: '', refreshIntervalMs: 1000, theme: 'emblem', uiTheme: 'premium', prevDarkUiTheme: 'premium', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, notifyAfterBattle: true, notifyUpdate: true, battlePopups: true, popupTemplate: 'always', popupPosition: 'bottom-right', popupDurationSec: 6, popupModel: true, popupAdvice: true, discordEnabled: false, discordClientId: '', language: 'ru', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, uiZoom: null, questsUnlocked: {}, confetti: true, soundTheme: 'off', soundVolume: 100, soundQuietHours: false, soundQuietFrom: 23, soundQuietTo: 8, updateDeferDuringGame: true, updateMeteredConnection: false, obsOverlayEnabled: false, /* П26EF-UL03 свежий store материализует эффективные дефолты */ errorReporting: false, crashDumpConsent: false, analyticsOptIn: false, ageConfirmed: false, diagnosticsEnabled: true, consentAt: null, consentVersion: null, analyticsKey: '', analyticsId: null, gpuSafeMode: false,
     autostart: false, autostartPath: null, autostartExplicitOffAt: null, closeBehavior: 'exit', minimizeToTray: false, replayDir: '', replayWatch: false, sessionAutoResetHour: 6, ocrResultPopup: false, onboardingDone: false }, account: null, career: null, topTanks: [], achievements: null, achMeta: null, achSections: null, achSectionsFailKey: null, achSectionsFailUntil: null, session: null, sessionBattles: [], goals: [], ...Pd228.widgetStoreDefaults(), mode: 'regular', period: 'all', muted: false, lastFetchAt: null, lastUpdateCheckAt: null, lastUpdateCheckMessage: '', updateAvailable: null, channelSeen232: null, updateInstallFailed: false, taskbarIconRefreshedVersion: null, trialStartedAt: null, license: null, tracking: null, battleHistory: [], lastBattle: null, maxBattleDamage: 0, celebrated: {}, masteryByTank: {}, dailyGoals: { targetBattles: 0, targetWinrate: 0 }, dailyBase: null, updateNotifiedVersion: null, lastSeenVersion: null, previousAppVersion: null, snapshots: [], snapshotsByAccount: {}, serverSnapsStatus: null, lastApiError: null, refreshRetryAt: null, refreshRetryAttempt: 0, lastBattleTime: null, lastBattleTimeCheckedAt: null, lastRefreshSkipped: false, lastGoodDataAt: null, aiAnalysis: null, aiAnalysisError: null, aiSessionAnalysis: null, aiSessionError: null, aiAccountAnalysis: null, aiAccountError: null, aiLastAt: null, recentNicks: [], serverSnapshots: null, lastServerSnapsFetchAt: null, careerFloor: null, cmpSnapshots: null, customPeriod: null, recentN: 100, encycloInfo: null, averagesCache: null, averagesMeta: null, tankSnapshots: {}, masterySnapshots: {}, watchlist: [], clanStats: null, medalsFull: null, aiCoach: null, replayFeed: [], replayArchive: [], replayQuarantine: [], replayStreamSources: {}, seasonArchive: [], sessionArchive: [], featureFlagsCache: null, crashDumpsSentAt: {}, wgFieldWatch: {}, preliminaryBattles: [], expectedSamples: [], vehiclesColumns: null }; // ПТ: выбор колонок таблицы техники (null = дефолт Pt228, существующий профиль не трогаем)
 
-// methods36-D M35c: single-writer funnel — все мутации store.* идут через setStoreField: журнал мутаций (поле+время, без значений — секреты
-// в журнал не попадают), инвентаризация async RMW для HB-аудита. saveStore() здесь НЕ вызывается: поведение вызывающих мест не меняется.
+// methods36-D M35c: single-writer funnel — все мутации store.* идут через setStoreField: журнал мутаций (поле+время, без значений — секреты в журнал не попадают), инвентаризация async RMW для HB-аудита. saveStore() здесь НЕ вызывается: поведение вызывающих мест не меняется.
 function setStoreField(field, value) {
   store[field] = value;
   storeMutationJournal.push({ field, at: Date.now() });
@@ -1363,27 +1155,18 @@ let storeQuarantined = null; // П27FA-VR02: факт карантина для 
 let storeQuarantineTruncatedQQ = false; // QQ03: карантин усечён — баннер называет это прямо
 let storeLoadIsDirectoryQQ = false; // QQ04: на месте store.json каталог — баннер называет причину
 let storePruneNotice = null; /* П26EG-UN12 */
-// QQ06: слияние частичного primary с .bak определено ДО загрузки,
-// чтобы IO-повтор чтения в catch дополнял primary так же, как обычный путь.
-// П24BB-MF02: частичный primary (только настройки, без аккаунта и
-// данных) дополняется из .bak, как web loadWithBackup (HK16):
-// настройки primary поверх, аккаунт/данные копии не теряются и
-// следующее сохранение не перезаписывает копию частичным поколением.
+// QQ06: слияние частичного primary с .bak определено ДО загрузки, чтобы IO-повтор чтения в catch дополнял primary так же, как обычный путь. П24BB-MF02: частичный primary (только настройки, без аккаунта и данных) дополняется из .bak, как web loadWithBackup (HK16): настройки primary поверх, аккаунт/данные копии не теряются и следующее сохранение не перезаписывает копию частичным поколением.
 const mergePartialPrimaryWithBak = (primary) => {
   const hasAcct = (v) => !!(v?.account && typeof v.account === 'object' && ((typeof v.account.account_id === 'number' && Number.isSafeInteger(v.account.account_id) && v.account.account_id > 0) || (typeof v.account.account_id === 'string' && /^0*[1-9]\d{0,15}$/.test(v.account.account_id.trim())) || (typeof v.account.nickname === 'string' && v.account.nickname.trim()))); // П26EB-230 TW05/TW06: целый id, ведущие нули — тот же аккаунт
-  const ACCOUNT_BOUND_COMPANIONS_ZEO = ['recentNicks', 'recentNicknames', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']; const ACCOUNT_BOUND_SECTIONS = ['recentNicks', 'recentNicknames', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil', 'career', 'topTanks', 'snapshots', 'serverSnapshots', 'tankSnapshots', 'battleHistory', 'session', 'sessionBattles', 'tracking', 'goals', 'dailyGoals', 'watchlist', 'replayFeed', 'replayArchive', 'masterySnapshots', 'masteryByTank', 'achievements', 'achMeta', 'achSections', 'medalsFull', 'clanStats', 'duo', 'celebrated', 'lastBattle', 'cmpSnapshots', 'preliminaryBattles', 'seasonArchive', 'sessionArchive', 'tournaments', 'aiAnalysis', 'aiAnalysisError', 'aiAccountAnalysis', 'aiAccountError', 'aiSessionAnalysis', 'aiSessionError', 'aiTankAnalysis', 'aiTankError', 'aiCoach', 'snapshotsByAccount', 'careerFloorByAccount', 'careerFloor', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp', 'ocrEconomy', 'replayMasteryByTank', 'playlist', 'replayStreamSources', 'replayQuarantine', 'replayMasteryMeta', 'masteryContradictions', 'dailyProgress', 'dailyBase', 'sessionTanksBase', 'customPeriod', 'lastBattleTime', 'lastServerSnapsFetchAt', 'serverSnapsStatus', 'lastMasteryDiag', 'lastMasteryDiagCache', 'sessionSnapshot', 'lastApiError', 'refreshRetryAt', 'refreshRetryAttempt', 'lastGoodDataAt', 'lastFetchAt' /* DH1158D22-ZMR01 канон полей аккаунта целиком в слиянии и пригодности копии */]; // П25DA-RE01 + П26DX-230 TM02: тот же список аккаунт-разделов, что web (59)
+  const ACCOUNT_BOUND_COMPANIONS_ZEO = ['recentNicks', 'recentNicknames', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']; const ACCOUNT_BOUND_SECTIONS = ['recentNicks', 'recentNicknames', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil', 'career', 'topTanks', 'snapshots', 'serverSnapshots', 'tankSnapshots', 'battleHistory', 'session', 'sessionBattles', 'tracking', 'goals', 'dailyGoals', 'watchlist', 'replayFeed', 'replayArchive', 'masterySnapshots', 'masteryByTank', 'achievements', 'achMeta', 'achSections', 'medalsFull', 'clanStats', 'duo', 'celebrated', 'lastBattle', 'cmpSnapshots', 'preliminaryBattles', 'expectedSamples', 'seasonArchive', 'sessionArchive', 'tournaments', 'aiAnalysis', 'aiAnalysisError', 'aiAccountAnalysis', 'aiAccountError', 'aiSessionAnalysis', 'aiSessionError', 'aiTankAnalysis', 'aiTankError', 'aiCoach', 'snapshotsByAccount', 'careerFloorByAccount', 'careerFloor', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp', 'ocrEconomy', 'replayMasteryByTank', 'playlist', 'replayStreamSources', 'replayQuarantine', 'replayMasteryMeta', 'masteryContradictions', 'dailyProgress', 'dailyBase', 'sessionTanksBase', 'customPeriod', 'lastBattleTime', 'lastServerSnapsFetchAt', 'serverSnapsStatus', 'lastMasteryDiag', 'lastMasteryDiagCache', 'sessionSnapshot', 'lastApiError', 'refreshRetryAt', 'refreshRetryAttempt', 'lastGoodDataAt', 'lastFetchAt', 'lastBattleTimeCheckedAt' /* DH1158D22-ZMR01 + П22LBT232 канон аккаунта в слиянии/копии */]; // П25DA-RE01 + П26DX-230 TM02: тот же список аккаунт-разделов, что web (59)
   const hasData = (v) => ACCOUNT_BOUND_SECTIONS.some((k) => v[k] != null && (typeof v[k] === 'object' ? Object.keys(v[k]).length > 0 : v[k] !== 0 && v[k] !== '')); /* DH1158D22-ZMR01 скаляры канона — тоже данные */
-  // П25DB-RE02: частичный primary с аккаунтом того же игрока тоже
-  // дополняется из копии (пустые разделы — из .bak, настройки и
-  // непустые разделы primary поверх); чужая идентичность ниже
-  // отсекается и не склеивается, как web loadWithBackup.
+  // П25DB-RE02: частичный primary с аккаунтом того же игрока тоже дополняется из копии (пустые разделы — из .bak, настройки и непустые разделы primary поверх); чужая идентичность ниже отсекается и не склеивается, как web loadWithBackup.
   let bakStat = null;
   try { bakStat = fs.statSync(storePath + '.bak'); } catch (_eBak) { return primary; }
   if (bakStat.size > 64 * 1024 * 1024) return primary;
   const bak = readJsonFileCappedSync(storePath + '.bak', 64 * 1024 * 1024);
   if (!isStoreLike(bak) || Stability.verifyChecksum(bak).reason === 'mismatch' || !hasAcct(bak)) return primary;
-  // П25BN-NS03: разные игроки (ник настроек primary против аккаунта
-  // копии) не склеиваются — primary без аккаунта копии, честно в журнал.
+  // П25BN-NS03: разные игроки (ник настроек primary против аккаунта копии) не склеиваются — primary без аккаунта копии, честно в журнал.
   const nickNorm = (x) => (typeof x === 'string' && x.trim() ? x.trim().toLowerCase() : null);
   const pNick = nickNorm(primary.settings?.nickname) || nickNorm(primary.account?.nickname);
   const bNick = nickNorm(bak.account?.nickname) || nickNorm(bak.career?.nickname) || nickNorm(bak.settings?.nickname);
@@ -1403,9 +1186,7 @@ const mergePartialPrimaryWithBak = (primary) => {
   const scalarOk = (k, v) => k === 'muted' ? typeof v === 'boolean' : k === 'recentN' ? [50, 100, 500, 1000].includes(v) : k === 'widgetView' ? ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'].includes(v) : k === 'mode' ? (v === 'regular' || v === 'rated') : /* DH1129D16-ZBU02 */ k === 'period' ? ['session', 'today', 'week', 'month', 'days60', 'days90', 'year', 'custom', 'all'].includes(v) /* П25BN-NS04 канон девяти */ : k === 'lastFetchAt' ? (v === null || ((typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN) > 0 && (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) : NaN) <= Date.now() + 12 * 3600000)) : true; // П24BB-MF04 + ПDH0324D16-UH05 будущая метка — не факт
   const merged = Object.assign({}, bak);
   const skippedRP = []; // П29RP29-RP05
-  // П25DH-RT05: поколение — ревизия storeRev, как web: старый
-  // частичный primary настройки/секреты/скаляры свежести поверх
-  // копии не кладёт, ревизия после слияния не ниже копии.
+  // П25DH-RT05: поколение — ревизия storeRev, как web: старый частичный primary настройки/секреты/скаляры свежести поверх копии не кладёт, ревизия после слияния не ниже копии.
   const revOf230 = (v) => (v && Number.isSafeInteger(v.storeRev) && v.storeRev > 0 && v.storeRev <= Date.now() + 12 * 3600000 ? v.storeRev : 0); // П26DX-230 TM06
   const primaryOlderGen = revOf230(primary) > 0 && revOf230(bak) > revOf230(primary);
   // П26DT-SX01: как web — новое поколение того же аккаунта с явной пустотой побеждает старую копию.
@@ -1441,11 +1222,9 @@ try {
   if (fs.statSync(storePath).size > 64 * 1024 * 1024) throw new Error('store.json: too large');
   const parsed = readJsonFileCappedSync(storePath, 64 * 1024 * 1024); // AC: BOM/UTF-16, duplicate keys (hasDuplicateJsonKeys в parseJsonBom) — карантин
   if (!isStoreLike(parsed)) throw new Error('store.json: not store-like');
-  // 2.2.7 (пакет 5а): валидный JSON не-объект (массив/строка/число) — тоже битый store: раньше он молча Object.assign'ился поверх дефолтов
-  // и .bak-ветка не срабатывала. Проверка типа была только у .bak.
+  // 2.2.7 (пакет 5а): валидный JSON не-объект (массив/строка/число) — тоже битый store: раньше он молча Object.assign'ился поверх дефолтов и .bak-ветка не срабатывала. Проверка типа была только у .bak.
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('store.json: not an object');
-  // 2.2.8 (А2 п.37): checksum store. Legacy без checksum принимается
-  // (первая запись добавит), несовпадение = порча -> ветка .bak ниже.
+  // 2.2.8 (А2 п.37): checksum store. Legacy без checksum принимается (первая запись добавит), несовпадение = порча -> ветка .bak ниже.
   const storeChecksum = Stability.verifyChecksum(parsed);
   if (!storeChecksum.ok && storeChecksum.reason === 'mismatch') throw new Error('store.json: checksum mismatch');
   delete parsed._checksum;
@@ -1453,14 +1232,7 @@ try {
   try { parsedForLoad = mergePartialPrimaryWithBak(parsed); } catch (eMerge) { noteSwallowedError(eMerge); /* слияние best-effort: primary как есть */ }
   store = assignStoreSafe(store, parsedForLoad);
 } catch (e) {
-  // Битый store.json или П27FA-VR02 временная ошибка чтения (антивирус/Controlled Folder
-  // Access/права: EACCES, EBUSY, EPERM, EIO) — не порча JSON. Повтор
-  // чтения с паузой; если файл так и недоступен — честный баннер и
-  // блокировка записи: целый store.json не уходит в карантин и не
-  // затирается дефолтами или старым .bak. Лечение — освободить файл
-  // и перезапустить приложение.
-  // QQ04: EISDIR — на месте store.json каталог: это IO-недоступность с
-  // блокировкой записи и честным баннером, а не порча JSON с карантином.
+  // Битый store.json или П27FA-VR02 временная ошибка чтения (антивирус/Controlled Folder Access/права: EACCES, EBUSY, EPERM, EIO) — не порча JSON. Повтор чтения с паузой; если файл так и недоступен — честный баннер и блокировка записи: целый store.json не уходит в карантин и не затирается дефолтами или старым .bak. Лечение — освободить файл и перезапустить приложение. QQ04: EISDIR — на месте store.json каталог: это IO-недоступность с блокировкой записи и честным баннером, а не порча JSON с карантином.
   const storeIoCodesFA = ['EACCES', 'EBUSY', 'EPERM', 'EIO', 'ETIMEDOUT', 'ENFILE', 'EMFILE', 'EISDIR'];
   if (e && e.code === 'EISDIR') storeLoadIsDirectoryQQ = true;
   if (e && storeIoCodesFA.includes(e.code)) {
@@ -1487,8 +1259,7 @@ try {
       noteRecovery('store-io-error');
     }
   } else try {
-  // Битый store.json (обрыв записи, сбой диска): пробуем store.json.bak, битый файл уходит в карантин store.json.corrupt-<дата>, а не
-  // стирается. Если жива и копия — первый запуск с дефолтами, приложение не падает.
+  // Битый store.json (обрыв записи, сбой диска): пробуем store.json.bak, битый файл уходит в карантин store.json.corrupt-<дата>, а не стирается. Если жива и копия — первый запуск с дефолтами, приложение не падает.
     if (fs.statSync(storePath + '.bak').size > 64 * 1024 * 1024) throw new Error('store.json.bak: too large'); // AC: кап .bak
     const bak = readJsonFileCappedSync(storePath + '.bak', 64 * 1024 * 1024);
     const bakChecksum = Stability.verifyChecksum(bak);
@@ -1498,15 +1269,9 @@ try {
       storeRestoredFromBak = true;
       noteRecovery('store-bak');
       storeQuarantined = quarantineStoreFile(); // П24BG-MT06
-      // DH1404-HX05: primary здесь НЕ пишем: serializeStoreForDisk ещё
-      // недоступна (vault не опрошен), а прямая сериализация положила бы
-      // legacy plaintext-секреты из .bak открытым текстом. Запись сделает
-      // migrateStoredKeys после пробы vault через serializeStoreForDisk;
-      // до неё .bak цел и следующее восстановление повторится из него.
+      // DH1404-HX05: primary здесь НЕ пишем: serializeStoreForDisk ещё недоступна (vault не опрошен), а прямая сериализация положила бы legacy plaintext-секреты из .bak открытым текстом. Запись сделает migrateStoredKeys после пробы vault через serializeStoreForDisk; до неё .bak цел и следующее восстановление повторится из него.
     } else {
-      // П26EG-UN02: .bak читается, но не store или checksum не сошлась —
-      // та же честность, что оба битых: карантин primary, заметка и
-      // главный баннер чистого старта, а не молчаливые дефолты.
+      // П26EG-UN02: .bak читается, но не store или checksum не сошлась — та же честность, что оба битых: карантин primary, заметка и главный баннер чистого старта, а не молчаливые дефолты.
       if (e && e.code !== 'ENOENT') {
         storeQuarantined = quarantineStoreFile();
         noteRecovery('store-bak-invalid');
@@ -1514,8 +1279,7 @@ try {
       }
     }
   } catch (e2) {
-    // ПА 2.2.8: биты и store, и .bak — раньше битый файл молча перезаписывался дефолтами. Теперь карантин + честная запись; первый запуск
-    // (ENOENT) карантином не считается.
+    // ПА 2.2.8: биты и store, и .bak — раньше битый файл молча перезаписывался дефолтами. Теперь карантин + честная запись; первый запуск (ENOENT) карантином не считается.
     if (e && e.code !== 'ENOENT') {
       storeQuarantined = quarantineStoreFile(); // П24BG-MT06
       noteRecovery('store-defaults');
@@ -1523,25 +1287,13 @@ try {
     }
   }
 }
-// 2.2.7 (пакет 5а): карантин store.json.corrupt-* раньше копился навсегда (до 8 МБ каждый) — оставляем последние 3 не старше 30 дней.
-// Временные файлы атомарной записи после kill посреди записи тоже чистятся здесь: single-instance lock уже взят, живых писателей нет.
+// 2.2.7 (пакет 5а): карантин store.json.corrupt-* раньше копился навсегда (до 8 МБ каждый) — оставляем последние 3 не старше 30 дней. Временные файлы атомарной записи после kill посреди записи тоже чистятся здесь: single-instance lock уже взят, живых писателей нет.
 try { AtomicWrite.pruneQuarantineSync(fs, storePath); AtomicWrite.pruneStaleTmpSync(fs, storePath); } catch (e) { noteSwallowedError(e); /* ПАТ: чистка карантина и всех stale tmp писателей userData (очередь диагностики и др.) — best-effort при старте */ }
-// Находка #115: зеркало gpuSafeMode в настройках = фактический маркер
-// (авто-переход в программный рендер виден галочкой, а не сюрпризом).
+// Находка #115: зеркало gpuSafeMode в настройках = фактический маркер (авто-переход в программный рендер виден галочкой, а не сюрпризом).
 try { if (store.settings) store.settings.gpuSafeMode = readCrashMarker().gpuSafeMode; } catch (e) { noteSwallowedError(e);}
 store = migrateStore(store);
-// ---------- safeStorage для ключей (dev-security P0, async — Electron 45+) ----------
-// Ключ WG API (settings.apiKey) и ключ ИИ (settings.aiKey) больше НЕ хранятся открытым текстом в store.json. Схема: - в ПАМЯТИ: как раньше,
-// открытый текст (все 50+ мест читают store.settings.apiKey / aiKey — их не трогаем); - на ДИСКЕ (store.json): только settings.apiKeyEnc /
-// aiKeyEnc = 'enc:v1:' + base64(шифртекст) — на Windows это DPAPI, ключ привязан к пользователю и машине; файл настроек, отправленный
-// кому-то, ключ не раскрывает. - Шифрование ТОЛЬКО асинхронное: в Electron 45 синхронные вызовы шифрования deprecated, а в 46 их уже нет —
-// здесь нет ни одного синхронного вызова safeStorage (см. check-electron45.js). - saveStore() синхронен (его зовут 100+ мест), а шифрование
-// — нет: поэтому шифртекст считается ЗАРАНЕЕ и кэшируется (refreshKeyEncs): при старте (миграция) и при каждой смене ключа в save-settings.
-// saveStore() пишет готовый кэш и никогда не ждёт шифрования. Миграция без потери: при первом запуске после обновления открытый текст из
-// старого store.json остаётся в памяти и при первом же saveStore() уходит на диск уже зашифрованным. Если расшифровать сохранённое значение
-// не удалось (другой пользователь Windows, сброшено хранилище ОС) — ключ НЕ стирается с диска: blob остаётся, ставится флаг
-// keyDecryptFailed, а в UI показывается «введите ключ заново». Y16: тем же safeStorage шифруются ВСЕ секреты на диске — geminiKey,
-// analyticsKey, лицензионный ключ и wgAuth access_token (geminiKeyEnc/analyticsKeyEnc/license.keyEnc/access_tokenEnc).
+// ------ safeStorage для ключей (dev-security P0, async — Electron 45+) ------ Ключ WG API (settings.apiKey) и ключ ИИ (settings.aiKey) больше НЕ хранятся открытым текстом в store.json. Схема: - в ПАМЯТИ: как раньше, открытый текст (все 50+ мест читают store.settings.apiKey / aiKey — их не трогаем); - на ДИСКЕ (store.json): только settings.apiKeyEnc / aiKeyEnc = 'enc:v1:' + base64(шифртекст) — на Windows это DPAPI, ключ привязан к пользователю и машине; файл настроек, отправленный кому-то, ключ не раскрывает. - Шифрование ТОЛЬКО асинхронное: в Electron 45 синхронные вызовы шифрования deprecated, а в 46 их уже нет — здесь нет ни одного синхронного вызова safeStorage (см. check-electron45.js). - saveStore() синхронен (его зовут 100+ мест), а шифрование
+// — нет: поэтому шифртекст считается ЗАРАНЕЕ и кэшируется (refreshKeyEncs): при старте (миграция) и при каждой смене ключа в save-settings. saveStore() пишет готовый кэш и никогда не ждёт шифрования. Миграция без потери: при первом запуске после обновления открытый текст из старого store.json остаётся в памяти и при первом же saveStore() уходит на диск уже зашифрованным. Если расшифровать сохранённое значение не удалось (другой пользователь Windows, сброшено хранилище ОС) — ключ НЕ стирается с диска: blob остаётся, ставится флаг keyDecryptFailed, а в UI показывается «введите ключ заново». Y16: тем же safeStorage шифруются ВСЕ секреты на диске — geminiKey, analyticsKey, лицензионный ключ и wgAuth access_token (geminiKeyEnc/analyticsKeyEnc/license.keyEnc/access_tokenEnc).
 let keyDecryptFailed = false;
 let vaultAvailable = null; // null — проба ещё не завершена, true/false — её итог
 let vaultProbePromise = null;
@@ -1562,9 +1314,7 @@ function secretSlots() {
   ];
 }
 function scheduleSecretRefresh() {
-  // QP01: коалесценция с pending-повтором — смена секрета, пока первый
-  // пересчёт идёт и уже прошёл нужный слот, ставит повтор после него,
-  // а не теряется; иначе serializeStoreForDisk писал пустой секрет.
+  // QP01: коалесценция с pending-повтором — смена секрета, пока первый пересчёт идёт и уже прошёл нужный слот, ставит повтор после него, а не теряется; иначе serializeStoreForDisk писал пустой секрет.
   if (secretRefreshScheduled) { secretRefreshAgainQP = true; return; }
   secretRefreshScheduled = true;
   const runQP = () => refreshKeyEncs().then(() => {
@@ -1577,9 +1327,7 @@ function scheduleSecretRefresh() {
   runQP();
 }
 function probeKeyVault() {
-  // Доступность хранилища — одной пробной асинхронной операцией при старте. Синхронная проверка доступности здесь намеренно не вызывается:
-  // чекер Electron 45 считает её блокером наравне с синхронным шифрованием, а проба — честный сигнал и на Windows (DPAPI), и на Linux без
-  // связки ключей (там проба просто не проходит).
+  // Доступность хранилища — одной пробной асинхронной операцией при старте. Синхронная проверка доступности здесь намеренно не вызывается: чекер Electron 45 считает её блокером наравне с синхронным шифрованием, а проба — честный сигнал и на Windows (DPAPI), и на Linux без связки ключей (там проба просто не проходит).
   if (vaultProbePromise) return vaultProbePromise;
   vaultProbePromise = (async () => {
     try {
@@ -1606,10 +1354,7 @@ async function decryptKeyValue(stored) {
   } catch (e) { return null; }
 }
 async function refreshKeyEncsOnceQP() {
-  // Один проход пересчёта. QP01: секрет сменился, пока шло шифрование, —
-  // устаревший результат в кэш не пишется, проход повторяется по свежему
-  // plain (dirty), иначе медленный старый пересчёт затирал кэш нового
-  // ключа и serializeStoreForDisk писал на диск пустой секрет.
+  // Один проход пересчёта. QP01: секрет сменился, пока шло шифрование, — устаревший результат в кэш не пишется, проход повторяется по свежему plain (dirty), иначе медленный старый пересчёт затирал кэш нового ключа и serializeStoreForDisk писал на диск пустой секрет.
   let dirtyQP = true;
   for (let passQP = 0; dirtyQP && passQP < 8; passQP++) {
     dirtyQP = false;
@@ -1635,12 +1380,7 @@ async function refreshKeyEncsOnceQP() {
   if (dirtyQP) scheduleSecretRefresh(); // QP01: смена в полёте сверх капа — повтор следом
 }
 async function refreshKeyEncs() {
-  // Пересчитать кэш шифртекстов всех секретов (Y16). Зовётся при старте,
-  // в save-settings и автоматически при смене секрета вне настроек.
-  // QP01 P1: сериализация очередью — параллельные пересчёты (два окна
-  // save-settings, save поверх scheduleSecretRefresh) выполняются в
-  // порядке вызова и каждый читает plain на момент своего прохода:
-  // медленный старый пересчёт кэш нового ключа/токена не затирает.
+  // Пересчитать кэш шифртекстов всех секретов (Y16). Зовётся при старте, в save-settings и автоматически при смене секрета вне настроек. QP01 P1: сериализация очередью — параллельные пересчёты (два окна save-settings, save поверх scheduleSecretRefresh) выполняются в порядке вызова и каждый читает plain на момент своего прохода: медленный старый пересчёт кэш нового ключа/токена не затирает.
   const taskQP = secretRefreshQueueQP.then(() => refreshKeyEncsOnceQP(), () => refreshKeyEncsOnceQP());
   secretRefreshQueueQP = taskQP.then(() => {}, () => {});
   return taskQP;
@@ -1658,12 +1398,10 @@ const keysReadyPromise = (async function migrateStoredKeys() {
         else { keyDecryptFailed = true; slot.set(''); try { logAppError('ERROR', 'safeStorage: не удалось расшифровать ' + slot.label + ' (другой пользователь Windows / сброшено хранилище ОС). Введите заново.'); } catch (e) { noteSwallowedError(e); } }
       }
     }
-    // Ключи из старого plaintext store.json уже в памяти — шифруем их
-    // в кэш сейчас, чтобы первый же saveStore() записал шифртексты.
+    // Ключи из старого plaintext store.json уже в памяти — шифруем их в кэш сейчас, чтобы первый же saveStore() записал шифртексты.
     await refreshKeyEncs();
     s.keyStorage = vault ? 'safeStorage' : 'plaintext';
-    // DH1404-HX05: восстановленный из .bak primary записываем только
-    // шифрующей сериализацией после пробы vault.
+    // DH1404-HX05: восстановленный из .bak primary записываем только шифрующей сериализацией после пробы vault.
     if (storeRestoredFromBak) {
       const restoredJson = serializeStoreForDisk();
       if (restoredJson) {
@@ -1676,14 +1414,9 @@ let lastSaveError = null; // {at, message} — последняя ошибка �
 let lastBakSaveError = null; // DH0854-CT08: .bak не обновлён — видимая ошибка, не глотается
 function storePrimarySaveError() { return lastSaveError && lastSaveError !== lastBakSaveError ? lastSaveError : null; }
 let lastStoreJsonBytes = 0; // ПСКАЛ2-230: размер прошлой сериализации — prune до, а не после
-// 2.2.6 (D-M1-fix, п.280): сериализация store в JSON для диска — отдельно от планирования записи. Тот же код, что был в saveStore(): ключи
-// на диск — только зашифрованными (safeStorage, dev-security P0), в памяти — открытый текст; при ошибке — null + lastSaveError. Нужна
-// flushSaveStoreSync(): синхронный сброс при падении обязан писать СВЕЖЕЕ состояние из памяти, а не только отложенный pendingSaveJson
-// (которого может не быть, если saveStore() не вызывался после последнего изменения).
+// 2.2.6 (D-M1-fix, п.280): сериализация store в JSON для диска — отдельно от планирования записи. Тот же код, что был в saveStore(): ключи на диск — только зашифрованными (safeStorage, dev-security P0), в памяти — открытый текст; при ошибке — null + lastSaveError. Нужна flushSaveStoreSync(): синхронный сброс при падении обязан писать СВЕЖЕЕ состояние из памяти, а не только отложенный pendingSaveJson (которого может не быть, если saveStore() не вызывался после последнего изменения).
 function serializeStoreForDisk() {
-  // Y16: на диск все секреты уходят только зашифрованными (safeStorage), в памяти — открытый текст. Шифртексты из кэша refreshKeyEncs;
-  // сериализация синхронна и не ждёт шифрования. Секрет сменился вне save-settings (лицензия/токен) — старый blob не воскрешаем и новый
-  // открытым не пишем: поле пустое в этом снимке, refresh+saveStore следом записывают шифртекст (debounce записи это перекрывает).
+  // Y16: на диск все секреты уходят только зашифрованными (safeStorage), в памяти — открытый текст. Шифртексты из кэша refreshKeyEncs; сериализация синхронна и не ждёт шифрования. Секрет сменился вне save-settings (лицензия/токен) — старый blob не воскрешаем и новый открытым не пишем: поле пустое в этом снимке, refresh+saveStore следом записывают шифртекст (debounce записи это перекрывает).
   if (!store.settings || typeof store.settings !== 'object') setStoreField('settings', {});
   const slots = secretSlots();
   const plains = slots.map((slot) => slot.get());
@@ -1691,8 +1424,7 @@ function serializeStoreForDisk() {
   let wrote = false;
   try {
     if (vaultAvailable === true) {
-      // MAXA3-230: по слотам — зашифрованный уходит blob'ом, отказавший честно plaintext'ом, сменившийся без кэша — пустым полем (старый
-      // blob чужого plaintext не воскрешаем) + refresh следом.
+      // MAXA3-230: по слотам — зашифрованный уходит blob'ом, отказавший честно plaintext'ом, сменившийся без кэша — пустым полем (старый blob чужого plaintext не воскрешаем) + refresh следом.
       store.settings.keyStorage = slots.some((slot) => keyEncFailedBySlot[slot.id]) ? 'plaintext' : 'safeStorage';
       slots.forEach((slot, i) => {
         const plain = plains[i];
@@ -1710,9 +1442,7 @@ function serializeStoreForDisk() {
       // Проба хранилища не завершена: секреты в JSON стираем, blob'ы целы.
       slots.forEach((slot) => { slot.set(''); });
     }
-    // ПСКАЛ2-230: на диск — компактный JSON (pretty удваивал размер и время сериализации); prune — ДО сериализации, если прошлая запись уже
-    // подходила к лимиту, а не второй stringify после.
-    // П26DX-230 (TM01): писатель чеканит ревизию поколения, как web.
+    // ПСКАЛ2-230: на диск — компактный JSON (pretty удваивал размер и время сериализации); prune — ДО сериализации, если прошлая запись уже подходила к лимиту, а не второй stringify после. П26DX-230 (TM01): писатель чеканит ревизию поколения, как web.
     const __revNow = Date.now();
     const __revPrev = Number.isSafeInteger(store.storeRev) && store.storeRev > 0 && store.storeRev <= __revNow + 12 * 3600000 ? store.storeRev : 0;
     store.storeRev = Math.max(__revNow, __revPrev + 1);
@@ -1760,12 +1490,7 @@ function serializeStoreForDisk() {
 function saveStore() {
   if (storeWritesDisabled) return false; // DH20: после полного удаления store не пересоздаётся
   if (storeWritesBlocked) { lastSaveError = { at: new Date().toISOString(), message: 'Запись заблокирована: файл данных временно недоступен при запуске, целый store.json не перезаписывается. Освободите файл и перезапустите приложение.', code: 'ESTOREIO' }; return false; } // П27FA-VR02
-  // 2.2.6 (D-M1, п.280): запись на диск — debounce 500 мс (trailing) и АСИНХРОННО. ПСКАЛ2-230: сериализация тоже переехала в таймер
-  // debounce — раньше каждый saveStore() (каждый broadcast/тик) синхронно stringify-ил весь store в main-потоке (~1 с при большом store),
-  // хотя на диск уходила только последняя версия. Теперь saveStore только помечает dirty; JSON готовится один раз перед записью из свежего
-  // состояния. Возврат true — «ЗАПЛАНИРОВАНО», а не «записано» (тест 2.2.4: saveStore() === true); ошибка сериализации честно ляжет в
-  // lastSaveError в таймере. Честный компромисс: при падении процесса или потере питания в окне до ~500 мс (+ очередь записи) последнее
-  // изменение теряется; при старте битый store.json восстанавливается из .bak. Перед выходом — flushSaveStoreSync()/Async (before-quit /
+  // 2.2.6 (D-M1, п.280): запись на диск — debounce 500 мс (trailing) и АСИНХРОННО. ПСКАЛ2-230: сериализация тоже переехала в таймер debounce — раньше каждый saveStore() (каждый broadcast/тик) синхронно stringify-ил весь store в main-потоке (~1 с при большом store), хотя на диск уходила только последняя версия. Теперь saveStore только помечает dirty; JSON готовится один раз перед записью из свежего состояния. Возврат true — «ЗАПЛАНИРОВАНО», а не «записано» (тест 2.2.4: saveStore() === true); ошибка сериализации честно ляжет в lastSaveError в таймере. Честный компромисс: при падении процесса или потере питания в окне до ~500 мс (+ очередь записи) последнее изменение теряется; при старте битый store.json восстанавливается из .bak. Перед выходом — flushSaveStoreSync()/Async (before-quit /
   // падение). Сохранения, которые НЕЛЬЗЯ терять (активация/деактивация лицензии), делают flushSaveStoreSync() сразу после saveStore().
   saveStoreDirty = true;
   scheduleStoreWrite();
@@ -1776,8 +1501,7 @@ let storeWritesDisabled = false; // DH20
 let pendingSaveJson = null;
 let saveStoreDirty = false; // ПСКАЛ2-230: есть несохранённые изменения, JSON ещё не готовился
 let saveStoreChain = Promise.resolve();
-// ПО-230 (O1): счётчик активных записей вместо общей флаги: finally каждого звена цепочки сбрасывал флаг, хотя вторая запись ещё стояла в
-// очереди — before-quit уходил без flush и терял последний снимок.
+// ПО-230 (O1): счётчик активных записей вместо общей флаги: finally каждого звена цепочки сбрасывал флаг, хотя вторая запись ещё стояла в очереди — before-quit уходил без flush и терял последний снимок.
 let saveStoreWritesActive = 0;
 let storeWriteRetries = 0; // AC: повторы записи после ENOSPC, кап 10
 let saveStoreWritePending = false;
@@ -1795,20 +1519,9 @@ function enqueueStoreWrite(json) {
   });
   return saveStoreChain;
 }
-// 2.2.6 (D-M1-fix, п.280): порядковый номер записей store.json. Каждая запланированная запись получает свой seq; синхронный сброс
-// (flushSaveStoreSync) тоже двигает счётчик. Асинхронная запись с устаревшим seq НЕ пишет на диск: её снимок старше, чем уже записанное
-// синхронно состояние, — иначе при падении (uncaught- Exception → flush → process.exit(1)) in-flight запись старого снимка могла бы
-// приземлиться ПОСЛЕ синхронной и откатить/обрезать store.json. Проверка — дважды: в начале и сразу перед финальным writeFile (после
-// .bak-фазы); остаточное окно — только уже идущий вызов writeFile, его отменить нельзя (см. flushSaveStoreSync).
+// 2.2.6 (D-M1-fix, п.280): порядковый номер записей store.json. Каждая запланированная запись получает свой seq; синхронный сброс (flushSaveStoreSync) тоже двигает счётчик. Асинхронная запись с устаревшим seq НЕ пишет на диск: её снимок старше, чем уже записанное синхронно состояние, — иначе при падении (uncaught- Exception → flush → process.exit(1)) in-flight запись старого снимка могла бы приземлиться ПОСЛЕ синхронной и откатить/обрезать store.json. Проверка — дважды: в начале и сразу перед финальным writeFile (после .bak-фазы); остаточное окно — только уже идущий вызов writeFile, его отменить нельзя (см. flushSaveStoreSync).
 let storeWriteSeq = 0;
-// 2.2.7 (пакет 5а): запись store.json и .bak — АТОМАРНАЯ (atomic-write.js: tmp в той же папке + fsync + rename, ретраи EPERM/EBUSY, честный
-// fallback на прямую запись с логом). Раньше оба файла писались прямой перезаписью без fsync: падение/потеря питания в окне записи давали
-// обрезанный store.json, а NTFS могла обнулить и .bak. Комментарий о том, что rename на Windows «падает поверх открытого файла», был
-// неверен: store.json никто не держит открытым, а Node/libuv rename = MoveFileEx с REPLACE_EXISTING. Теперь целевой файл в любой момент —
-// старая версия целиком или новая целиком.
-// П28KL28-KQ03: та же пригодность прежнего поколения в .bak, что раньше
-// считалась по распарсенному prev (TM07/TW06), одним местом для sync/async
-// и для свежесериализованного store (checksum только что создан нами).
+// 2.2.7 (пакет 5а): запись store.json и .bak — АТОМАРНАЯ (atomic-write.js: tmp в той же папке + fsync + rename, ретраи EPERM/EBUSY, честный fallback на прямую запись с логом). Раньше оба файла писались прямой перезаписью без fsync: падение/потеря питания в окне записи давали обрезанный store.json, а NTFS могла обнулить и .bak. Комментарий о том, что rename на Windows «падает поверх открытого файла», был неверен: store.json никто не держит открытым, а Node/libuv rename = MoveFileEx с REPLACE_EXISTING. Теперь целевой файл в любой момент — старая версия целиком или новая целиком. П28KL28-KQ03: та же пригодность прежнего поколения в .bak, что раньше считалась по распарсенному prev (TM07/TW06), одним местом для sync/async и для свежесериализованного store (checksum только что создан нами).
 function bakEligibleStoreObj230(obj, checksumOk) {
   if (!isStoreLike(obj) || !checksumOk) return false;
   const acc = obj.account;
@@ -1830,7 +1543,7 @@ function bakEligibleStoreObj230(obj, checksumOk) {
   const questsZDH = (k, x) => plainZDH(x) && Object.entries(x).some(([f, val]) => k === 'questsByAccount'
     ? /^\d+(:[a-z]+)?$/.test(f) && plainZDH(val) && Object.keys(val).length > 0
     : (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}/.test(val)) || val === true || (plainZDH(val) && (val.baseline === true || typeof val.at === 'string')));
-  const boundZDH = ['career', 'topTanks', 'snapshots', 'serverSnapshots', 'tankSnapshots', 'battleHistory', 'session', 'sessionBattles', 'tracking', 'goals', 'dailyGoals', 'watchlist', 'replayFeed', 'replayArchive', 'masterySnapshots', 'masteryByTank', 'achievements', 'achMeta', 'achSections', 'medalsFull', 'clanStats', 'duo', 'celebrated', 'lastBattle', 'cmpSnapshots', 'preliminaryBattles', 'seasonArchive', 'sessionArchive', 'tournaments', 'aiAnalysis', 'aiAnalysisError', 'aiAccountAnalysis', 'aiAccountError', 'aiSessionAnalysis', 'aiSessionError', 'aiTankAnalysis', 'aiTankError', 'aiCoach', 'snapshotsByAccount', 'careerFloorByAccount', 'careerFloor', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp', 'ocrEconomy', 'replayMasteryByTank', 'playlist', 'replayStreamSources', 'replayQuarantine', 'replayMasteryMeta', 'masteryContradictions', 'dailyProgress', 'dailyBase', 'sessionTanksBase', 'customPeriod', 'lastBattleTime', 'lastServerSnapsFetchAt', 'serverSnapsStatus', 'lastMasteryDiag', 'lastMasteryDiagCache', 'sessionSnapshot', 'lastApiError', 'refreshRetryAt', 'refreshRetryAttempt', 'lastGoodDataAt', 'lastFetchAt' /* DH1158D22-ZMR01 канон полей аккаунта целиком в слиянии и пригодности копии */];
+  const boundZDH = ['career', 'topTanks', 'snapshots', 'serverSnapshots', 'tankSnapshots', 'battleHistory', 'session', 'sessionBattles', 'tracking', 'goals', 'dailyGoals', 'watchlist', 'replayFeed', 'replayArchive', 'masterySnapshots', 'masteryByTank', 'achievements', 'achMeta', 'achSections', 'medalsFull', 'clanStats', 'duo', 'celebrated', 'lastBattle', 'cmpSnapshots', 'preliminaryBattles', 'expectedSamples', 'seasonArchive', 'sessionArchive', 'tournaments', 'aiAnalysis', 'aiAnalysisError', 'aiAccountAnalysis', 'aiAccountError', 'aiSessionAnalysis', 'aiSessionError', 'aiTankAnalysis', 'aiTankError', 'aiCoach', 'snapshotsByAccount', 'careerFloorByAccount', 'careerFloor', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp', 'ocrEconomy', 'replayMasteryByTank', 'playlist', 'replayStreamSources', 'replayQuarantine', 'replayMasteryMeta', 'masteryContradictions', 'dailyProgress', 'dailyBase', 'sessionTanksBase', 'customPeriod', 'lastBattleTime', 'lastServerSnapsFetchAt', 'serverSnapsStatus', 'lastMasteryDiag', 'lastMasteryDiagCache', 'sessionSnapshot', 'lastApiError', 'refreshRetryAt', 'refreshRetryAttempt', 'lastGoodDataAt', 'lastFetchAt', 'lastBattleTimeCheckedAt' /* DH1158D22-ZMR01 + П22LBT232 канон аккаунта в слиянии/копии */];
   const hasDataZDH = boundZDH.some((k) => sectionDataZDH(obj[k], k)) ||
     (plainZDH(obj.settings) && ['questsByAccount', 'questsUnlocked'].some((k) => questsZDH(k, obj.settings[k])));
   const knownSecZDH = (x, fs) => plainZDH(x) && fs.some((f) => { const val = x[f]; return (typeof val === 'string' && !!val.trim()) || (typeof val === 'number' && Number.isFinite(val) && val > 0) || val === true; });
@@ -1913,9 +1626,7 @@ function scheduleStoreWrite(delayMs) {
   saveStoreTimer = setTimeout(() => {
     saveStoreTimer = null;
     if (!saveStoreDirty && pendingSaveJson == null) return;
-    // Сериализация — здесь, один раз на пачку saveStore() (ПСКАЛ2-230). methods36-D M35a: dirty сбрасывается только ПОСЛЕ успешной
-    // сериализации; json==null не теряет изменение молча — dirty остаётся и запись перепланируется с backoff (cap попыток, дальше честный
-    // lastSaveError, flush при выходе попробует снова).
+    // Сериализация — здесь, один раз на пачку saveStore() (ПСКАЛ2-230). methods36-D M35a: dirty сбрасывается только ПОСЛЕ успешной сериализации; json==null не теряет изменение молча — dirty остаётся и запись перепланируется с backoff (cap попыток, дальше честный lastSaveError, flush при выходе попробует снова).
     const json = serializeStoreForDisk() || pendingSaveJson;
     if (json == null) {
       saveStoreSerializeRetries += 1;
@@ -1930,13 +1641,7 @@ function scheduleStoreWrite(delayMs) {
   }, delayMs == null ? STORE_WRITE_DEBOUNCE_MS : delayMs);
   if (saveStoreTimer.unref) saveStoreTimer.unref();
 }
-// Синхронный сброс отложенной записи — для before-quit и падений (uncaughtException): процесс завершается, ждать event loop нельзя. 2.2.6
-// (D-M1-fix, п.280): сброс пишет СВЕЖЕЕ состояние из памяти (serializeStoreForDisk), а не только pendingSaveJson, и СНАЧАЛА двигает
-// storeWriteSeq — in-flight асинхронная запись старого снимка, ещё не дошедшая до writeFile, пропускается и не затирает свежее. 2.2.7
-// (пакет 5а): запись теперь атомарная (tmp+fsync+rename), поэтому асинхронная запись, уже идущая в момент падения, не может оставить
-// обрезанный store.json: rename либо успел (файл — целый снимок), либо нет (файл — предыдущий целый). Остаточный риск уже, чем раньше:
-// in-flight async rename может приземлиться ПОСЛЕ синхронного сброса и откатить store к чуть более старому (но целому) снимку; .bak при
-// этом тоже целый. Потеря — только последние изменения, не состояние.
+// Синхронный сброс отложенной записи — для before-quit и падений (uncaughtException): процесс завершается, ждать event loop нельзя. 2.2.6 (D-M1-fix, п.280): сброс пишет СВЕЖЕЕ состояние из памяти (serializeStoreForDisk), а не только pendingSaveJson, и СНАЧАЛА двигает storeWriteSeq — in-flight асинхронная запись старого снимка, ещё не дошедшая до writeFile, пропускается и не затирает свежее. 2.2.7 (пакет 5а): запись теперь атомарная (tmp+fsync+rename), поэтому асинхронная запись, уже идущая в момент падения, не может оставить обрезанный store.json: rename либо успел (файл — целый снимок), либо нет (файл — предыдущий целый). Остаточный риск уже, чем раньше: in-flight async rename может приземлиться ПОСЛЕ синхронного сброса и откатить store к чуть более старому (но целому) снимку; .bak при этом тоже целый. Потеря — только последние изменения, не состояние.
 let skipBakNextFlush = false; // EE06-230: следующий синхронный сброс — откат, без .bak
 function flushSaveStoreSync() { const skipBak = skipBakNextFlush; skipBakNextFlush = false; // EE06-230
   if (storeWritesDisabled) return;
@@ -1963,13 +1668,9 @@ async function flushSaveStoreAsync() {
   } catch (e) { noteSwallowedError(e); /* сброс не должен ронять выход */ }
 }
 function pruneStoreForSize() {
-  // ПСКАЛ1/2-230: главный вес store — потанковые снимки (700 танков × 400 дней полным копированием = 26 МБ pretty при лимите 8 МБ). Лечение
-  // — delta-компакция: день хранит только танки, изменившиеся с прошлого известного значения (потребители читают carry-forward:
-  // journal/momentum/forecast/masteryProgress). Плюс единые капы: battleHistory 120 дн/2000 (как pruneOldData, не 90/500),
-  // snapshotsByAccount — 5 аккаунтов, sessionArchive — battlesList только у последней сессии, replayFeed — 600.
+  // ПСКАЛ1/2-230: главный вес store — потанковые снимки (700 танков × 400 дней полным копированием = 26 МБ pretty при лимите 8 МБ). Лечение — delta-компакция: день хранит только танки, изменившиеся с прошлого известного значения (потребители читают carry-forward: journal/momentum/forecast/masteryProgress). Плюс единые капы: battleHistory 120 дн/2000 (как pruneOldData, не 90/500), snapshotsByAccount — 5 аккаунтов, sessionArchive — battlesList только у последней сессии, replayFeed — 600.
   try {
-    // ПU1-230: prune самодостаточен — в main пишет через журнал
-    // мутаций setStoreField, вне его (извлечённая функция) напрямую.
+    // ПU1-230: prune самодостаточен — в main пишет через журнал мутаций setStoreField, вне его (извлечённая функция) напрямую.
     const setF = typeof setStoreField === 'function' ? setStoreField : (f, v) => { store[f] = v; };
     const today = gameDayStr();
     const cutoff400 = gameDayShift(today, -400);
@@ -2017,8 +1718,7 @@ function pruneStoreForSize() {
       if (!dates.length) return {};
       const out = {};
       const lastSeen = {};
-      // Состояние до окна накапливаем для re-baseline: первый день окна хранит ПОЛНОЕ состояние на эту дату, иначе танки без изменений в
-      // первый день потеряли бы базу carry-forward.
+      // Состояние до окна накапливаем для re-baseline: первый день окна хранит ПОЛНОЕ состояние на эту дату, иначе танки без изменений в первый день потеряли бы базу carry-forward.
       allDates.forEach((d) => {
         if (d >= dates[0]) return;
         const day = snaps[d] && typeof snaps[d] === 'object' ? snaps[d] : {};
@@ -2041,16 +1741,14 @@ function pruneStoreForSize() {
           // Re-baseline: полное состояние на первый день окна.
           Object.keys(lastSeen).forEach((id) => { kept[id] = lastSeen[id]; });
         }
-        // Первый и последний дни сохраняем всегда (диапазон from/to),
-        // пустые промежуточные дни не нужны carry-forward читателям.
+        // Первый и последний дни сохраняем всегда (диапазон from/to), пустые промежуточные дни не нужны carry-forward читателям.
         if (Object.keys(kept).length || idx === 0 || idx === dates.length - 1) out[d] = kept;
       });
       return out;
     };
     setF('tankSnapshots', deltaCompact(store.tankSnapshots || {}));
     setF('masterySnapshots', deltaCompact(store.masterySnapshots || {}));
-    // Аварийный бюджет: если даже delta не влезает (играли сотнями танков ежедневно) — режем самые старые дни снимков, а не историю боёв;
-    // минимум 60 дней сохраняем всегда.
+    // Аварийный бюджет: если даже delta не влезает (играли сотнями танков ежедневно) — режем самые старые дни снимков, а не историю боёв; минимум 60 дней сохраняем всегда.
     let guard = 0;
     while (guard++ < 20) {
       let size = 0;
@@ -2080,8 +1778,7 @@ function pruneOldData() {
     let changed = false;
     const cutoff = gameDayShift(gameDayStr(), -BATTLE_HISTORY_KEEP_DAYS);
     const cutoffSnaps = gameDayShift(gameDayStr(), -SNAPSHOT_KEEP_DAYS);
-    // ПDU-CZAS5-230: верхняя граница tomorrow (+1 — восток от UTC): будущие снимки/бои от скачка часов не живут вечно и не вытесняют
-    // настоящие при капе; кап — после фильтра.
+    // ПDU-CZAS5-230: верхняя граница tomorrow (+1 — восток от UTC): будущие снимки/бои от скачка часов не живут вечно и не вытесняют настоящие при капе; кап — после фильтра.
     const tomorrow = gameDayShift(gameDayStr(), 1);
     const validDayWA = (d) => { if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const p = d.split('-'); const x = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); return x.getUTCFullYear() === +p[0] && x.getUTCMonth() === +p[1] - 1 && x.getUTCDate() === +p[2]; }; // ПDH0559D16-WA02
     const atMsWA = (v) => (typeof v === 'number' && Number.isFinite(v) ? (v > 0 && v < 1e11 ? v * 1000 : v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim()) ? (() => { const n = Number(v); return n > 0 && n < 1e11 ? n * 1000 : n; })() : new Date(v).getTime()); // ПDH0559D16-WA01
@@ -2097,9 +1794,7 @@ function pruneOldData() {
   } catch (e) { return false; }
 }
 
-// ---------- 2.2.1: нормализация настроек виджета + миграции store ----------
-// Настройки виджета 2.2.1 (см. шестерёнку виджета): недостающие ключи добираются значениями по умолчанию, битые — чинятся. Вызывается при
-// запуске (migrateStore221), в getState и при сохранении настроек.
+// ------ 2.2.1: нормализация настроек виджета + миграции store ------ Настройки виджета 2.2.1 (см. шестерёнку виджета): недостающие ключи добираются значениями по умолчанию, битые — чинятся. Вызывается при запуске (migrateStore221), в getState и при сохранении настроек.
 function normalizeWidgetSettings() {
   if (!store.settings || typeof store.settings !== 'object') setStoreField('settings', {});
   const s = store.settings;
@@ -2113,11 +1808,9 @@ function normalizeWidgetSettings() {
     return def;
   };
   s.widgetStats = { winrate: wsBool(ws.winrate, true), damage: wsBool(ws.damage, true), battles: wsBool(ws.battles, true), survival: wsBool(ws.survival, false) }; // ПВ п.8а: средний урон отключаем
-  // ПJ-ИМПОРТ230: мёртвые ключи дублей удаляются настоящим delete —
-  // Object.assign(s, cleaned) отсутствующие ключи не удаляет.
+  // ПJ-ИМПОРТ230: мёртвые ключи дублей удаляются настоящим delete — Object.assign(s, cleaned) отсутствующие ключи не удаляет.
   delete s.popupPreset; delete s.widgetHoverDimLevel; delete s.widgetHoverDim;
-  // RH04-0026: enum синка/импорта нормализуется обрезкой и регистром
-  // до белого списка, мусор по-прежнему дефолт.
+  // RH04-0026: enum синка/импорта нормализуется обрезкой и регистром до белого списка, мусор по-прежнему дефолт.
   const wsEnum = (v, allowed, def) => { const t = typeof v === 'string' ? v.trim().toLowerCase() : v; return allowed.includes(t) ? t : def; };
   s.widgetFontSize = wsEnum(s.widgetFontSize, ['small', 'medium', 'large'], 'medium');
   s.widgetAccent = wsEnum(s.widgetAccent, ['', 'orange', 'blue', 'green', 'purple', 'red'], '');
@@ -2127,20 +1820,14 @@ function normalizeWidgetSettings() {
   { const cp = s.widgetCustomPalette; const hexOk = (v) => typeof v === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(v.trim()); const hexCanonOO = (v) => v.trim().toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3'); s.widgetCustomPalette = cp && typeof cp === 'object' && !Array.isArray(cp) && hexOk(cp.bg) && hexOk(cp.text) && hexOk(cp.accent) ? { bg: hexCanonOO(cp.bg), text: hexCanonOO(cp.text), accent: hexCanonOO(cp.accent) } : null; /* П28OO28DH-OO05 #RGB */ if (s.widgetPalette === 'custom' && !s.widgetCustomPalette) s.widgetPalette = ''; }
   s.widgetBg = wsEnum(s.widgetBg, ['dark', 'tank'], 'dark'); // RH04-0026
   s.widgetShowSession = wsBool(s.widgetShowSession, true);
-  // ПDV1-230: осознанное 'false'/0 из синка — выбор пользователя, не legacy-сброс 2.2.2: false сохраняется и guard ремонта 222 ставится
-  // сразу, иначе normalize+222 перевернули бы его в true.
+  // ПDV1-230: осознанное 'false'/0 из синка — выбор пользователя, не legacy-сброс 2.2.2: false сохраняется и guard ремонта 222 ставится сразу, иначе normalize+222 перевернули бы его в true.
   if (typeof s.widgetShowTank !== 'boolean' && wsBool(s.widgetShowTank, true) === false) s.widgetShowTankRepaired226 = true;
   s.widgetShowTank = wsBool(s.widgetShowTank, true);
-  // widget-v2: scale / lock / rows / icons / tilt-free / onboarding /
-  // autostart / close behaviour / display / content protection / dock.
+  // widget-v2: scale / lock / rows / icons / tilt-free / onboarding / autostart / close behaviour / display / content protection / dock.
   s.widgetScale = clampWidgetScale(s.widgetScale);
-  // AJ1/AJ2: темы/акцент/стиль/прозрачность — белый список и clamp.
-  // П28KD28-KO04: enum оформления — та же обрезка/регистр wsEnum, что
-  // виджетные (RH04-0026): «Neon»/« blue » из синка не сбрасывают выбор.
+  // AJ1/AJ2: темы/акцент/стиль/прозрачность — белый список и clamp. П28KD28-KO04: enum оформления — та же обрезка/регистр wsEnum, что виджетные (RH04-0026): «Neon»/« blue » из синка не сбрасывают выбор.
   s.uiTheme = wsEnum(s.uiTheme, ['premium', 'military', 'neon', 'light', 'emerald', 'ice'], null);
-  // BQ08: битый colorScheme из store чинится белым списком, как в saveSettings.
-  // П29TP29-TP01: legacy без uiTheme — тема добирается из colorScheme ДО
-  // согласования пары (как web), иначе светлая схема сбрасывалась в premium.
+  // BQ08: битый colorScheme из store чинится белым списком, как в saveSettings. П29TP29-TP01: legacy без uiTheme — тема добирается из colorScheme ДО согласования пары (как web), иначе светлая схема сбрасывалась в premium.
   s.colorScheme = wsEnum(s.colorScheme, ['dark', 'light', 'system'], s.uiTheme === 'light' ? 'light' : 'dark');
   if (!s.uiTheme) s.uiTheme = s.colorScheme === 'light' ? 'light' : 'premium';
   if (s.colorScheme !== 'system') s.colorScheme = s.uiTheme === 'light' ? 'light' : 'dark'; // П28NT28-NT04
@@ -2150,8 +1837,7 @@ function normalizeWidgetSettings() {
   s.tourDone = wsBool(s.tourDone, false);
   s.onboardingDone = wsBool(s.onboardingDone, false);
   s.notifyUpdate = wsBool(s.notifyUpdate, true); // BP05
-  // П29TP29-TP02: главные boolean-настройки тем же wsBool полным словарём,
-  // как web TK03: loose-строка синка/импорта не расходится с потребителем.
+  // П29TP29-TP02: главные boolean-настройки тем же wsBool полным словарём, как web TK03: loose-строка синка/импорта не расходится с потребителем.
   s.colorblind = wsBool(s.colorblind, false);
   s.confetti = wsBool(s.confetti, true);
   s.speechEnabled = wsBool(s.speechEnabled, false);
@@ -2180,8 +1866,7 @@ function normalizeWidgetSettings() {
   s.obsOverlayEnabled = wsBool(s.obsOverlayEnabled, false);
   s.replayWatch = wsBool(s.replayWatch, false);
   s.ocrResultPopup = wsBool(s.ocrResultPopup, false);
-  // П29TP29-TP03: числовые строки настроек строгим парсером, как web numStr:
-  // выбор из синка/ручной правки не сбрасывается в дефолт при загрузке.
+  // П29TP29-TP03: числовые строки настроек строгим парсером, как web numStr: выбор из синка/ручной правки не сбрасывается в дефолт при загрузке.
   const numStrTP = (v) => (typeof v === 'string' && /^[+-]?(\d+(?:[.,]\d*)?|[.,]\d+)$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : v);
   for (const kTP of ['soundVolume', 'speechRate', 'uiZoom', 'popupDurationSec', 'refreshIntervalMs', 'sessionAutoResetHour', 'soundQuietFrom', 'soundQuietTo'])
     if (s[kTP] !== undefined) s[kTP] = numStrTP(s[kTP]);
@@ -2193,11 +1878,9 @@ function normalizeWidgetSettings() {
   s.sessionAutoResetHour = Number.isFinite(s.sessionAutoResetHour) ? Math.max(0, Math.min(23, Math.round(s.sessionAutoResetHour))) : 6;
   for (const [qkTP, qdTP] of [['soundQuietFrom', 23], ['soundQuietTo', 8]])
     s[qkTP] = Number.isFinite(s[qkTP]) ? Math.max(0, Math.min(23, Math.round(s[qkTP]))) : qdTP; /* DH0944D16-ZAD08 дробный час округляется, как main-store230 и web */
-  // П23BN-FU01: фон — только известный список (как web THEME_VALUES_WEB и
-  // импорт pm228): неизвестный slug чинится в emblem, а не хранится мусором.
+  // П23BN-FU01: фон — только известный список (как web THEME_VALUES_WEB и импорт pm228): неизвестный slug чинится в emblem, а не хранится мусором.
   s.theme = wsEnum(s.theme, ['battle', 'metal', 'sunset', 'classic'].concat(OFFLINE_THEME_VALUES), 'emblem'); // П28KD28-KO04
-  // П23BN-FU02: bgFxVariant чинится белым списком и animatedBg синхронизируется
-  // с ним при загрузке, как web (пара off+true / мусор+true не хранится).
+  // П23BN-FU02: bgFxVariant чинится белым списком и animatedBg синхронизируется с ним при загрузке, как web (пара off+true / мусор+true не хранится).
   s.bgFxVariant = wsEnum(s.bgFxVariant, ['off', 'sparks', 'fire', 'smoke', 'snow', 'rain', 'aurora'], s.animatedBg === true ? 'fire' : 'off'); // П28KD28-KO04
   s.animatedBg = s.bgFxVariant !== 'off';
   s.accent = wsEnum(s.accent, ['orange', 'blue', 'green', 'purple', 'red'], 'orange'); // П28KD28-KO04
@@ -2207,12 +1890,10 @@ function normalizeWidgetSettings() {
   s.widgetStatsOpacity = opacityNum(s.widgetStatsOpacity, 1);
   s.widgetOpacity = opacityNum(s.widgetOpacity, 0.92);
   if (s.widgetOpacity === 0 && s.widgetStatsOpacity === 0) s.widgetStatsOpacity = 1; // DH1549-JP09: полностью невидимый виджет чинится, как loose-раскладка
-  // ПВ п.7: одноразовая миграция управлений размером в масштаб
-  // (guard-флаг внутри; повторные вызовы ничего не меняют).
+  // ПВ п.7: одноразовая миграция управлений размером в масштаб (guard-флаг внутри; повторные вызовы ничего не меняют).
   const pvMig = WidgetLayout.migrateSizeControls(s);
   if (pvMig.migrated) Object.assign(s, pvMig.settings);
-  // DH1814-MS03: тройка размера после миграции (синк/импорт) не хранится
-  // невидимо — сворачивается в масштаб и нейтрализуется, идемпотентно.
+  // DH1814-MS03: тройка размера после миграции (синк/импорт) не хранится невидимо — сворачивается в масштаб и нейтрализуется, идемпотентно.
   if ((s.widgetSize && s.widgetSize !== 'medium') || (s.widgetFontSize && s.widgetFontSize !== 'medium') || (typeof s.widgetTextScale === 'number' && s.widgetTextScale !== 1)) {
     s.widgetScale = WidgetLayout.foldSizeControls(s.widgetScale, s.widgetSize, s.widgetFontSize, s.widgetTextScale);
     s.widgetSize = 'medium'; s.widgetFontSize = 'medium'; s.widgetTextScale = 1;
@@ -2228,9 +1909,7 @@ function normalizeWidgetSettings() {
   s.widgetIcons = wsBool(s.widgetIcons, false);
   s.widgetTiltFree = wsBool(s.widgetTiltFree, false);
   s.widgetOnboarded = wsBool(s.widgetOnboarded, false);
-  // П24W: существующий профиль без флага не видит подсказку выбора вида
-  // вечно — одноразовое решение с guard (widget-ux230), свежий профиль
-  // показывает её один раз до выбора/пропуска/ручной смены вида.
+  // П24W: существующий профиль без флага не видит подсказку выбора вида вечно — одноразовое решение с guard (widget-ux230), свежий профиль показывает её один раз до выбора/пропуска/ручной смены вида.
   const obDecision = WidgetUx.widgetOnboardDecision(s, {
     hasAccount: !!(store.account && (store.account.nickname || store.account.account_id)),
     hasHistory: (Array.isArray(store.battleHistory) && store.battleHistory.length > 0)
@@ -2243,9 +1922,7 @@ function normalizeWidgetSettings() {
       || !!(s.widgetPalette || s.widgetAccent || (s.widgetBg && s.widgetBg !== 'dark')) /* П26DL-230: выбранная палитра/акцент/фон — настроенный виджет */
       || (Array.isArray(s.widgetProfiles) && s.widgetProfiles.length > 0)
       || !!(store.widgetPos && typeof store.widgetPos === 'object')
-      // П26DS-SY01: строки/виды/шрифт/своя тройка/позиция по мониторам и
-      // остальные отличия от свежих дефолтов — тоже настроенный виджет,
-      // подсказка «Виджет готов» настроенному профилю не светится.
+      // П26DS-SY01: строки/виды/шрифт/своя тройка/позиция по мониторам и остальные отличия от свежих дефолтов — тоже настроенный виджет, подсказка «Виджет готов» настроенному профилю не светится.
       || !!(s.widgetFontFamily && s.widgetFontFamily !== 'default')
       || !!(s.widgetCustomPalette && typeof s.widgetCustomPalette === 'object'
         && (s.widgetCustomPalette.bg || s.widgetCustomPalette.text || s.widgetCustomPalette.accent))
@@ -2284,16 +1961,14 @@ const pnMig = WidgetReliability.migrateAutoPhase(s); // ПН-3: один раз 
   s.widgetAiAdvice = wsBool(s.widgetAiAdvice, true); // 2.2.7 (пакет 3, п.6): совет одной строкой после боя
   s.widgetTiltWarning = wsBool(s.widgetTiltWarning, true); // 2.2.7 (пакет 3, п.7): предупреждение о серии поражений
   s.widgetAutoCompact = wsBool(s.widgetAutoCompact, true);
-  // Пакет 4б (п.15–21): дефолты не удивляют — приглушение ВЫКЛ, snap ВКЛ, цель/спарклайн видны только при реальных данных, все виды
-  // включены. ПЧ: приглушение убрано — ключи удалены выше, сохранённый уровень игнорируется
+  // Пакет 4б (п.15–21): дефолты не удивляют — приглушение ВЫКЛ, snap ВКЛ, цель/спарклайн видны только при реальных данных, все виды включены. ПЧ: приглушение убрано — ключи удалены выше, сохранённый уровень игнорируется
   s.widgetSnapEdges = wsBool(s.widgetSnapEdges, true);
   { const hkDefaults = { widgetHotkey: 'CommandOrControl+Shift+B', widgetViewHotkey: 'CommandOrControl+Shift+V', widgetQuitHotkey: 'CommandOrControl+Shift+Q' }; const hkSeen = new Set(); for (const hkField of Object.keys(hkDefaults)) { const rawHk = hkField === 'widgetViewHotkey' && s[hkField] === 'CommandOrControl+Alt+V' ? hkDefaults[hkField] : s[hkField]; if (typeof rawHk === 'string' && rawHk.trim() === '') { s[hkField] = ''; continue; } /* П28KM28-KR07: пробельное «выкл» не воскресает дефолтом */ const hv = typeof rawHk === 'string' && rawHk.length <= 64 ? Hotkeys.validateAccelerator(rawHk) : null; s[hkField] = hv?.ok ? hv.accelerator : hkDefaults[hkField]; const hkPhys = Hotkeys.physicalAcceleratorKey(s[hkField], process.platform); /* Ф31-ZLV06 linux AltGr отдельный */ if (hkSeen.has(hkPhys)) s[hkField] = ''; else hkSeen.add(hkPhys); /* ПDH0759-WD03 (фронты FL/FN): AltGr физически Ctrl+Alt — дубль выключается при загрузке, как точный */ } } // DH1619-KG06: все три клавиши валидируются при загрузке тем же validateAccelerator, битая — дефолт, дубль — честно выключена; DH1519-JC01 прежний AltGr-дефолт вида переносится
   // DH2129-Q: клавиша выхода — тот же класс нормализации выше
   s.minimizeToTray = wsBool(s.minimizeToTray, false); // DH2129-Q: opt-in, по умолчанию выкл
   s.widgetViewsEnabled = WidgetExtras.normalizeViewsEnabled(s.widgetViewsEnabled);
   s.widgetGoalShow = wsBool(s.widgetGoalShow, true);
-  // Пакет 5 (п.11): шрифт из встроенных OFL, масштаб цифр, CountUp, профили. Нормализация чинит мусор дефолтами и НЕ сбрасывает
-  // пользовательские значения; профили — только валидные (битые отбрасываются поименно).
+  // Пакет 5 (п.11): шрифт из встроенных OFL, масштаб цифр, CountUp, профили. Нормализация чинит мусор дефолтами и НЕ сбрасывает пользовательские значения; профили — только валидные (битые отбрасываются поименно).
   if (!WidgetLayout.FONT_FAMILIES.some((f) => f[0] === s.widgetFontFamily)) s.widgetFontFamily = 'default';
   s.widgetTextScale = WidgetLayout.normalizeLayout({ widgetTextScale: s.widgetTextScale }, false).layout.widgetTextScale;
   s.widgetCountUp = wsBool(s.widgetCountUp, true);
@@ -2301,21 +1976,16 @@ const pnMig = WidgetReliability.migrateAutoPhase(s); // ПН-3: один раз 
   s.widgetSparkline = wsBool(s.widgetSparkline, true); // 2.2.7 (пакет 3, п.8): компактный виджет при запущенной игре
   if (s.widgetColorThresholds !== null && !(s.widgetColorThresholds && typeof s.widgetColorThresholds === 'object' && Array.isArray(s.widgetColorThresholds.winrate) && s.widgetColorThresholds.winrate.length === 4 && Array.isArray(s.widgetColorThresholds.damage) && s.widgetColorThresholds.damage.length === 4 && s.widgetColorThresholds.winrate.every((v) => Number.isFinite(v) && v >= 0 && v <= 100) && s.widgetColorThresholds.damage.every(v => v >= 0 && v <= 30000 && Number.isInteger(v)) /* DH1126-FM03: как UI — целое 0..30000 */ && s.widgetColorThresholds.winrate[0] > s.widgetColorThresholds.winrate[1] && s.widgetColorThresholds.winrate[1] > s.widgetColorThresholds.winrate[2] && s.widgetColorThresholds.winrate[2] > s.widgetColorThresholds.winrate[3] && s.widgetColorThresholds.damage[0] > s.widgetColorThresholds.damage[1] && s.widgetColorThresholds.damage[1] > s.widgetColorThresholds.damage[2] && s.widgetColorThresholds.damage[2] > s.widgetColorThresholds.damage[3])) s.widgetColorThresholds = null; // DH2129-Q: битые пороги из store — дефолты, не инверсия шкалы
   s.autostart = wsBool(s.autostart, false);
-  // ПАВ: путь последней записи Run + tombstone явного «выкл» —
-  // выключил сам значит выключено навсегда, пока сам не включит.
+  // ПАВ: путь последней записи Run + tombstone явного «выкл» — выключил сам значит выключено навсегда, пока сам не включит.
   s.autostartPath = Autostart.cleanExePath(s.autostartPath); if (!(typeof s.autostartExplicitOffAt === 'number' && s.autostartExplicitOffAt > 946684800000 && s.autostartExplicitOffAt <= Date.now() + 86400000)) s.autostartExplicitOffAt = null; // П29PI29-PI08 будущий tombstone не разрешает противоречие в «выкл»
   s.closeBehavior = Pr228.normalizeCloseBehavior(s.closeBehavior); // П23BS-GD01: ' TRAY ' из импорта — tray, не exit
   return s;
 }
-// Миграции при запуске 2.2.1 (однократно, best-effort — никогда не роняют запуск): 1) период по умолчанию — «Всё время»: сохранённый период
-// прошлой сессии (session/today/...) не переживает перезапуск; 2) застоявшаяся ошибка обновления из 2.2.0 («Please check update first»):
-// если последняя проверка сказала, что версия последняя, — стираем её; 3) награды из кэша 2.2.0 без fbImage — доставить запасные иконки; 4)
-// настройки виджета 2.2.1 — добрать недостающие ключи.
+// Миграции при запуске 2.2.1 (однократно, best-effort — никогда не роняют запуск): 1) период по умолчанию — «Всё время»: сохранённый период прошлой сессии (session/today/...) не переживает перезапуск; 2) застоявшаяся ошибка обновления из 2.2.0 («Please check update first»): если последняя проверка сказала, что версия последняя, — стираем её; 3) награды из кэша 2.2.0 без fbImage — доставить запасные иконки; 4) настройки виджета 2.2.1 — добрать недостающие ключи.
 function migrateStore221() {
   let migrated = false;
   try {
-    // ПDV5-230: сброс периода — одноразовая миграция с guard, а не
-    // каждый старт: выбор периода переживает перезапуск.
+    // ПDV5-230: сброс периода — одноразовая миграция с guard, а не каждый старт: выбор периода переживает перезапуск.
     if ((store.periodMigrated221==null||store.periodMigrated221===false||store.periodMigrated221===0||store.periodMigrated221===0n||(typeof store.periodMigrated221==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(store.periodMigrated221.trim().toLowerCase())))) { // П28NT28-NT01
       const curPeriod = store.period;
       if (curPeriod !== 'all') setStoreField('period', 'all');
@@ -2323,17 +1993,10 @@ function migrateStore221() {
       migrated = true;
     }
     const wsBefore = JSON.stringify(store.settings?.widgetStats);
-    // normalizeWidgetSettings — стартовая нормализация (дефолты и ремонт
-    // мусора синка/импорта), а не миграция: она обязана бежать каждый
-    // запуск, иначе битые настройки после первого старта не чинятся.
+    // normalizeWidgetSettings — стартовая нормализация (дефолты и ремонт мусора синка/импорта), а не миграция: она обязана бежать каждый запуск, иначе битые настройки после первого старта не чинятся.
     normalizeWidgetSettings();
     if (JSON.stringify(store.settings?.widgetStats) !== wsBefore) migrated = true;
-    // ПDH1109D15-ZA03: хвост 221 (очистка lastUpdaterError и fbImage)
-    // одноразовый под guard tailMigrated221 в settings, как хвосты
-    // 222/224 (П26EI-UT04): свежая ошибка обновления при сохранённом
-    // «У вас последняя версия…» следующим запуском больше не стирается
-    // миграцией; guard ставится при первой оценке и едет в бэкапе
-    // настроек вместе с settings.
+    // ПDH1109D15-ZA03: хвост 221 (очистка lastUpdaterError и fbImage) одноразовый под guard tailMigrated221 в settings, как хвосты 222/224 (П26EI-UT04): свежая ошибка обновления при сохранённом «У вас последняя версия…» следующим запуском больше не стирается миграцией; guard ставится при первой оценке и едет в бэкапе настроек вместе с settings.
     const st221 = store.settings;
     const tailGuard221 = !(st221.tailMigrated221==null||st221.tailMigrated221===false||st221.tailMigrated221===0||st221.tailMigrated221===0n||(typeof st221.tailMigrated221==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(st221.tailMigrated221.trim().toLowerCase()))); // П28NT28-NT01
     if (!tailGuard221) {
@@ -2350,18 +2013,8 @@ function migrateStore221() {
   return migrated;
 }
 migrateStore221();
-// ---------- 2.2.2: миграции store ----------
-// 1) [2.2.6, 11 Dec 2026] ОТМЕНА сброса 2.2.2: вид «Сессия по танкам» теперь по умолчанию ВКЛ (дефолт widgetShowTank=true). Старый сброс
-// вызывался при КАЖДОМ запуске и не давал галочке держаться — вид пропадал у всех, пользователь жаловался «там нету сессии по танкам».
-// Одноразовый ремонт ниже: у кого в store лежит false (только из-за старого сброса — осознанно выключить никто не мог, галочка не
-// держалась), один раз ставим true и помечаем флагом widgetShowTankRepaired226, чтобы не чинить повторно и не мешать осознанному выключению
-// после ремонта. Галочка теперь называется «Сессия по танкам» и открывает/закрывает этот вид. 2) Имена медалей: энциклопедия WG отдаёт их с
-// техническим ID в скобках («Решающий вклад» (medalCrucialContribution)) — чистим закэшированные имена в achMeta и в списке наград. 3)
-// widgetOpacity: если в store лежит строка/мусор вместо числа — чиним в 0.92, чтобы прозрачность не падала в значение по умолчанию молча
-// (см. также normalizeWidgetSettings).
-// П26EI-UT04: хвост 2.2.2 (чистка имён наград) — одноразовый, под
-// guard achNamesMigrated222: урок 2.2.6, миграция не бежит каждый старт
-// и не затирает выбор пользователя повторной чисткой.
+// ------ 2.2.2: миграции store ------ 1) [2.2.6, 11 Dec 2026] ОТМЕНА сброса 2.2.2: вид «Сессия по танкам» теперь по умолчанию ВКЛ (дефолт widgetShowTank=true). Старый сброс вызывался при КАЖДОМ запуске и не давал галочке держаться — вид пропадал у всех, пользователь жаловался «там нету сессии по танкам». Одноразовый ремонт ниже: у кого в store лежит false (только из-за старого сброса — осознанно выключить никто не мог, галочка не держалась), один раз ставим true и помечаем флагом widgetShowTankRepaired226, чтобы не чинить повторно и не мешать осознанному выключению после ремонта. Галочка теперь называется «Сессия по танкам» и открывает/закрывает этот вид. 2) Имена медалей: энциклопедия WG отдаёт их с техническим ID в скобках («Решающий вклад» (medalCrucialContribution)) — чистим закэшированные имена в achMeta и в списке наград. 3)
+// widgetOpacity: если в store лежит строка/мусор вместо числа — чиним в 0.92, чтобы прозрачность не падала в значение по умолчанию молча (см. также normalizeWidgetSettings). П26EI-UT04: хвост 2.2.2 (чистка имён наград) — одноразовый, под guard achNamesMigrated222: урок 2.2.6, миграция не бежит каждый старт и не затирает выбор пользователя повторной чисткой.
 function cleanAchNamesTail222() {
   let changed = false;
   if (store.achMeta && typeof store.achMeta === 'object') {
@@ -2380,8 +2033,7 @@ function cleanAchNamesTail222() {
 function migrateStore222() {
   let migrated = false;
   try {
-    // ПDV4-230: guard из синка в любом регистре ('TRUE'/'1'/1) блокирует повторный ремонт; guard ставится при первой оценке миграции, чтобы
-    // осознанный выбор после неё (выкл вид, 'tray', 5000) жил.
+    // ПDV4-230: guard из синка в любом регистре ('TRUE'/'1'/1) блокирует повторный ремонт; guard ставится при первой оценке миграции, чтобы осознанный выбор после неё (выкл вид, 'tray', 5000) жил.
     const guardOn = (v) => !(v==null||v===false||v===0||v===0n||(typeof v==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(v.trim().toLowerCase()))); // П28NT28-NT01 единый канон dedupe228
     const st = store.settings;
     if (st && typeof st === 'object') {
@@ -2406,8 +2058,7 @@ function migrateStore222() {
         st.closeBehaviorMigratedToExit227 = true;
         migrated = true;
       }
-      // Прозрачность строкой ('0.5') парсится, а не сбрасывается в 0.92;
-      // осознанный 0 сохраняется, мусор/вне 0..1 — 0.92.
+      // Прозрачность строкой ('0.5') парсится, а не сбрасывается в 0.92; осознанный 0 сохраняется, мусор/вне 0..1 — 0.92.
       const op = typeof st.widgetOpacity === 'string' && /^[+-]?(\d+(?:[.,]\d*)?|[.,]\d+)$/.test(st.widgetOpacity.trim()) ? Number(st.widgetOpacity.trim().replace(',', '.')) : typeof st.widgetOpacity === 'number' ? st.widgetOpacity : NaN; /* DH0944D16-ZAD05 + ПDH1649D16-ZFK03 */
       if (!Number.isFinite(op) || op < 0 || op > 1) { st.widgetOpacity = 0.92; migrated = true; }
       else if (st.widgetOpacity !== op) { st.widgetOpacity = op; migrated = true; }
@@ -2422,24 +2073,15 @@ function migrateStore222() {
   return migrated;
 }
 migrateStore222();
-// ---------- 2.2.5: миграция store ----------
-// 2.2.5: снимки — 400 дней (было 120): окно «365 дней» достижимо; история боёв — по-прежнему 120 дней. 1) у сессии появляется gameDay
-// (игровой день старта): у старых сохранений вычисляется из startedAt — автосброс при смене дня работает с первого запуска 2.2.4; 2) снимки
-// старше 400 дней и история боёв старше 120 дней удаляются один раз при запуске (дальше их режет pruneOldData в getState). 3)
-// закэшированные топ-танки без метки masteryVer посчитаны версиями ≤2.2.3, где баг раздувал любой знак до «Мастера» (все танки — «M», см.
-// web 2.1.10.22/2.1.10.23). Такие строки лишаем mastery (честное «—») — при рабочем ключе следующая загрузка топа пересчитает знаки за
-// секунды; без ключа неверный «M» не показывается.
+// ------ 2.2.5: миграция store ------ 2.2.5: снимки — 400 дней (было 120): окно «365 дней» достижимо; история боёв — по-прежнему 120 дней. 1) у сессии появляется gameDay (игровой день старта): у старых сохранений вычисляется из startedAt — автосброс при смене дня работает с первого запуска 2.2.4; 2) снимки старше 400 дней и история боёв старше 120 дней удаляются один раз при запуске (дальше их режет pruneOldData в getState). 3) закэшированные топ-танки без метки masteryVer посчитаны версиями ≤2.2.3, где баг раздувал любой знак до «Мастера» (все танки — «M», см. web 2.1.10.22/2.1.10.23). Такие строки лишаем mastery (честное «—») — при рабочем ключе следующая загрузка топа пересчитает знаки за секунды; без ключа неверный «M» не показывается.
 function migrateStore224() {
   let migrated = false;
   try {
-    // П26EI-UT04: хвост 2.2.4/2.2.5 одноразовый под guard
-    // masteryTailMigrated224 (урок 2.2.6): повторный запуск store не
-    // меняет, знаки и старые данные повторно не режутся миграцией.
+    // П26EI-UT04: хвост 2.2.4/2.2.5 одноразовый под guard masteryTailMigrated224 (урок 2.2.6): повторный запуск store не меняет, знаки и старые данные повторно не режутся миграцией.
     const st224 = store.settings;
     const guardOn224 = (v) => !(v==null||v===false||v===0||v===0n||(typeof v==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(v.trim().toLowerCase()))); // П28NT28-NT01
     if (!st224 || typeof st224 !== 'object' || guardOn224(st224.masteryTailMigrated224)) return false;
-    // ПDV4-230: startedAt — только ISO-строка в разумном диапазоне:
-    // будущее (2999) и число 123 не дают gameDay 2999/1970.
+    // ПDV4-230: startedAt — только ISO-строка в разумном диапазоне: будущее (2999) и число 123 не дают gameDay 2999/1970.
     if (store.session && !store.session.gameDay && typeof store.session.startedAt === 'string') {
       const startedMs = Date.parse(store.session.startedAt);
       if (Number.isFinite(startedMs) && startedMs >= Date.UTC(2010, 0, 1) && startedMs <= Date.now() + 5 * 60 * 1000) { store.session.gameDay = gameDayStr(startedMs); migrated = true; }
@@ -2455,29 +2097,19 @@ function migrateStore224() {
   return migrated;
 }
 migrateStore224();
-// No built-in account: a fresh install starts empty. Upgrades from 2.0.0
-// drop the old built-in baseline too — the user picks an account by search.
+// No built-in account: a fresh install starts empty. Upgrades from 2.0.0 drop the old built-in baseline too — the user picks an account by search.
 if (!store.account) { setStoreField('career', null); setStoreField('topTanks', []); }
-// ПТ-СТАРТ230: часы триала НЕ стартуют при установке — trialStartedAt ставится только при явном старте пробного периода (trial-start).
-// 2.2.5: триал привязывается к HWID при запуске (startup-блок ниже: refreshHwidFingerprint → bindTrialToHwid); повторный триал с того же
-// железа сервер отклонит 409 (см. hwid-WIRING.md).
+// ПТ-СТАРТ230: часы триала НЕ стартуют при установке — trialStartedAt ставится только при явном старте пробного периода (trial-start). 2.2.5: триал привязывается к HWID при запуске (startup-блок ниже: refreshHwidFingerprint → bindTrialToHwid); повторный триал с того же железа сервер отклонит 409 (см. hwid-WIRING.md).
 
-// ---------- Updater log (2.1.11) ----------
-// 2.1.9 -> 2.1.10 OTA failed on real Windows with NO visible error: the app showed the download, closed, and nothing happened — no
-// installer window, no error, and on relaunch it was still 2.1.9. electron-updater only logs to the console, which the user never sees, so
-// the failure left no trace at all. Every updater step now goes to updater.log in the app data folder (%APPDATA%/Blitz Stats/updater.log)
-// so the user can send it to the seller. The log is also the logger electron-updater itself uses.
+// ------ Updater log (2.1.11) ------ 2.1.9 -> 2.1.10 OTA failed on real Windows with NO visible error: the app showed the download, closed, and nothing happened — no installer window, no error, and on relaunch it was still 2.1.9. electron-updater only logs to the console, which the user never sees, so the failure left no trace at all. Every updater step now goes to updater.log in the app data folder (%APPDATA%/Blitz Stats/updater.log) so the user can send it to the seller. The log is also the logger electron-updater itself uses.
 const updaterLogPath = path.join(app.getPath('userData'), 'updater.log');
 function updaterLogLine(level, msg) {
-  // П28KG28-KO08: запись лога обновлений никогда не роняет вызывающего
-  // (старт main, electron-updater): бросающий toString, сбой чистки,
-  // формата или ротации — честный флаг updaterLogWriteFailed, не throw.
+  // П28KG28-KO08: запись лога обновлений никогда не роняет вызывающего (старт main, electron-updater): бросающий toString, сбой чистки, формата или ротации — честный флаг updaterLogWriteFailed, не throw.
   try {
     // updater.log игрок шлёт продавцу — секреты вычищаются ДО записи (и из console тоже).
     const clean = redactSecrets(typeof msg === 'string' && msg.length > 32000 ? msg.slice(0, 32000) + ' [усечено]' : msg); // П25DE-RM07 предкап до чистки
     const line = Stability.formatLogLine(level, 'updater', clean); // 2.2.8 (А2 п.24): единый формат
-    // 2.2.7 (пакет 6): ротация по образцу error.log — раньше updater.log
-    // рос без предела, а файл игрок шлёт продавцу. Порог 500 КБ/хвост 250 КБ.
+    // 2.2.7 (пакет 6): ротация по образцу error.log — раньше updater.log рос без предела, а файл игрок шлёт продавцу. Порог 500 КБ/хвост 250 КБ.
     const r = LogRotate.appendLogRotated(updaterLogPath, line, LogRotate.UPDATER_LOG_MAX_BYTES, LogRotate.UPDATER_LOG_KEEP_BYTES);
     updaterLogWriteFailed = !(r?.ok) || !!(r && (r.oversize || r.trimFailed)); // П23S-BE02 + П26EK-VA09
     try { console.log('[updater] ' + clean); } catch (e) { noteSwallowedError(e); /* ignore */ }
@@ -2498,18 +2130,14 @@ function updaterLogArg(v) {
   }
 }
 function logUpdater(msg) { updaterLogLine('INFO', updaterLogArg(msg)); }
-// П28KG28-KO01 (P0): объект-логгер electron-updater собран поверх
-// updaterLogLine ДО присваивания autoUpdater.logger ниже по файлу:
-// раньше идентификатор не был определён и main падал с ReferenceError
-// при старте, updater.log не вёлся вовсе.
+// П28KG28-KO01 (P0): объект-логгер electron-updater собран поверх updaterLogLine ДО присваивания autoUpdater.logger ниже по файлу: раньше идентификатор не был определён и main падал с ReferenceError при старте, updater.log не вёлся вовсе.
 const updaterLogger = {
   info: (...args) => updaterLogLine('INFO', args.map(updaterLogArg).join(' ')),
   warn: (...args) => updaterLogLine('WARN', args.map(updaterLogArg).join(' ')),
   error: (...args) => updaterLogLine('ERROR', args.map(updaterLogArg).join(' ')),
   debug: (...args) => updaterLogLine('DEBUG', args.map(updaterLogArg).join(' ')),
 };
-// Журнал попыток обновления: отдельный атомарный файл в userData, не
-// store.json — переживает закрытие приложения, работу NSIS и битый store.
+// Журнал попыток обновления: отдельный атомарный файл в userData, не store.json — переживает закрытие приложения, работу NSIS и битый store.
 let updateAttemptJournal = null;
 let updateAttemptRecorder = null;
 let updateAttemptProgressAt = 0;
@@ -2538,9 +2166,7 @@ function updateJournal() {
         };
       },
       onClassified: (classified) => {
-        // П26EI-UT05: failed и cancelled (отмена UAC, ошибка NSIS) ставят
-        // тот же флаг ремонтной подсказки, что partial: статус установки
-        // не врёт молчанием после записи в журнале попыток.
+        // П26EI-UT05: failed и cancelled (отмена UAC, ошибка NSIS) ставят тот же флаг ремонтной подсказки, что partial: статус установки не врёт молчанием после записи в журнале попыток.
         if (classified && (classified.outcome === 'partial' || classified.outcome === 'failed' || classified.outcome === 'cancelled')) {
           setStoreField('updateInstallFailed', true);
           setStoreField('lastUpdaterError', classified.errorMessage || (classified.outcome === 'partial' ? 'Установка встала частично.' : classified.outcome === 'cancelled' ? 'Установка обновления была отменена.' : 'Установка обновления не завершилась.'));
@@ -2564,18 +2190,10 @@ function classifyUpdateAttemptOnLaunch(integrityResult) {
   updateJournal();
   return updateAttemptRecorder.classify(integrityResult, integrityRuntime.manifestMissing === true);
 }
-// ---------- redactSecrets (dev-security P0) ----------
-// Единая чистка секретов для ВСЕХ логов: updater.log (его игрок шлёт продавцу), error.log, console. Правила: - буквальные значения живых
-// ключей (WG apiKey, aiKey, лицензионный ключ, wgAuth access_token) — если они вдруг попали в текст; -
-// application_id=/apiKey:/access_token=... — значение скрыто; - Authorization: Bearer ... — скрыто; - 32 hex подряд (application_id и
-// похожие) — скрыто. - email и имя пользователя ОС в путях (C:\Users\<имя>, /home/<имя>) — скрыто (поток 3, п.292). Никнейм и account_id НЕ
-// маскируются — они нужны для отладки по скриншотам игрока. Чистка никогда не роняет запись: всё внутри try/catch, а вызовы идут только в
-// местах записи в лог, а не в горячих путях. Ключ в URL query (application_id=... в каждом запросе к WG) убрать нельзя — так требует сам
+// ------ redactSecrets (dev-security P0) ------ Единая чистка секретов для ВСЕХ логов: updater.log (его игрок шлёт продавцу), error.log, console. Правила: - буквальные значения живых ключей (WG apiKey, aiKey, лицензионный ключ, wgAuth access_token) — если они вдруг попали в текст; - application_id=/apiKey:/access_token=... — значение скрыто; - Authorization: Bearer ... — скрыто; - 32 hex подряд (application_id и похожие) — скрыто. - email и имя пользователя ОС в путях (C:\Users\<имя>, /home/<имя>) — скрыто (поток 3, п.292). Никнейм и account_id НЕ маскируются — они нужны для отладки по скриншотам игрока. Чистка никогда не роняет запись: всё внутри try/catch, а вызовы идут только в местах записи в лог, а не в горячих путях. Ключ в URL query (application_id=... в каждом запросе к WG) убрать нельзя — так требует сам
 // API Wargaming; зато URL с ключом никогда не пишется в лог (fetchJson/postForm не логируют URL, см. проверку в тестах).
 function redactSecrets(text) {
-  // Одна чистка на все логи и отчёты: Diagnostics.scrubText (JSON-форма,
-  // голые ключи/JWT, Cookie целиком, имя пользователя с пробелами).
-  // П26DW-TH01: список живых секретов один на логи и диагностику.
+  // Одна чистка на все логи и отчёты: Diagnostics.scrubText (JSON-форма, голые ключи/JWT, Cookie целиком, имя пользователя с пробелами). П26DW-TH01: список живых секретов один на логи и диагностику.
   return Diagnostics.scrubText(String(text == null ? '' : text).slice(0, 65536), liveSecretValuesDW()); /* DH0106D17-ZLN10 pre-cap */
 }
 function liveSecretValuesDW() {
@@ -2587,31 +2205,25 @@ function liveSecretValuesDW() {
       if (store.settings.geminiKey) live.push(String(store.settings.geminiKey));
       if (store.settings.analyticsKey) live.push(String(store.settings.analyticsKey));
       if (store.settings.discordClientId) live.push(String(store.settings.discordClientId));
-      // П27HP-ZF01: obsToken и классом будущие *Token/*Key настройки —
-      // живые секреты логов/диагностики наравне с ключами.
+      // П27HP-ZF01: obsToken и классом будущие *Token/*Key настройки — живые секреты логов/диагностики наравне с ключами.
       for (const k of Object.keys(store.settings)) if (/(?:token|key)$/i.test(k) && typeof store.settings[k] === 'string' && store.settings[k]) live.push(String(store.settings[k]));
     }
     if (store?.license?.key) live.push(String(store.license.key));
     if (store?.wgAuth?.access_token) live.push(String(store.wgAuth.access_token));
-    // П27EQ-DH-VI05: серверный и триальный токены — живые секреты логов
-    // наравне с ключами; голое значение в тексте scrub режет по списку.
+    // П27EQ-DH-VI05: серверный и триальный токены — живые секреты логов наравне с ключами; голое значение в тексте scrub режет по списку.
     if (store?.trialToken) live.push(String(store.trialToken));
     if (store?.serverLicenseTokenEnc) live.push(String(store.serverLicenseTokenEnc));
     try { if (typeof serverLicenseToken !== 'undefined' && serverLicenseToken) live.push(String(serverLicenseToken)); } catch (e) { noteSwallowedError(e); }
   } catch (e) { noteSwallowedError(e); /* store ещё в TDZ и т.п. — чистка по форматам всё равно работает */ }
   return live;
 }
-// licenseState() отдаёт полный ключ (он нужен рендереру для маскированного
-// показа maskKey(lic.key)) — в логи он попадать не должен никогда.
+// licenseState() отдаёт полный ключ (он нужен рендереру для маскированного показа maskKey(lic.key)) — в логи он попадать не должен никогда.
 function licenseStateForLog() {
   try { const s = licenseState(); return Object.assign({}, s, { key: s.key ? '[скрыто: ключ]' : '' }); }
   catch (e) { return { activated: false, key: '' }; }
 }
 
-// ---------- Постоянная самодиагностика + автоотчёты (2.2.6) ----------
-// ---------- 2.2.8 (А2 п.22/28/31): rollout, kill-switch флаги, краш-дампы ----------
-// Y01/Y02: идентификаторы по контекстам — отдельные случайные значения для отчётов, AI и rollout. HWID/отпечаток железа используется только
-// лицензией и триалом; хэш пути userData не используется вообще (обращается словарём по имени пользователя Windows).
+// ------ Постоянная самодиагностика + автоотчёты (2.2.6) ------ ------ 2.2.8 (А2 п.22/28/31): rollout, kill-switch флаги, краш-дампы ------ Y01/Y02: идентификаторы по контекстам — отдельные случайные значения для отчётов, AI и rollout. HWID/отпечаток железа используется только лицензией и триалом; хэш пути userData не используется вообще (обращается словарём по имени пользователя Windows).
 function contextInstallId(field) {
   try {
     const cur = store[field];
@@ -2636,7 +2248,7 @@ let featureFlags = null;
 const FEATURE_FLAGS_TTL_MS = 7 * 24 * 3600 * 1000; // ПDH0034D16-SJ01: кэш флагов не вечный
 try {
   // SJ01: fetchedAt старше TTL/из будущего/битый — кэш не применяется, defaults.
-  const flagsFetchedAt = store.featureFlagsCache ? Date.parse(store.featureFlagsCache.fetchedAt || '') : NaN;
+  const flagsFetchedAt = OtaMonotonic232.strictChannelDateMs(store.featureFlagsCache?.fetchedAt) ?? NaN;
   const flagsAge = Date.now() - flagsFetchedAt;
   if (store.featureFlagsCache && !(flagsAge >= 0 && flagsAge < FEATURE_FLAGS_TTL_MS)) {
     setStoreField('featureFlagsCache', null);
@@ -2661,8 +2273,7 @@ function freeDiskBytesMin() {
   return valueFree230;
 }
 function freeDiskBytesMinInner230() { const dirs = []; try { dirs.push(app.getPath('userData'), app.getPath('temp'), path.dirname(process.execPath)); if (app.baseCachePath) dirs.push(app.baseCachePath); } catch (e) { noteSwallowedError(e); } let min = null; for (const d of [...new Set(dirs.filter(Boolean))]) { try { const st = fs.statfsSync(d); const free = st.bavail * st.bsize; if (Number.isFinite(free) && (min == null || free < min)) min = free; } catch (e) { noteSwallowedError(e); } } return min; } /* DH2144-S09: минимум по томам */ function flagEnabled(name) {
-  // ПА 2.2.8: безопасный режим после краш-лупа глушит сырые фичи даже
-  // при включённом флаге; kill-switch флаг false глушит всегда.
+  // ПА 2.2.8: безопасный режим после краш-лупа глушит сырые фичи даже при включённом флаге; kill-switch флаг false глушит всегда.
   try {
     if (gpuSafeModeAuto && Automation.SAFE_MODE_DISABLED_FLAGS.includes(name)) return false;
     return Stability.evaluateFlag(featureFlags, name, installSeed());
@@ -2743,9 +2354,7 @@ function diagQueue() {
   }
   return diagRuntime.queue;
 }
-// Пакет 6б: конвейер error-отчётов (политика — diagnostics.js): дедуп по отпечатку (первый сразу, повторы считаются час), кап 10/час,
-// backoff flush после неудачи с таймером повтора. Ручной отчёт пользователя и work-отчёты дедуп не проходят (они осознанные и уже
-// ограничены), но очередь и её backoff у них общие.
+// Пакет 6б: конвейер error-отчётов (политика — diagnostics.js): дедуп по отпечатку (первый сразу, повторы считаются час), кап 10/час, backoff flush после неудачи с таймером повтора. Ручной отчёт пользователя и work-отчёты дедуп не проходят (они осознанные и уже ограничены), но очередь и её backoff у них общие.
 function diagPipeline() {
   if (!diagRuntime.pipeline) {
     diagRuntime.pipeline = Diagnostics.createErrorReportPipeline({
@@ -2769,9 +2378,7 @@ function diagPipeline() {
   }
   return diagRuntime.pipeline;
 }
-// 2.3.0 ИИ-мониторинг ошибок: кластеры/триаж поверх конвейера отчётов, наблюдение за прогонами диагностики и авто-анализ причины+действия
-// по событию/расписанию без спама (гейт shouldAnalyze в модуле). Онлайн — только allowlist-payload модуля; недоступен/выключен — честный
-// локальный разбор. Отправка отчётов остаётся за существующим конвейером (outbox+ack), модуль здесь сеть сам не дёргает вне onlineAnalyze.
+// 2.3.0 ИИ-мониторинг ошибок: кластеры/триаж поверх конвейера отчётов, наблюдение за прогонами диагностики и авто-анализ причины+действия по событию/расписанию без спама (гейт shouldAnalyze в модуле). Онлайн — только allowlist-payload модуля; недоступен/выключен — честный локальный разбор. Отправка отчётов остаётся за существующим конвейером (outbox+ack), модуль здесь сеть сам не дёргает вне onlineAnalyze.
 function diagMonitor() {
   if (!diagRuntime.monitor) {
     diagRuntime.monitor = AiMonitoring230.createMonitor({
@@ -2782,8 +2389,7 @@ function diagMonitor() {
       enabled: () => diagReportingEnabled(),
       aiEnabled: () => aiNetworkEnabled(),
       onlineAnalyze: async (payload) => {
-        // П23BH-FF06: персистентная пауза 429 восстанавливается и здесь,
-        // единый aiInFlight — мониторинг не идёт параллельно цепочке/коучу.
+        // П23BH-FF06: персистентная пауза 429 восстанавливается и здесь, единый aiInFlight — мониторинг не идёт параллельно цепочке/коучу.
         if (!aiGatewayRetryUntil) restoreGatewayRetry();
         if (Date.now() < aiGatewayRetryUntil) throw new Error('gateway-retry-after');
         if (typeof aiInFlight !== 'undefined' && aiInFlight) throw new Error('ai-busy');
@@ -2794,8 +2400,7 @@ function diagMonitor() {
             hwidHash: await aiInstallId(), type: 'T2',
             snapshotHash: Diagnostics.sha256Hex(JSON.stringify(payload)),
             modelHint: 'quality',
-            // П23BH-FF05: шлюз принимает только user/assistant — инструкция
-            // в user-сообщении, как askGatewayLong/explainPrompt.
+            // П23BH-FF05: шлюз принимает только user/assistant — инструкция в user-сообщении, как askGatewayLong/explainPrompt.
             messages: [
               { role: 'user', content: 'Ты объясняешь самодиагностику Blitz Stats простым русским. Только факты из пакета, не выдумывай. Ответь компактным JSON: {"summary":"...","likelyCauses":["..."],"steps":["..."],"severity":"info|warn|critical"}. Пакет: ' + JSON.stringify(payload) },
             ],
@@ -2825,8 +2430,7 @@ function noteMonitoringError(err, opts) {
   } catch (e) { noteSwallowedError(e); /* мониторинг не роняет отчётный путь */ }
 }
 async function autoAnalyzeMonitoring(checks, monitoring) {
-  // Авто-анализ только по гейту модуля (изменение/кулдаун) и только при
-  // включённой самодиагностике; ручной «Объясни диагноз» — отдельный путь.
+  // Авто-анализ только по гейту модуля (изменение/кулдаун) и только при включённой самодиагностике; ручной «Объясни диагноз» — отдельный путь.
   if (!monitoring?.shouldAnalyze || !diagnosticsEnabled()) return;
   try {
     const r = await diagMonitor().analyze({ checks, integrity: integrityStatusForMonitor(), incidents: monitoring.incidents, version: APP_VERSION });
@@ -2857,9 +2461,7 @@ async function diagFetchText(url, timeoutMs) {
   const to = setTimeout(() => { try { ctrl.abort(); } catch (e) { noteSwallowedError(e);} }, toMsUO06);
   try {
     const res = await systemFetchMain(url, { signal: ctrl.signal, headers: { 'User-Agent': 'BlitzStats/' + APP_VERSION } });
-    // ПDH0346D16-UO06/UO10: тело диагностики капится в байтах (1 МБ)
-    // потоком до буферизации, UTF-8 fatal; раздутый ответ — честная
-    // ошибка, не text() целиком в память.
+    // ПDH0346D16-UO06/UO10: тело диагностики капится в байтах (1 МБ) потоком до буферизации, UTF-8 fatal; раздутый ответ — честная ошибка, не text() целиком в память.
     const capUO06 = 1024 * 1024;
     const declaredUO06 = Number(res.headers?.get ? res.headers.get('content-length') : NaN);
     if (Number.isFinite(declaredUO06) && declaredUO06 > capUO06) { try { if (res.body?.cancel) res.body.cancel().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } return { ok: false, status: res.status, text: '', error: 'network' }; }
@@ -2891,16 +2493,14 @@ async function diagFetchText(url, timeoutMs) {
     }
     return { ok: res.ok, status: res.status, text: text || '', error: null };
   } catch (e) {
-    // 2.2.7 (пакет 6, D3): причина не глотается — диагностика обязана отличать таймаут от сети и от HTTP-статуса. error — стабильный код
-    // ('timeout'|'network'), без текста исключения: сигнатура отчёта (дедуп приёмника) не должна плавать от формулировок ОС.
+    // 2.2.7 (пакет 6, D3): причина не глотается — диагностика обязана отличать таймаут от сети и от HTTP-статуса. error — стабильный код ('timeout'|'network'), без текста исключения: сигнатура отчёта (дедуп приёмника) не должна плавать от формулировок ОС.
     const isTimeout = !!(e && (e.name === 'AbortError' || e.name === 'TimeoutError'));
     return { ok: false, status: 0, text: '', error: isTimeout ? 'timeout' : 'network' };
   }
   finally { clearTimeout(to); }
 }
 function diagErrorLogTail() {
-  // DH0854-CT07: только хвост по offset с капом 64 КБ, не весь файл:
-  // ротация могла быть заблокирована, error.log — мегабайты/гигабайты.
+  // DH0854-CT07: только хвост по offset с капом 64 КБ, не весь файл: ротация могла быть заблокирована, error.log — мегабайты/гигабайты.
   try {
     const st = fs.statSync(errorLogPath);
     if (!st.isFile()) return [];
@@ -2919,9 +2519,7 @@ function diagOfflineBase() {
   } catch (e) { return path.join(__dirname, 'assets', 'offline'); }
 }
 
-// ---------- ИИ-самопроверка (2.2.7): правила первыми, LLM последней ----------
-// Один главный переключатель ИИ (store.settings.aiEnabled): выключен — нет сетевого ИИ и локальных моделей (Ollama); детерминированные
-// проверки цифр/аномалий/раскладки работают офлайн всегда.
+// ------ ИИ-самопроверка (2.2.7): правила первыми, LLM последней ------ Один главный переключатель ИИ (store.settings.aiEnabled): выключен — нет сетевого ИИ и локальных моделей (Ollama); детерминированные проверки цифр/аномалий/раскладки работают офлайн всегда.
 function aiNetworkEnabled() {
   // ПА 2.2.8: kill-switch aiAdvice — сетевой ИИ можно убить флагом без релиза.
   return !!(store?.settings && store.settings.aiEnabled === true) && ageConfirmedOk() && flagEnabled('aiAdvice') &&
@@ -3092,14 +2690,11 @@ async function explainDiagnostics() {
     if (aiLockAcquired) { try { aiInFlight = false; } catch (e) { noteSwallowedError(e); } }
   }
 }
-// 2.2.8 (п.50): сторож полей WG — каждый живой ответ account/info и tanks/stats проверяется section-a3; результат в store для диагностики.
-// Ответ-ошибка WG не судится (status skip внутри checkWgPayload).
+// 2.2.8 (п.50): сторож полей WG — каждый живой ответ account/info и tanks/stats проверяется section-a3; результат в store для диагностики. Ответ-ошибка WG не судится (status skip внутри checkWgPayload).
 function noteWgPayload(endpoint, payload, accountId, opts) { // DH1429-IO02: opts.deduped — вызывающий сам дедупит дубли tank_id
   try {
     const r = SectionA3.checkWgPayload(endpoint, payload, accountId);
-    // 2.2.8 (п.53): схемы типов/значений поверх сторожа полей п.50. ПDX6/7-wgapi: все четыре kind валидатора подключены к живым ответам;
-    // account/list и encyclopedia/vehicles — диагностика (битые строки там отбрасываются санитизацией, не роняют поиск), account/info и
-    // tanks/stats гейтят приём данных.
+    // 2.2.8 (п.53): схемы типов/значений поверх сторожа полей п.50. ПDX6/7-wgapi: все четыре kind валидатора подключены к живым ответам; account/list и encyclopedia/vehicles — диагностика (битые строки там отбрасываются санитизацией, не роняют поиск), account/info и tanks/stats гейтят приём данных.
     const schemaKind =
       {
         'account/info': 'accountInfo',
@@ -3115,11 +2710,9 @@ function noteWgPayload(endpoint, payload, accountId, opts) { // DH1429-IO02: opt
     };
     if (schemaKind && payload && payload.status === 'ok') {
       const v = SectionA4.validateWgResponse(schemaKind, payload);
-      // meta.count у tanks/stats живьём не доказан, а дубль tank_id восстанавливается дедупом по максимуму боёв в fetchTankStats (ПDX11):
-      // диагностика, не повод отклонять всю статистику.
+      // meta.count у tanks/stats живьём не доказан, а дубль tank_id восстанавливается дедупом по максимуму боёв в fetchTankStats (ПDX11): диагностика, не повод отклонять всю статистику.
       if (schemaKind === 'tanksStats' && !v.ok) {
-        // DH1429-IO02: дубль tank_id прощается только пути с собственным
-        // дедупом по максимуму боёв (fetchTankStats/fetchTopTanks), не всем.
+        // DH1429-IO02: дубль tank_id прощается только пути с собственным дедупом по максимуму боёв (fetchTankStats/fetchTopTanks), не всем.
         const dedupedPath = !!(opts?.deduped);
         v.errors = v.errors.filter((e) => e.path !== '$.meta.count' && !(dedupedPath && /^(дубль tank_id |нет валидного tank_id$)/.test(e.message || '')));
         v.ok = v.errors.length === 0;
@@ -3138,11 +2731,9 @@ function noteWgPayload(endpoint, payload, accountId, opts) { // DH1429-IO02: opt
     return verdict;
   } catch (e) { noteSwallowedError(e); return null; }
 }
-// 2.2.8 (п.44): анонимная аналитика. По умолчанию ВЫКЛ; без ключа проекта — полное молчание; анонимный локальный UUID создаётся только при
-// включённом opt-in. Имя сервиса в UI не показывается.
+// 2.2.8 (п.44): анонимная аналитика. По умолчанию ВЫКЛ; без ключа проекта — полное молчание; анонимный локальный UUID создаётся только при включённом opt-in. Имя сервиса в UI не показывается.
 let analyticsFlushAt = 0;
-// П25CN-PW05: клиент аналитики один на процесс; пересоздаётся
-// только при смене согласия/ключа/идентификатора/версии.
+// П25CN-PW05: клиент аналитики один на процесс; пересоздаётся только при смене согласия/ключа/идентификатора/версии.
 let analyticsClientCache = null;
 let analyticsClientCacheKey = '';
 function analyticsClient() {
@@ -3205,8 +2796,7 @@ function diagDeps(reason) {
       } catch (e) { return { exists: false, mtimeMs: null }; }
     },
     updateBaseUrl: DIRECT_UPDATE_BASE,
-    // П28LK28-LN02: диагностика судит файл канала этого пользователя
-    // (beta.yml при бета-канале), как verifyChannelSignature.
+    // П28LK28-LN02: диагностика судит файл канала этого пользователя (beta.yml при бета-канале), как verifyChannelSignature.
     updateChannelFileName: currentUpdateChannelFileName(), verifyChannelText: (text, sig) => verifyLatestYmlSignature(text, sig), /* П22CHAN232 */
     licenseState: () => { try { return licenseState(); } catch (e) { return null; } },
     offlineFiles: [
@@ -3252,8 +2842,7 @@ function diagDeps(reason) {
       dueIds: Diagnostics.HealthChecks.dueChecks(diagRuntime.healthLastRunById, Date.now(), { networkFailStreak: diagRuntime.networkFailStreak, lastNetworkFailAt: diagRuntime.lastNetworkFailAt }),
       previousChecks: diagRuntime.lastRun ? diagRuntime.lastRun.checks : [],
     },
-    // P1 A-G6: память всех процессов приложения + тренд по истории
-    // этого запуска; getAppMetrics упал/пуст — вердикт честно unknown.
+    // P1 A-G6: память всех процессов приложения + тренд по истории этого запуска; getAppMetrics упал/пуст — вердикт честно unknown.
     memoryState: () => {
       let metrics = null;
       try { metrics = app.getAppMetrics(); } catch (e) { noteSwallowedError(e); metrics = null; }
@@ -3272,9 +2861,7 @@ async function runDiagnosticsNow(reason) {
   try { return await promise; } finally { if (diagRuntime.runPromise === promise) diagRuntime.runPromise = null; }
 }
 async function runDiagnosticsInner(reason) {
-  // ПР п.15: after-refresh не крутит диагностику в цикле обновления (было каждые ~6 с при автообновлении раз в 1 с). Реальный интервал — 5
-  // минут; ручной запуск/старт — всегда. Пакет 1: при сетевых сбоях авто-прогоны реже (backoff 1→2→4…→60 мин), ручной/старт diagShouldRun
-  // пропускает всегда.
+  // ПР п.15: after-refresh не крутит диагностику в цикле обновления (было каждые ~6 с при автообновлении раз в 1 с). Реальный интервал — 5 минут; ручной запуск/старт — всегда. Пакет 1: при сетевых сбоях авто-прогоны реже (backoff 1→2→4…→60 мин), ручной/старт diagShouldRun пропускает всегда.
   if (!diagnosticsEnabled() && reason !== 'manual' && reason !== 'explain') return diagRuntime.lastRun; // тумблер выключен: авто-прогонов и сетевых проб нет
   const diagMinMs = Math.max(DIAG_INTERVAL_MS, Diagnostics.HealthChecks.networkBackoffMs(diagRuntime.networkFailStreak));
   if (!Pr228.diagShouldRun(reason, diagRuntime.lastRunAtMs || 0, Date.now(), diagMinMs)) return diagRuntime.lastRun;
@@ -3282,8 +2869,7 @@ async function runDiagnosticsInner(reason) {
   try {
     try { const rp = await session.defaultSession.resolveProxy('https://raw.githubusercontent.com/'); const up = await session.fromPartition('electron-updater').resolveProxy('https://raw.githubusercontent.com/'); const kind = (v) => (/^(PROXY|HTTPS|SOCKS)/i.test(String(v)) ? 'proxy' : /^DIRECT/i.test(String(v)) ? 'direct' : 'other'); diagRuntime.proxyProbe = { renderer: { ok: true }, main: { ok: !!(electronNet?.fetch) }, updater: { ok: kind(up) === kind(rp) }, decision: kind(rp) }; } catch (e) { noteSwallowedError(e); diagRuntime.proxyProbe = { renderer: { ok: false }, main: { ok: false }, updater: { ok: false }, decision: 'error' }; } const result = await Diagnostics.runDiagnostics(diagDeps(reason)); // MAXC5/A15: пробы resolveProxy defaultSession и partition 'electron-updater' без запроса в сеть, хост прокси в отчёт не попадает, расхождение решений = updater красный
     diagRuntime.lastRun = result; diagRuntime.lastRunAtMs = Date.now();
-    // Пакет 1: расписание/backoff/дедуп по факту прогона. Reused проверки lastRun не двигают; streak растёт на сетевом fail и сбрасывается,
-    // когда приёмник снова ok.
+    // Пакет 1: расписание/backoff/дедуп по факту прогона. Reused проверки lastRun не двигают; streak растёт на сетевом fail и сбрасывается, когда приёмник снова ok.
     try {
       for (const c of result.checks) if (!c.reused) diagRuntime.healthLastRunById[c.id] = Date.now();
       const internet = result.checks.find((c) => c.id === 'internet');
@@ -3306,8 +2892,7 @@ async function runDiagnosticsInner(reason) {
     try { diagRuntime.monitoring = diagMonitor().observeChecks(result.checks, { integrity: integrityStatusForMonitor() }); } catch (e) { noteSwallowedError(e); /* мониторинг не роняет диагностику */ }
     broadcast();
     if (reason !== 'manual') autoAnalyzeMonitoring(result.checks, diagRuntime.monitoring).catch((e) => { noteSwallowedError(e); }); // ИИ-анализ по событию/расписанию, анти-спам в модуле
-    // Рабочий отчёт — на каждом прогоне диагностики (раз в 5 мин + запуск),
-    // чтобы ассистент видел и здоровые приложения, а не только падения.
+    // Рабочий отчёт — на каждом прогоне диагностики (раз в 5 мин + запуск), чтобы ассистент видел и здоровые приложения, а не только падения.
     await sendWorkReport();
     await flushDiagQueue();
     return result;
@@ -3315,8 +2900,7 @@ async function runDiagnosticsInner(reason) {
   finally { diagRuntime.runInFlight = false; }
 }
 function scheduleDiagRerun() {
-  // После refresh/battle — лёгкий перезапуск, не чаще раза в 5 секунд
-  // (таймер один; WG-проверка внутри переиспользует свежий refresh).
+  // После refresh/battle — лёгкий перезапуск, не чаще раза в 5 секунд (таймер один; WG-проверка внутри переиспользует свежий refresh).
   try {
     if (diagRuntime.rerunTimer) return;
     diagRuntime.rerunTimer = setTimeout(() => {
@@ -3330,8 +2914,7 @@ function diagNoteBattle() { try { diagRuntime.counters.battlesSeen += 1; } catch
 function diagCounters() {
   return { battlesSeen: diagRuntime.counters.battlesSeen, refreshes: diagRuntime.counters.refreshes, errors: diagRuntime.counters.errors, swallowedErrors: swallowedErrorCount, uptimeSec: Math.floor((Date.now() - diagRuntime.startedAt) / 1000) };
 }
-// Пакет 6б: результат со статусом — очередь отличает постоянный отказ приёмника (400/413: отчёт выбрасывается) от временного (сеть/429/5xx:
-// flush останавливается и уходит в backoff).
+// Пакет 6б: результат со статусом — очередь отличает постоянный отказ приёмника (400/413: отчёт выбрасывается) от временного (сеть/429/5xx: flush останавливается и уходит в backoff).
 async function diagSendReport(report, meta) { // meta.idempotencyKey — заголовок, не поле тела (строгая схема приёмника)
   if (!diagReportingEnabled() || !diagEndpointSet()) return { ok: false, status: 0 };
   try {
@@ -3348,8 +2931,7 @@ async function flushDiagQueue() {
   // Backoff и защита от параллельных flush — внутри конвейера.
   try {
     const r = await diagPipeline().flushQueue();
-    // DH2249-AM08: подпись авто-сбоя фиксируется только по ack work-
-    // отчёта; выброшенный из очереди — подпись сбрасывается для повтора.
+    // DH2249-AM08: подпись авто-сбоя фиксируется только по ack work- отчёта; выброшенный из очереди — подпись сбрасывается для повтора.
     if (diagRuntime.lastAutoFailQueuedSig) {
       if (r && r.sentWork > 0) {
         diagRuntime.lastAutoFailSig = diagRuntime.lastAutoFailQueuedSig;
@@ -3363,18 +2945,13 @@ async function flushDiagQueue() {
 }
 async function sendWorkReport() {
   if (!diagReportingEnabled() || !diagRuntime.lastRun) return false;
-  // 2.2.7 (баг 8): рабочий отчёт — НЕ на каждом прогоне диагностики. Раньше runDiagnosticsNow() звал sendWorkReport() после каждого
-  // refresh/battle (перезапуск через 5 с при автообновлении раз в 5 с) — отчёт уходил каждые ~10 с и съедал дневной лимит приёмника
-  // (60/день) за минуты, а ручные отчёты отклонялись с 429. Теперь: не чаще раза в 5 минут И только при изменении состояния диагностики
-  // (worst + список проваленных проверок). Счётчики в подпись не входят — они меняются при каждом прогоне.
+  // 2.2.7 (баг 8): рабочий отчёт — НЕ на каждом прогоне диагностики. Раньше runDiagnosticsNow() звал sendWorkReport() после каждого refresh/battle (перезапуск через 5 с при автообновлении раз в 5 с) — отчёт уходил каждые ~10 с и съедал дневной лимит приёмника (60/день) за минуты, а ручные отчёты отклонялись с 429. Теперь: не чаще раза в 5 минут И только при изменении состояния диагностики (worst + список проваленных проверок). Счётчики в подпись не входят — они меняются при каждом прогоне.
   const now = Date.now();
   const failed = (diagRuntime.lastRun.checks || []).filter((c) => c.status === 'fail').map((c) => c.id).sort().join(',');
   const sig = (diagRuntime.lastRun.worst || '?') + '|' + failed;
-  // Живая диагностика: новый сбой — отчёт сразу, без 5-минутного троттла; тот же сбой повторно не спамит; тумблер выкл уже вернул false
-  // выше (ноль сети, включая очередь).
+  // Живая диагностика: новый сбой — отчёт сразу, без 5-минутного троттла; тот же сбой повторно не спамит; тумблер выкл уже вернул false выше (ноль сети, включая очередь).
   const autoFail = LiveDiag.autoReportDecision({ enabled: diagReportingEnabled(), prevSig: diagRuntime.lastAutoFailSig, checks: diagRuntime.lastRun.checks });
-  // DH2249-AM08: тот же сбой уже ждёт в очереди — не hammer-им приёмник;
-  // очереди work нет (выброшен/доставлен вне flush-обёртки) — pending сброшен.
+  // DH2249-AM08: тот же сбой уже ждёт в очереди — не hammer-им приёмник; очереди work нет (выброшен/доставлен вне flush-обёртки) — pending сброшен.
   if (autoFail.send && diagRuntime.lastAutoFailQueuedSig === autoFail.sig) {
     let queuedWork = 0;
     try { queuedWork = diagQueue().summary().work || 0; } catch (e) { noteSwallowedError(e); }
@@ -3392,9 +2969,7 @@ async function sendWorkReport() {
     liveSecrets: diagLiveSecrets(),
   });
   if (!built.ok) return false;
-  // Пакет 6б: гейт backoff закрыт (приёмник недавно не ответил) — прямой POST не делаем, отчёт ждёт в очереди (work там только последний).
-  // Без этого при мёртвом приёмнике work ретраился на каждом прогоне диагностики: lastWorkReportAt ставился только при успехе, и 5-минутный
-  // троттл не срабатывал.
+  // Пакет 6б: гейт backoff закрыт (приёмник недавно не ответил) — прямой POST не делаем, отчёт ждёт в очереди (work там только последний). Без этого при мёртвом приёмнике work ретраился на каждом прогоне диагностики: lastWorkReportAt ставился только при успехе, и 5-минутный троттл не срабатывал.
   try {
     if (!diagPipeline().gate.canFlush()) {
       if (!diagQueue().enqueue(built.report)) return false; // не записалось — троттл не ставим
@@ -3405,11 +2980,9 @@ async function sendWorkReport() {
   } catch (e) { noteSwallowedError(e); /* гейт недоступен — обычная прямая отправка ниже */ }
   const sendRes = await diagSendReport(built.report);
   const sent = !!(sendRes?.ok);
-  // Не ушёл (нет приёмника или нет сети) — в очередь (только последний work-отчёт, дубли очередь не копит), уйдёт позже; гейт backoff
-  // закрывается, чтобы flush не hammer-ил мёртвый приёмник (пакет 6б).
+  // Не ушёл (нет приёмника или нет сети) — в очередь (только последний work-отчёт, дубли очередь не копит), уйдёт позже; гейт backoff закрывается, чтобы flush не hammer-ил мёртвый приёмник (пакет 6б).
   if (sent) {
-    // DH1624-KK05: свежий work доставлен — устаревший из очереди снимаем,
-    // иначе он уйдёт после свежего и будет выглядеть новым сбоем.
+    // DH1624-KK05: свежий work доставлен — устаревший из очереди снимаем, иначе он уйдёт после свежего и будет выглядеть новым сбоем.
     try { diagQueue().removeQueuedWork(); } catch (e) { noteSwallowedError(e); }
     // DH2249-AM08: подпись авто-сбоя — только после ack приёмника.
     diagRuntime.lastWorkReportAt = now;
@@ -3418,8 +2991,7 @@ async function sendWorkReport() {
     diagRuntime.lastAutoFailQueuedSig = null;
     return true;
   }
-  // Не доставлен: в очередь, подпись ack НЕ расходуется — только
-  // pending queuedSig до ack/dropped из flush (см. flushDiagQueue).
+  // Не доставлен: в очередь, подпись ack НЕ расходуется — только pending queuedSig до ack/dropped из flush (см. flushDiagQueue).
   /* DH1506D16-ZEL05 постоянный отказ work: в очередь не кладём и
      подписи не расходуем — следующий прогон попробует снова. */
   if (sendRes?.permanent) { try { diagPipeline().gate.noteFailure(sendRes.retryAfterMs); } catch (e) { noteSwallowedError(e); } return false; }
@@ -3430,11 +3002,7 @@ async function sendWorkReport() {
   diagRuntime.lastAutoFailQueuedSig = autoFail.sig;
   return false;
 }
-// 2.2.7 (баг 8): сборка отчёта об ошибке — отдельно от отправки. Раньше enqueueErrorReport возвращал true сразу после постановки в очередь,
-// и интерфейс врал «✓ Отправлен», хотя отчёт мог не дойти. Пакет 6б: счётчик ошибок растёт на каждое событие в конвейере (включая
-// подавленные повторы — counters.errors в следующем отчёте честный), а сборка — только для отчёта, который реально уходит. opts.repeats —
-// подавленные повторы, уезжают в message отчёта. ПА 2.2.8: сигнатура (тип+сообщение+фрейм+версия+экран) и класс триажа суффиксом в message
-// — приёмник кластеризует по ним, старый приёмник хранит текстом. Экран — только main/widget из состояния.
+// 2.2.7 (баг 8): сборка отчёта об ошибке — отдельно от отправки. Раньше enqueueErrorReport возвращал true сразу после постановки в очередь, и интерфейс врал «✓ Отправлен», хотя отчёт мог не дойти. Пакет 6б: счётчик ошибок растёт на каждое событие в конвейере (включая подавленные повторы — counters.errors в следующем отчёте честный), а сборка — только для отчёта, который реально уходит. opts.repeats — подавленные повторы, уезжают в message отчёта. ПА 2.2.8: сигнатура (тип+сообщение+фрейм+версия+экран) и класс триажа суффиксом в message — приёмник кластеризует по ним, старый приёмник хранит текстом. Экран — только main/widget из состояния.
 function errorSignatureSuffix(err) {
   try {
     const e = err || {};
@@ -3467,8 +3035,7 @@ async function buildErrorReport(err, opts) {
 }
 async function enqueueErrorReport(err, opts) {
   noteMonitoringError(err, opts); // кластер/триаж локально, сеть — только конвейер ниже
-  // Пакет 6б: дедуп по отпечатку + кап + backoff — в конвейере (diagnostics.js). true — отчёт поставлен/отправлен; false — подавлен как
-  // повтор, выключен галочкой или не собрался.
+  // Пакет 6б: дедуп по отпечатку + кап + backoff — в конвейере (diagnostics.js). true — отчёт поставлен/отправлен; false — подавлен как повтор, выключен галочкой или не собрался.
   try {
     const r = await diagPipeline().reportError(err, {
       fatal: !!(opts?.fatal),
@@ -3478,9 +3045,7 @@ async function enqueueErrorReport(err, opts) {
   } catch (e) { return false; }
 }
 function enqueueErrorReportSync(err) {
-  // Синхронный путь для uncaughtException: процесс сейчас завершится, ждать event loop нельзя — только запись очереди на диск. Пакет 6б:
-  // краш — fatal, дедуп-окно и кап его не держат; дубль того же краша, уже лежащий в очереди с прошлого запуска, очередь заменит свежим, а
-  // не накопит второй.
+  // Синхронный путь для uncaughtException: процесс сейчас завершится, ждать event loop нельзя — только запись очереди на диск. Пакет 6б: краш — fatal, дедуп-окно и кап его не держат; дубль того же краша, уже лежащий в очереди с прошлого запуска, очередь заменит свежим, а не накопит второй.
   noteMonitoringError(err, { fatal: true }); // краш-кластер даже при выключенной отправке
   if (!diagReportingEnabled()) return false;
   try { diagRuntime.counters.errors += 1; } catch (e) { noteSwallowedError(e);}
@@ -3509,9 +3074,7 @@ let diagHeavyCacheQG = { key: '', value: null }; // П29QG29-QG07 тяжёлые
 function diagStateForUi(fullQG) {
   const last = diagRuntime.lastRun;
   const pulseNow = LiveDiag.pulse(last ? last.checks : []);
-  // П29QG29-QG07: broadcast/getState несут только slim-форму для точки и
-  // баннеров; checks/history/coverage/triage/monitoring/v230 отдаёт полная
-  // форма по запросу get-diagnostics, а не каждый цикл состояния.
+  // П29QG29-QG07: broadcast/getState несут только slim-форму для точки и баннеров; checks/history/coverage/triage/monitoring/v230 отдаёт полная форма по запросу get-diagnostics, а не каждый цикл состояния.
   if (fullQG === false) {
     return {
       worst: pulseNow.state,
@@ -3538,8 +3101,7 @@ function diagStateForUi(fullQG) {
     });
   }
   const fullDiagQG = {
-    // П26EK-VA01: worst точки — тот же pulse со свежестью checkedAt,
-    // старая зелень прошлого прогона точкой не держится.
+    // П26EK-VA01: worst точки — тот же pulse со свежестью checkedAt, старая зелень прошлого прогона точкой не держится.
     worst: pulseNow.state,
     pulse: pulseNow, // unknown никогда не зелёный
     coverage: LiveDiag.coverage(last ? last.checks : []), // покрытие А-Я
@@ -3557,8 +3119,7 @@ function diagStateForUi(fullQG) {
     integrity: integrityStateForUi(),
     push: { rejectedCount: pushRejectRuntime.count, lastRejectedChannel: pushRejectRuntime.lastChannel, lastRejectedMessage: pushRejectRuntime.lastMessage, lastRejectedAt: pushRejectRuntime.lastAt }, // П26DR-SP01
     protocolRegistered, jumpListOk, graphics: { crashMarkerWriteFailed: crashMarkerStore.state.writeFailed, crashMarkerWriteError: crashMarkerStore.state.writeError, logWriteFailed: errorLog.state.writeFailed, updaterLogWriteFailed, hwAccelerationDisabled, gpuSafeMode: !!(store.settings && store.settings.gpuSafeMode === true) /* П25CN-PW06: флаг из зеркала store, crash-маркер с диска на каждый broadcast не читается */, autoSafeMode: gpuSafeModeAuto }, // находка #115: честно в диагностике
-    // ПА 2.2.8: триаж (класс+причина+шаг), самовосстановления и план
-    // безопасного режима — экран диагностики показывает их, а не сырьё.
+    // ПА 2.2.8: триаж (класс+причина+шаг), самовосстановления и план безопасного режима — экран диагностики показывает их, а не сырьё.
     triage: Automation.triageDiagnostics(last ? last.checks : []),
     monitoring: (() => { try { return diagMonitor().state(); } catch (e) { noteSwallowedError(e); return null; } })(), // 2.3.0 кластеры/инциденты/integrity ИИ-мониторинга
     recoveryNotices: recoveryNotices.slice(),
@@ -3568,9 +3129,7 @@ function diagStateForUi(fullQG) {
   return fullDiagQG;
 }
 function diagnosticsEnabled() { return !(store?.settings && store.settings.diagnosticsEnabled === false); } // EB07: отдельная настройка, по умолчанию вкл
-// DH1029D16-ZAY01..04: единый предикат видимости/потребителя фоновой
-// работы. В трее без видимых окон диагностика/лицензия идут редко
-// (30 мин, на батарее 60 мин), догон — при показе главного окна.
+// DH1029D16-ZAY01..04: единый предикат видимости/потребителя фоновой работы. В трее без видимых окон диагностика/лицензия идут редко (30 мин, на батарее 60 мин), догон — при показе главного окна.
 let lastBackgroundDiagAt230 = 0;
 let lastBackgroundLicenseAt230 = 0;
 let lastAutoTickAt230 = 0;
@@ -3602,13 +3161,7 @@ function startDiagnostics() {
 }
 function stopDiagnostics() { try { if (diagRuntime.launchTimer) { clearTimeout(diagRuntime.launchTimer); diagRuntime.launchTimer = null; } if (diagRuntime.diagIntervalTimer) { clearInterval(diagRuntime.diagIntervalTimer); diagRuntime.diagIntervalTimer = null; } } catch (e) { noteSwallowedError(e); } } // П25CN-PW04
 
-// ---------- Целостность файлов + целевой ремонт (2.2.7, пакет 6в) ----------
-// Манифест всех поставляемых файлов подписан тем же Ed25519-ключом канала обновлений (публичный ключ — LATEST_YML_PUBLIC_KEY_PEM ниже;
-// приватный только в CI). Проверки фоновые и не блокируют запуск: при каждом запуске ключевые файлы сверяются первыми, затем полная
-// проверка продолжается в фоне; первый запуск после обновления — та же полная проверка с отчётом при несовпадении; диагностика и ручная
-// кнопка — полная проверка (ручная всегда свежая, с прогрессом). При битых/пропавших файлах: отчёт ассистенту через существующий приёмник
-// (переключатель «Отправка отчётов») и целевой ремонт — докачка только битых файлов из ремонтного zip релиза single-range запросами, сверка
-// каждого с подписанным манифестом до замены. Одна попытка целевого ремонта, одна полной переустановки поверх, дальше честная ошибка +
+// ------ Целостность файлов + целевой ремонт (2.2.7, пакет 6в) ------ Манифест всех поставляемых файлов подписан тем же Ed25519-ключом канала обновлений (публичный ключ — LATEST_YML_PUBLIC_KEY_PEM ниже; приватный только в CI). Проверки фоновые и не блокируют запуск: при каждом запуске ключевые файлы сверяются первыми, затем полная проверка продолжается в фоне; первый запуск после обновления — та же полная проверка с отчётом при несовпадении; диагностика и ручная кнопка — полная проверка (ручная всегда свежая, с прогрессом). При битых/пропавших файлах: отчёт ассистенту через существующий приёмник (переключатель «Отправка отчётов») и целевой ремонт — докачка только битых файлов из ремонтного zip релиза single-range запросами, сверка каждого с подписанным манифестом до замены. Одна попытка целевого ремонта, одна полной переустановки поверх, дальше честная ошибка +
 // отчёт. Настройки/данные не трогаются.
 const integrityRuntime = {
   lastFull: null, lastFullAt: 0, lastKey: null, running: null, runningMode: null, queuedFull: null,
@@ -3657,8 +3210,7 @@ async function loadIntegrityManifest() {
   return { appDir, bytes, signatureB64, manifest: Integrity.parseManifest(bytes) };
 }
 function reportIntegrityProblem(result, outcome) {
-  // Стабильная сигнатура: тот же набор битых файлов не плодит отчёты (плюс дедуп конвейера пакета 6б). Без секретов и личных данных: только
-  // относительные пути файлов приложения.
+  // Стабильная сигнатура: тот же набор битых файлов не плодит отчёты (плюс дедуп конвейера пакета 6б). Без секретов и личных данных: только относительные пути файлов приложения.
   const sig = (result.signature?.reason || '') + '|' +
     result.bad.map((b) => b.path + ':' + b.reason).join(',') + '|' + result.extra.join(',');
   if (sig === integrityRuntime.reportedSig) return;
@@ -3671,8 +3223,7 @@ function reportIntegrityProblem(result, outcome) {
 }
 async function runIntegrityCheck(mode, reason) {
   if (integrityRuntime.running) {
-    // ПBM40: full при бегущем key не получает key-результат, а встаёт
-    // следом полной проверкой (одна очередь на всех ожидающих).
+    // ПBM40: full при бегущем key не получает key-результат, а встаёт следом полной проверкой (одна очередь на всех ожидающих).
     if (mode === 'full' && integrityRuntime.runningMode !== 'full') {
       if (!integrityRuntime.queuedFull) {
         const runQueuedFull = () => {
@@ -3734,8 +3285,7 @@ async function runIntegrityCheck(mode, reason) {
         logUpdater('integrity FAILED (' + mode + '/' + (reason || '') + '): signature=' +
           JSON.stringify(result.signature) + ' bad=' + result.bad.map((b) => b.path).join(', ') +
           ' extra=' + result.extra.join(', '));
-        // Быстрая проверка: один лишь контейнер app.asar при целых ключевых записях не докладываем — следом идёт полная, она и решит
-        // (пересобранный при ремонте asar — не порча).
+        // Быстрая проверка: один лишь контейнер app.asar при целых ключевых записях не докладываем — следом идёт полная, она и решит (пересобранный при ремонте asar — не порча).
         const containerOnly = mode === 'key' && result.bad.length === 1 && result.bad[0].path === Integrity.ASAR_REL;
         if (!containerOnly) reportIntegrityProblem(result, 'проверка целостности не пройдена (' + (reason || mode) + ')');
       }
@@ -3757,8 +3307,7 @@ async function runIntegrityCheck(mode, reason) {
     }
   })();
   integrityRuntime.running = run;
-  // Синхронно завершённый run: finally сработал до присваивания —
-  // снимаем свой промис микрозадачей, чужой не трогаем.
+  // Синхронно завершённый run: finally сработал до присваивания — снимаем свой промис микрозадачей, чужой не трогаем.
   const clearIntegrityRun = () => { if (integrityRuntime.running === run) { integrityRuntime.running = null; integrityRuntime.runningMode = null; } };
   run.then(clearIntegrityRun, clearIntegrityRun);
   return run;
@@ -3789,13 +3338,11 @@ function startIntegrityChecks() {
     restoreStagedRepairState();
     const afterUpdate = !!(store.previousAppVersion && store.previousAppVersion !== APP_VERSION) || (store.lastSeenVersion && store.lastSeenVersion !== APP_VERSION);
     const reason = afterUpdate ? 'first-launch-after-update' : 'launch';
-    // Ранняя классификация по marker/версии: отмена/ошибка NSIS видны
-    // сразу; полная/частичная доказывается после integrity ниже.
+    // Ранняя классификация по marker/версии: отмена/ошибка NSIS видны сразу; полная/частичная доказывается после integrity ниже.
     classifyUpdateAttemptOnLaunch(null);
     setTimeout(() => {
       runIntegrityCheck('key', reason).then((keyResult) => {
-        // Ключевые биты — полная проверка всё равно нужна: она назовёт
-        // все битые файлы поименно для ремонта и отчёта.
+        // Ключевые биты — полная проверка всё равно нужна: она назовёт все битые файлы поименно для ремонта и отчёта.
         void keyResult;
         return runIntegrityCheck('full', reason);
       }).then((fullResult) => {
@@ -3814,9 +3361,7 @@ function integrityRepairAttempts() {
 function repairStagingDir() {
   return path.join(app.getPath('userData'), 'repair-staging');
 }
-// Восстановление подготовленного ремонта после перезапуска/отказа UAC: план и staged-файлы лежат в userData, а lastRepair — только в
-// памяти. План текущей версии со всеми файлами на месте возвращает кнопку «Перезапустить и применить» без повторного сжигания целевой
-// попытки; план чужой версии/битый чистится, чтобы не лежал мёртвым грузом.
+// Восстановление подготовленного ремонта после перезапуска/отказа UAC: план и staged-файлы лежат в userData, а lastRepair — только в памяти. План текущей версии со всеми файлами на месте возвращает кнопку «Перезапустить и применить» без повторного сжигания целевой попытки; план чужой версии/битый чистится, чтобы не лежал мёртвым грузом.
 function restoreStagedRepairState() {
   try {
     const stagingDir = repairStagingDir();
@@ -3850,8 +3395,7 @@ function repairZipUrl() {
 }
 async function repairIntegrity() {
   if (integrityRuntime.repairRunning) return { ok: false, message: 'Восстановление уже идёт.' };
-  // Уже подготовленный ремонт (пережил перезапуск/отказ UAC) не качаем заново и целевую попытку второй раз не сжигаем: файлы скачаны и
-  // сверены с подписанным манифестом, осталось применить при перезапуске.
+  // Уже подготовленный ремонт (пережил перезапуск/отказ UAC) не качаем заново и целевую попытку второй раз не сжигаем: файлы скачаны и сверены с подписанным манифестом, осталось применить при перезапуске.
   const stagedScan = restoreStagedRepairState();
   if (stagedScan.state === 'ready') {
     broadcast();
@@ -3869,8 +3413,7 @@ async function repairIntegrity() {
     if (result.bad.length === 0 && result.extra.length > 0 && result.signature.ok && !(result.issues || []).length) return { ok: true, warn: true, message: 'Все файлы приложения целы. Лишние файлы в каталоге: ' + result.extra.slice(0, 5).join(', ') + (result.extra.length > 5 ? ' и ещё ' + (result.extra.length - 5).toLocaleString('ru-RU') : '') + ' — переустановка не нужна.' }; /* DH1729D16-ZFX05 */
     if (result.ok) return { ok: true, warn: result.extra.length > 0, message: result.extra.length ? 'Все файлы приложения целы. Лишние файлы в каталоге: ' + result.extra.slice(0, 5).join(', ') + (result.extra.length > 5 ? ' и ещё ' + (result.extra.length - 5).toLocaleString('ru-RU') : '') + ' — переустановка не нужна.' /* DH1729D16-ZFX05 */ : 'Все файлы целы — восстанавливать нечего.' }; // ПМ п.6
     const attempts = integrityRepairAttempts();
-    // Целевой ремонт возможен только при верной подписи манифеста:
-    // по неподписанному/подменённому манифесту файлы не качаем.
+    // Целевой ремонт возможен только при верной подписи манифеста: по неподписанному/подменённому манифесту файлы не качаем.
     if (result.signature.ok && result.bad.length && attempts.targeted < 1) { // ПМ п.6: попытка — только после успеха, сеть её не сжигает
       try {
         const loaded = await loadIntegrityManifest();
@@ -3946,14 +3489,12 @@ async function repairIntegrity() {
     broadcast();
   }
 }
-// Применение staged-ремонта при перезапуске: повышенный PowerShell- помощник ждёт выхода приложения, копирует файлы поверх установки
-// (Program Files требует администратора), чистит staging и запускает приложение обратно без повышения.
+// Применение staged-ремонта при перезапуске: повышенный PowerShell- помощник ждёт выхода приложения, копирует файлы поверх установки (Program Files требует администратора), чистит staging и запускает приложение обратно без повышения.
 async function applyStagedRepairAndRestart() {
   if (integrityRuntime.applyRunning) {
     return { ok: false, message: 'Применение восстановления уже запущено — подтвердите запрос Windows.' };
   }
-  // П26DR-SP06: флаг занятости синхронно при входе, до первого await:
-  // второй invoke (двойной клик/повтор после таймаута) помощника не плодит.
+  // П26DR-SP06: флаг занятости синхронно при входе, до первого await: второй invoke (двойной клик/повтор после таймаута) помощника не плодит.
   integrityRuntime.applyRunning = true;
   const stagingDir = repairStagingDir();
   const scan = Integrity.scanStagedRepairPlan(stagingDir, APP_VERSION);
@@ -3978,14 +3519,12 @@ async function applyStagedRepairAndRestart() {
     return { ok: true, message: 'Восстановление применено.' };
   }
   const scriptPath = path.join(stagingDir, 'apply-repair.ps1');
-  // ПБК3-230: BOM обязателен — PS5.1 без BOM читает .ps1 как ANSI и
-  // кириллический профиль в путях скрипта превращается в кракозябры.
+  // ПБК3-230: BOM обязателен — PS5.1 без BOM читает .ps1 как ANSI и кириллический профиль в путях скрипта превращается в кракозябры.
   fs.writeFileSync(scriptPath, '\uFEFF' + Integrity.buildSwapScript(plan, {
     pid: process.pid, stagingDir, exePath: process.execPath,
   }));
   integrityRuntime.applyRunning = true; // П26DR-SP06: уже стоит с входа, здесь не снимается до исхода помощника
-  // Выходим из приложения ТОЛЬКО после подтверждения, что повышенный помощник стартовал: Start-Process -Verb RunAs при отказе UAC кидает
-  // ошибку и powershell завершается ненулевым кодом. Раньше приложение выходило безусловно, и при «Нет» в UAC ремонт сиротел.
+  // Выходим из приложения ТОЛЬКО после подтверждения, что повышенный помощник стартовал: Start-Process -Verb RunAs при отказе UAC кидает ошибку и powershell завершается ненулевым кодом. Раньше приложение выходило безусловно, и при «Нет» в UAC ремонт сиротел.
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result) => {
@@ -4001,9 +3540,7 @@ async function applyStagedRepairAndRestart() {
       broadcast();
       finish({ ok: false, message });
     };
-    // nosemgrep justification (detect-child-process): фиксированная команда powershell, путь скрипта строит само приложение в своём
-    // userData и передаёт окружением; пользовательского/удалённого ввода в команде нет. DH2146D16-ZJF02: без аргумента политики
-    // выполнения — повышенный помощник выполняет содержимое сгенерированного приложением скрипта, PowerShell абсолютным путём.
+    // nosemgrep justification (detect-child-process): фиксированная команда powershell, путь скрипта строит само приложение в своём userData и передаёт окружением; пользовательского/удалённого ввода в команде нет. DH2146D16-ZJF02: без аргумента политики выполнения — повышенный помощник выполняет содержимое сгенерированного приложением скрипта, PowerShell абсолютным путём.
     const child = spawn(POWERSHELL_EXE, [ // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process, blitz-no-shell-open-unchecked -- абсолютный System32 PowerShell, скрипт приложения, путь окружением
       '-NoProfile', '-NonInteractive', '-Command',
       "Start-Process '" + POWERSHELL_EXE.replace(/'/g, "''") + "' -Verb RunAs -ArgumentList '-NoProfile','-NonInteractive','-Command','\"& ([ScriptBlock]::Create([IO.File]::ReadAllText($env:BLITZ_REPAIR_PS1).TrimStart([char]0xFEFF)))\"'",
@@ -4041,19 +3578,14 @@ async function applyStagedRepairAndRestart() {
     });
   });
 }
-// Полная переустановка поверх через канал: установщик версии из подписанного latest.yml (если она не ниже текущей) со сверкой sha512, иначе
-// установщик текущей версии из релиза GitHub (якоря sha512 для неё в канале уже нет — честность: TLS + собственная проверка NSIS).
+// Полная переустановка поверх через канал: установщик версии из подписанного latest.yml (если она не ниже текущей) со сверкой sha512, иначе установщик текущей версии из релиза GitHub (якоря sha512 для неё в канале уже нет — честность: TLS + собственная проверка NSIS).
 async function reinstallOverCurrent() {
   try {
-    // П25BY-OA04: живая OTA/установка уже идёт — ремонт не склеивается
-    // с её попыткой журнала и не хоронит её терминальным failed.
+    // П25BY-OA04: живая OTA/установка уже идёт — ремонт не склеивается с её попыткой журнала и не хоронит её терминальным failed.
     if (installLaunched || updateInstallInFlight || updateDownloading) return { ok: false, message: 'Уже идёт другая установка — ремонтный установщик не запускался, приложение не закрываем.' };
     let url = null; let sha512 = null; let size = null; let version = APP_VERSION;
     const sigCheck = await verifyChannelSignature();
-    // methods36-D M29a (P0): url/sha512/size берутся ТОЛЬКО из подписанного latest.yml (sigCheck.signed, как в
-    // downloadAndInstallUpdateInner). Второго неподписанного fetch канала больше нет: раньше regex из того же чтения давал
-    // самосогласованную подмену (url+sha из одного неподписанного ответа) и spawn произвольного exe при компрометации канала между verify и
-    // re-fetch.
+    // methods36-D M29a (P0): url/sha512/size берутся ТОЛЬКО из подписанного latest.yml (sigCheck.signed, как в downloadAndInstallUpdateInner). Второго неподписанного fetch канала больше нет: раньше regex из того же чтения давал самосогласованную подмену (url+sha из одного неподписанного ответа) и spawn произвольного exe при компрометации канала между verify и re-fetch.
     if (sigCheck.ok && sigCheck.signed?.url &&
         compareVersions(sigCheck.signed.version, APP_VERSION) >= 0) {
       const sg = sigCheck.signed;
@@ -4063,8 +3595,7 @@ async function reinstallOverCurrent() {
       if (!isAllowedDownloadUrl(sg.url)) {
         return { ok: false, message: 'Адрес установщика в подписанном канале вне GitHub-канала — переустановка остановлена для безопасности.' };
       }
-      // П29QZ29-QZ01: ассет ремонтной переустановки сверяется с
-      // версией подписанного канала, как обычная загрузка (AT01).
+      // П29QZ29-QZ01: ассет ремонтной переустановки сверяется с версией подписанного канала, как обычная загрузка (AT01).
       if (!OtaMax230.channelAssetMatchesVersion(sg.url, sg.version)) {
         return { ok: false, message: 'Версия подписанного канала не совпадает с именем файла установщика — переустановка остановлена для безопасности. Обратитесь к разработчику.' };
       }
@@ -4073,15 +3604,11 @@ async function reinstallOverCurrent() {
       }
       version = sg.version; url = sg.url; sha512 = sg.sha512; size = sg.size || null;
     } else if (!sigCheck.ok) {
-      // Подпись настроена и не сошлась — fail closed, без fallback:
-      // канал скомпрометирован или недоступен, exe не качаем.
+      // Подпись настроена и не сошлась — fail closed, без fallback: канал скомпрометирован или недоступен, exe не качаем.
       return { ok: false, message: sigCheck.message || 'Проверка подписи канала не прошла — переустановка остановлена.' };
     }
     if (!url || !sha512) {
-      // methods36-D M29a остаток: подписанной версии >= текущей нет (канал старше установленной/нет url или sha512 в подписанном yml) —
-      // fail closed. Раньше здесь был fallback на константный GitHub-URL текущей версии БЕЗ sha512, и verifyInstallerFile при sha512=null
-      // пропускал файл по одному размеру: spawn exe без привязки к подписанным данным. Теперь exe качается и запускается только по
-      // подписанным url+sha512; вызывающий код честно предлагает ручную установку поверх.
+      // methods36-D M29a остаток: подписанной версии >= текущей нет (канал старше установленной/нет url или sha512 в подписанном yml) — fail closed. Раньше здесь был fallback на константный GitHub-URL текущей версии БЕЗ sha512, и verifyInstallerFile при sha512=null пропускал файл по одному размеру: spawn exe без привязки к подписанным данным. Теперь exe качается и запускается только по подписанным url+sha512; вызывающий код честно предлагает ручную установку поверх.
       const signedVersion = sigCheck.signed?.version;
       return { ok: false, message: 'В подписанном канале нет установщика версии не ниже текущей (' + APP_VERSION + ')' +
         (signedVersion ? ' — канал предлагает ' + signedVersion : '') +
@@ -4091,9 +3618,7 @@ async function reinstallOverCurrent() {
       return { ok: false, message: 'Адрес установщика вне GitHub-канала — переустановка остановлена для безопасности.' };
     }
     const dest = path.join(app.getPath('temp'), 'BlitzStats-Setup-' + version + '-repair-' + crypto.randomBytes(8).toString('hex') + '.exe');
-    // П25CD-OR05: временный ремонтный установщик не остаётся в temp
-    // навсегда — при любом провале до запуска файл удаляется сразу,
-    // успешный убирает уборка при следующем запуске приложения.
+    // П25CD-OR05: временный ремонтный установщик не остаётся в temp навсегда — при любом провале до запуска файл удаляется сразу, успешный убирает уборка при следующем запуске приложения.
     const cleanupRepairDest = () => { try { fs.unlinkSync(dest); } catch (e) { if (e?.code !== 'ENOENT') noteSwallowedError(e); } };
     try {
       await downloadFileTo(url, dest, size);
@@ -4104,21 +3629,16 @@ async function reinstallOverCurrent() {
     const verified = await verifyInstallerFile(dest, sha512, size);
     if (!verified.ok) { cleanupRepairDest(); return { ok: false, message: 'скачанный установщик не прошёл проверку: ' + verified.reason }; }
     observeEventOrder('installer-verified', { version });
-    // П25BY-OA04 + П25CD-OR04: полная перепроверка всех трёх флагов
-    // непосредственно перед журналом и запуском — обычная OTA,
-    // стартовавшая во время ремонтной загрузки, ремонт останавливает,
-    // журнал живой попытки не склеивается с ремонтной.
+    // П25BY-OA04 + П25CD-OR04: полная перепроверка всех трёх флагов непосредственно перед журналом и запуском — обычная OTA, стартовавшая во время ремонтной загрузки, ремонт останавливает, журнал живой попытки не склеивается с ремонтной.
     if (installLaunched || updateInstallInFlight || updateDownloading) { cleanupRepairDest(); return { ok: false, message: 'Уже идёт другая установка — ремонтный установщик не запускался, приложение не закрываем.' }; }
-    // DH1639-KS05: ремонтная установка — та же попытка журнала с attemptId,
-    // что обычная OTA: marker и классификация первого запуска её видят.
+    // DH1639-KS05: ремонтная установка — та же попытка журнала с attemptId, что обычная OTA: marker и классификация первого запуска её видят.
     const repairAttempt = recordUpdateAttempt({ phase: 'verifying', fromVersion: APP_VERSION, toVersion: version, detail: 'Ремонтная переустановка поверх: установщик проверен по sha512, подготовка запуска.' }, true);
     const repairAttemptId = repairAttempt?.attemptId;
     observeEventOrder('installer-launched', { version });
     const launched = await launchInstallerExplicitly(dest, repairAttemptId, { sha512, size }); // ZDE01
     if (!launched.ok) {
       cleanupRepairDest(); // П25CD-OR05 провал запуска — temp чист
-      // П25BY-OA04: alreadyLaunched — не провал (как performQuitAndInstall):
-      // установщик реально работает, журнал живой попытки не хороним.
+      // П25BY-OA04: alreadyLaunched — не провал (как performQuitAndInstall): установщик реально работает, журнал живой попытки не хороним.
       if (!launched.alreadyLaunched && !launched.exitedEarly) recordUpdateAttempt({ phase: 'failed', errorCode: launched.uacCancelled ? 'installer-uac-cancelled' : 'installer-launch-failed', errorMessage: launched.reason || '', detail: launched.uacCancelled ? 'Пользователь отклонил запрос администратора (UAC) при запуске ремонтного установщика; установщик не стартовал.' : 'Ремонтный установщик не запустился.' }); // П25CH-OY01 ранний exit уже записан обработчиком
       return { ok: false, message: launched.alreadyLaunched ? 'Уже идёт другая установка — ремонтный установщик не запускался, приложение не закрываем.' : launched.exitedEarly ? (store.lastUpdaterError || 'Установщик завершился рано — приложение осталось открытым.') : 'установщик не запустился: ' + (launched.reason || 'неизвестная ошибка') };
     }
@@ -4131,8 +3651,7 @@ async function reinstallOverCurrent() {
     return { ok: false, message: scrubErrorText(e) }; /* DH1026D16-ZAT03 sweep */
   }
 }
-// Редиректы скачивания установщика: только https (без downgrade на
-// http) и только GitHub-хосты канала + его CDN ассетов релизов.
+// Редиректы скачивания установщика: только https (без downgrade на http) и только GitHub-хосты канала + его CDN ассетов релизов.
 function isAllowedInstallerRedirectUrl(url) {
   try {
     const u = new URL(String(url));
@@ -4144,8 +3663,7 @@ function isAllowedInstallerRedirectUrl(url) {
 }
 async function downloadFileTo(url, dest, size) {
   const maxBytes = Number.isSafeInteger(size) && size > 0 ? size : 2 * 1024 * 1024 * 1024;
-  // ПНЕИЗВ1: repair-установщик — через системный прокси/CA
-  // (systemFetchMain, редиректы вручную по тому же GitHub-allowlist).
+  // ПНЕИЗВ1: repair-установщик — через системный прокси/CA (systemFetchMain, редиректы вручную по тому же GitHub-allowlist).
   if (!isAllowedDownloadUrl(url)) throw new Error('URL установщика вне GitHub-канала');
   let currentUrl = url;
   for (let redirectsLeft = 5; ; redirectsLeft--) {
@@ -4165,8 +3683,7 @@ async function downloadFileTo(url, dest, size) {
         continue;
       }
       if (res.status !== 200) throw new Error('HTTP ' + res.status + ' при скачивании установщика');
-      // NM2238-C: O_EXCL не следует симлинку по предсказуемому пути, постоянный error-обработчик не даёт ENOSPC уронить main uncaught в
-      // ожидании reader.read, кап байт — по подписанному size.
+      // NM2238-C: O_EXCL не следует симлинку по предсказуемому пути, постоянный error-обработчик не даёт ENOSPC уронить main uncaught в ожидании reader.read, кап байт — по подписанному size.
       const ws = fs.createWriteStream(dest, { flags: 'wx' });
       let wsError = null;
       ws.on('error', (e) => { wsError = wsError || e; });
@@ -4197,13 +3714,7 @@ async function downloadFileTo(url, dest, size) {
   }
 }
 
-// ---------- Taskbar icon cache refresh (2.1.15) ----------
-// The icon file itself has been the new logo-4 (orange 3D tank + BLITZ) since 2.1.8 — verified byte-for-byte inside the app exe, the Setup
-// and the shortcuts. The OLD icon users still see on the taskbar is NOT in the build: a pinned taskbar shortcut is stored separately
-// (%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar) and Windows caches its icon at pin time; reinstalling never
-// refreshes it, and the taskbar shows the shortcut's icon, not the window's. So the app now refreshes the Windows icon cache itself: once
-// on the first launch after a version change, and on demand from a Settings button. ie4uinit.exe -show (Windows 10/11) asks Explorer to
-// rebuild the icon cache. Best-effort: any failure is only logged to updater.log, the app never crashes over it. If the old icon survives,
+// ------ Taskbar icon cache refresh (2.1.15) ------ The icon file itself has been the new logo-4 (orange 3D tank + BLITZ) since 2.1.8 — verified byte-for-byte inside the app exe, the Setup and the shortcuts. The OLD icon users still see on the taskbar is NOT in the build: a pinned taskbar shortcut is stored separately (%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar) and Windows caches its icon at pin time; reinstalling never refreshes it, and the taskbar shows the shortcut's icon, not the window's. So the app now refreshes the Windows icon cache itself: once on the first launch after a version change, and on demand from a Settings button. ie4uinit.exe -show (Windows 10/11) asks Explorer to rebuild the icon cache. Best-effort: any failure is only logged to updater.log, the app never crashes over it. If the old icon survives,
 // the user must unpin the app from the taskbar and pin it again — the button says so.
 let refreshTaskbarInFlight230 = null; /* DH1026D16-ZAT01 один проход ie4uinit/PowerShell: кнопка и автообновление не гоняются за ярлыками */
 function refreshTaskbarIcon(reason) {
@@ -4215,12 +3726,7 @@ function refreshTaskbarIcon(reason) {
   return taskbarTask230;
 }
 function refreshTaskbarIconInner230(reason) {
-  // 2.2.1: ie4uinit -show из 2.1.15 не сработал — Windows запоминает значок закреплённого ярлыка панели задач ОТДЕЛЬНО (файл .lnk в
-  // %APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar), и перестройка кэша его не трогает. Поэтому теперь три шага: 1)
-  // ie4uinit -ClearIconCache (сброс кэша, Win10 1903+/11), 2) ie4uinit -show (перестройка кэша), 3) пересоздание закреплённого ярлыка:
-  // новый файл .lnk с тем же именем и явным IconLocation=<exe>,0 — проводник берёт новый значок. Ярлык пересоздаётся, только если он уже
-  // есть и ведёт на наш exe; откреплять приложение мы не вправе — если ярлыка нет, ничего не делаем. Сам значок в сборке — новый (оранжевый
-  // 3D-танк с BLITZ, лого-4) с 2.1.8.
+  // 2.2.1: ie4uinit -show из 2.1.15 не сработал — Windows запоминает значок закреплённого ярлыка панели задач ОТДЕЛЬНО (файл .lnk в %APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar), и перестройка кэша его не трогает. Поэтому теперь три шага: 1) ie4uinit -ClearIconCache (сброс кэша, Win10 1903+/11), 2) ie4uinit -show (перестройка кэша), 3) пересоздание закреплённого ярлыка: новый файл .lnk с тем же именем и явным IconLocation=<exe>,0 — проводник берёт новый значок. Ярлык пересоздаётся, только если он уже есть и ведёт на наш exe; откреплять приложение мы не вправе — если ярлыка нет, ничего не делаем. Сам значок в сборке — новый (оранжевый 3D-танк с BLITZ, лого-4) с 2.1.8.
   return (async () => {
     const done = (result) => {
       try { logUpdater('taskbar icon refresh' + (reason ? ' (' + reason + ')' : '') + ': ' + result.message); } catch (e) { noteSwallowedError(e); /* ignore */ }
@@ -4285,33 +3791,23 @@ function maybeRefreshTaskbarIconOnVersionChange() {
   if (BLITZ_E2E_MODE) return; // Ф45-B: ie4uinit/ярлыки первого запуска в e2e не трогаем
   try {
     if (store.taskbarIconRefreshedVersion === APP_VERSION) return;
-    // First launch of a new version: the saved lastVersion differs (or this is a first run, lastSeenVersion === null). Same version again
-    // (lastSeenVersion already APP_VERSION) means nothing changed — skip.
+    // First launch of a new version: the saved lastVersion differs (or this is a first run, lastSeenVersion === null). Same version again (lastSeenVersion already APP_VERSION) means nothing changed — skip.
     if (store.lastSeenVersion === APP_VERSION) { setStoreField('taskbarIconRefreshedVersion', APP_VERSION); saveStore(); return; }
     const from = store.lastSeenVersion || 'first-run';
-    // 2.2.6 (13c, rollback): фиксируем версию, с которой обновились, — это единственное место, где «старая версия» известна достоверно на
-    // старте (lastSeenVersion — последняя подтверждённая версия). Сам откат (запуск старого установщика / возврат канала) в приложении НЕ
-    // реализован — см. отчёт потока B: нужен сохранённый старый установщик (installer.nsi его не сохраняет) и возврат latest.yml в CI.
-    // Запись previousAppVersion — задел для этого и честная диагностика («обновился с X на Y»).
+    // 2.2.6 (13c, rollback): фиксируем версию, с которой обновились, — это единственное место, где «старая версия» известна достоверно на старте (lastSeenVersion — последняя подтверждённая версия). Сам откат (запуск старого установщика / возврат канала) в приложении НЕ реализован — см. отчёт потока B: нужен сохранённый старый установщик (installer.nsi его не сохраняет) и возврат latest.yml в CI. Запись previousAppVersion — задел для этого и честная диагностика («обновился с X на Y»).
     if (from !== 'first-run' && from !== APP_VERSION) setStoreField('previousAppVersion', from);
     refreshTaskbarIcon('version-change ' + from + ' -> ' + APP_VERSION).then((result) => { if (result?.ok) { setStoreField('taskbarIconRefreshedVersion', APP_VERSION); saveStore(); } }).catch((e) => { noteSwallowedError(e); /* MAXA6-230: сбой не помечает версию — повтор при следующем запуске */ });
   } catch (e) { try { logUpdater('taskbar icon refresh on version change failed: ' + (e.message || e)); } catch (e2) { noteSwallowedError(e2); /* ignore */ } }
 }
 
-// ---------- Changelog (2.1.7; с 2.2.6 — отдельный changelog.json, п.99) ----------
-// CHANGELOG больше не встроен в main.js: 82+ КБ текста не тащатся в память при каждом запуске, а грузятся лениво — только когда открывается
-// «Что нового» (тот же приём, что changelog.json на сайте, п.99). Источник правды — changelog.json рядом с main.js; правится через
-// tools/sync-changelog-json.js (проверка + нормализация) или tools/bump-version.sh (новая запись при подъёме версии). В сборке
-// changelog.json попадает в asar через build.files в package.json. Если файл не читается (повреждён/нет в сборке) — честная короткая
-// встроенная запись, а не падение приложения и не пустота.
+// ------ Changelog (2.1.7; с 2.2.6 — отдельный changelog.json, п.99) ------ CHANGELOG больше не встроен в main.js: 82+ КБ текста не тащатся в память при каждом запуске, а грузятся лениво — только когда открывается «Что нового» (тот же приём, что changelog.json на сайте, п.99). Источник правды — changelog.json рядом с main.js; правится через tools/sync-changelog-json.js (проверка + нормализация) или tools/bump-version.sh (новая запись при подъёме версии). В сборке changelog.json попадает в asar через build.files в package.json. Если файл не читается (повреждён/нет в сборке) — честная короткая встроенная запись, а не падение приложения и не пустота.
 let CHANGELOG_CACHE = null;
 function loadChangelog() {
   if (CHANGELOG_CACHE) return CHANGELOG_CACHE;
   try {
     const raw = fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8');
     const data = JSON.parse(raw);
-    // 2.2.6 (D-M1-fix, п.99/#294): валидный JSON, но НЕ массив ({}), — та же честная запись-заглушка, что при битом файле, а не пустое «Что
-    // нового».
+    // 2.2.6 (D-M1-fix, п.99/#294): валидный JSON, но НЕ массив ({}), — та же честная запись-заглушка, что при битом файле, а не пустое «Что нового».
     if (!Array.isArray(data)) throw new Error('changelog.json: expected array');
     // CC01/CC02-230: null/битые записи и items не-массив не роняют рендер.
     CHANGELOG_CACHE = data
@@ -4329,35 +3825,24 @@ function whatsNewState() {
   // CC10-230: нет записи текущей версии — честная заглушка, а не молчание.
   current = current || { version: APP_VERSION, date: '', items: ['Список изменений текущей версии недоступен — файл changelog.json повреждён или запись версии отсутствует.'] };
   const cmp = typeof store.lastSeenVersion === 'string' && store.lastSeenVersion !== '' ? compareVersions(APP_VERSION, store.lastSeenVersion) : null;
-  // П23BX-GS01: свежая установка тихо ставит отметку текущей версии
-  // (без показа), иначе первое обновление «Что нового» не покажет никогда.
+  // П23BX-GS01: свежая установка тихо ставит отметку текущей версии (без показа), иначе первое обновление «Что нового» не покажет никогда.
   if (cmp == null) { setStoreField('lastSeenVersion', APP_VERSION); saveStore(); }
   return {
-    // MAXA7-230: свежая установка (lastSeenVersion нет) — не обновление, модалку не показываем.
-    // BO11: только повышение версии; откат на старую — не «Что нового».
-    // CC03-230: несравниваемая старая отметка — показ один раз, не пропуск.
+    // MAXA7-230: свежая установка (lastSeenVersion нет) — не обновление, модалку не показываем. BO11: только повышение версии; откат на старую — не «Что нового». CC03-230: несравниваемая старая отметка — показ один раз, не пропуск.
     show: cmp != null && (cmp > 0 || Number.isNaN(cmp)),
     current,
     history: found ? changelog : [current, ...changelog]
   };
 }
 
-// ---------- Licensing ----------
-// ---- Серверные лицензии v2 (поток 7, 10.12.2026) + HWID 2.2.5 ----
-// Флаг USE_SERVER_LICENSE=true с 2.2.5, но сервер пока НЕ настроен (плейсхолдеры в server-license-v2.js): отказ сервера ведёт в fallback —
-// локальную привязку к HWID (hwid-license.js, fingerprint.js hwid-v1, 2 из 3, только SHA-256). После деплоя Worker сервер — источник
-// истины: PRO — только после успешной проверки на сервере (п.24). machineId()/machineIdStable() (MAC/hostname/username — запрет п.585)
-// больше НЕ пишутся в новые записи; старые мигрируются на HWID при запуске (migrateLegacyHwidBinding) и только потом удаляются.
+// ------ Licensing ------ ---- Серверные лицензии v2 (поток 7, 10.12.2026) + HWID 2.2.5 ---- Флаг USE_SERVER_LICENSE=true с 2.2.5, но сервер пока НЕ настроен (плейсхолдеры в server-license-v2.js): отказ сервера ведёт в fallback — локальную привязку к HWID (hwid-license.js, fingerprint.js hwid-v1, 2 из 3, только SHA-256). После деплоя Worker сервер — источник истины: PRO — только после успешной проверки на сервере (п.24). machineId()/machineIdStable() (MAC/hostname/username — запрет п.585) больше НЕ пишутся в новые записи; старые мигрируются на HWID при запуске (migrateLegacyHwidBinding) и только потом удаляются.
 const serverLicense = require('./server-license-v2.js');
 const hwidLicense = require('./hwid-license.js'); // 2.2.5: привязка к железу (см. hwid-WIRING.md)
 const licenseFallback230 = require('./license-fallback230.js'); // П28JQ KB01: бюджет fallback на ПК
-// 2.2.5: кэш отпечатка HWID — licenseState() синхронный, а getFingerprint() асинхронный; отпечаток считается один раз фоном при запуске
-// (refreshHwidFingerprint) и переиспользуется. Пока кэш пуст, licenseState() НЕ отключает лицензию (verdict 'pending'), а broadcast() после
-// готовности кэша пересчитывает UI.
+// 2.2.5: кэш отпечатка HWID — licenseState() синхронный, а getFingerprint() асинхронный; отпечаток считается один раз фоном при запуске (refreshHwidFingerprint) и переиспользуется. Пока кэш пуст, licenseState() НЕ отключает лицензию (verdict 'pending'), а broadcast() после готовности кэша пересчитывает UI.
 let cachedHwidFingerprint = null;
 async function refreshHwidFingerprint(periodic230) {
-  // П26DX-230 TK07-0326: периодический refresh не собирает HWID у свежего
-  // пользователя без лицензии/триала (EB03); явные вызовы — всегда.
+  // П26DX-230 TK07-0326: периодический refresh не собирает HWID у свежего пользователя без лицензии/триала (EB03); явные вызовы — всегда.
   if (periodic230 === true && !((store.license && (store.license.key || store.license.keyId)) || store.trialToken || store.trialTombstone || store.trialStartedAt)) return cachedHwidFingerprint;
   cachedHwidFingerprint = await hwidLicense.refreshFingerprint(periodic230 === true); /* DH0126D17-ZLS02 ежечасный таймер реально перечитывает здоровый отпечаток (force), guard свежего пользователя выше цел; явные вызовы — кэш */
   return cachedHwidFingerprint;
@@ -4365,8 +3850,7 @@ async function refreshHwidFingerprint(periodic230) {
 function getCachedHwidFingerprint() {
   return cachedHwidFingerprint || hwidLicense.getCachedFingerprint();
 }
-// 2.2.5: миграция старой привязки machineId → HWID. Только если старый
-// отпечаток совпал с текущим ПК; поля machineId/machineIdStable удаляются.
+// 2.2.5: миграция старой привязки machineId → HWID. Только если старый отпечаток совпал с текущим ПК; поля machineId/machineIdStable удаляются.
 function migrateLegacyHwidBinding() {
   try {
     const lic = store.license;
@@ -4382,8 +3866,7 @@ function migrateLegacyHwidBinding() {
     return true;
   } catch (e) { return false; }
 }
-// 2.2.5: триал привязывается к HWID: при первом запуске запоминаем
-// отпечаток; при смене железа триал НЕ перезапускается (исходный endsAt).
+// 2.2.5: триал привязывается к HWID: при первом запуске запоминаем отпечаток; при смене железа триал НЕ перезапускается (исходный endsAt).
 function bindTrialToHwid(fp) {
   try {
     const cur = fp || getCachedHwidFingerprint();
@@ -4393,9 +3876,7 @@ function bindTrialToHwid(fp) {
       saveStore();
       return;
     }
-    // П26DX-230 TK08-0326: решение реально вычисляется и используется:
-    // битая запись без хэша перепривязывается, слабая привязка того же ПК
-    // усиливается полным отпечатком, чужое железо исходный триал не трогает.
+    // П26DX-230 TK08-0326: решение реально вычисляется и используется: битая запись без хэша перепривязывается, слабая привязка того же ПК усиливается полным отпечатком, чужое железо исходный триал не трогает.
     const reuse230 = hwidLicense.trialReuseDecision(store.trialHwid, cur);
     if (reuse230.decision === 'no-binding') {
       setStoreField('trialHwid', { hash: cur.fingerprint, components: cur.components, boundAt: new Date().toISOString() });
@@ -4411,10 +3892,7 @@ function bindTrialToHwid(fp) {
 let serverLicenseToken = null; // офлайн-токен Ed25519 (только память)
 let serverLicenseTokenGeneration = 0; // П25CA-OG04: поколение записи токена
 async function persistServerLicenseToken(token) {
-  // П25CA-OG04 (остаток NB03/JL07): validate/heal блокировку смены
-  // лицензии не держат; пока шифрование ждёт, деактивация может очистить
-  // токен и enc — поздняя запись старый enc не воскрешает: поколение и
-  // текущий enc сверяются после await, как NB04 на чтении.
+  // П25CA-OG04 (остаток NB03/JL07): validate/heal блокировку смены лицензии не держат; пока шифрование ждёт, деактивация может очистить токен и enc — поздняя запись старый enc не воскрешает: поколение и текущий enc сверяются после await, как NB04 на чтении.
   const generation = ++serverLicenseTokenGeneration;
   const encBefore = store.serverLicenseTokenEnc;
   try {
@@ -4428,20 +3906,14 @@ async function persistServerLicenseToken(token) {
 // CJ20: свежее serverTime капится now+12ч — далёкое будущее anchor не отравляет.
 function acceptLicenseServerTime(v) {
   const t = serverLicense.sanitizeServerTime(v);
-  // П24BI-NB06: серверное время принимается якорем и при откате часов
-  // ПК больше 12 ч (раньше отвергалось как «отравление», и офлайн-grace
-  // после исправления часов считался от откаченной даты). Границы
-  // разумности — sanitizeServerTime (2020–2100), якорь монотонный.
+  // П24BI-NB06: серверное время принимается якорем и при откате часов ПК больше 12 ч (раньше отвергалось как «отравление», и офлайн-grace после исправления часов считался от откаченной даты). Границы разумности — sanitizeServerTime (2020–2100), якорь монотонный.
   if (!t) return;
-  // П26DX-230 TK04-0326: кап now+12ч реально в коде (комментарий CJ20
-  // обещал, кода не было): далёкое будущее якорь не отравляет.
+  // П26DX-230 TK04-0326: кап now+12ч реально в коде (комментарий CJ20 обещал, кода не было): далёкое будущее якорь не отравляет.
   setStoreField('licenseLastServerTime', Math.max(store.licenseLastServerTime || 0, Math.min(t, Date.now() + 12 * 3600000)));
 }
-// П24BI-NB06/NB07: эффективное время лицензии — max(часы, серверный
-// якорь); им пишутся lastOnlineCheckAt и считаются сбросы привязки.
+// П24BI-NB06/NB07: эффективное время лицензии — max(часы, серверный якорь); им пишутся lastOnlineCheckAt и считаются сбросы привязки.
 function licenseNowEff(extraServerTime) {
-  // П26DX-230 TK04-0326: отравленный сохранённый якорь (2099) распадается
-  // до капа now+12ч, а не «истекает» срочный ключ навсегда.
+  // П26DX-230 TK04-0326: отравленный сохранённый якорь (2099) распадается до капа now+12ч, а не «истекает» срочный ключ навсегда.
   const cap230 = Date.now() + 12 * 3600000;
   return Math.max(
     Date.now(),
@@ -4464,23 +3936,14 @@ function serverLicenseDeps(timeoutMs) {
   };
 }
 async function getServerFingerprint() {
-  // 2.2.5: единый кэш отпечатка (hwid-license.js) вместо свежего чтения
-  // железа при каждом вызове.
+  // 2.2.5: единый кэш отпечатка (hwid-license.js) вместо свежего чтения железа при каждом вызове.
   return refreshHwidFingerprint();
 }
-// 2.2.5: локальная активация с привязкой к железу (fallback, пока сервер лицензий не настроен, или когда он недоступен). Формат ключа
-// проверяется локальной контрольной суммой; привязка — hwid-v1 (2 из 3 компонента, только SHA-256). Тот же ключ на другом ПК — отказ, как
-// раньше.
-// П25CU-QM03: надгробие локального fallback. Деактивация без подтверждения
-// сервера не стирает первый якорь grace: повторная офлайн-активация того же
-// ключа наследует firstActivatedAt, а не получает свежие 14 дней. В store —
-// только SHA-256 хэш ключа, не сам ключ. Подтверждённая сервером
-// деактивация/активация надгробие снимает.
+// 2.2.5: локальная активация с привязкой к железу (fallback, пока сервер лицензий не настроен, или когда он недоступен). Формат ключа проверяется локальной контрольной суммой; привязка — hwid-v1 (2 из 3 компонента, только SHA-256). Тот же ключ на другом ПК — отказ, как раньше. П25CU-QM03: надгробие локального fallback. Деактивация без подтверждения сервера не стирает первый якорь grace: повторная офлайн-активация того же ключа наследует firstActivatedAt, а не получает свежие 14 дней. В store — только SHA-256 хэш ключа, не сам ключ. Подтверждённая сервером деактивация/активация надгробие снимает.
 function licenseKeyHash230(key) {
   return crypto.createHash('sha256').update(String(key || '').trim().toUpperCase()).digest('hex');
 }
-// П25DH-RS03: остаток сбросов сервера хранится с хэшем ключа и датой:
-// чужой ключ и протухшее значение (скользящее окно года) подпись не врут.
+// П25DH-RS03: остаток сбросов сервера хранится с хэшем ключа и датой: чужой ключ и протухшее значение (скользящее окно года) подпись не врут.
 function noteServerResetsLeft230(value, key) {
   if (!Number.isSafeInteger(value) || value < 0 || !key) return;
   setStoreField('licenseResetsLeftServer', value);
@@ -4495,8 +3958,7 @@ function localFallbackAnchor230(key) {
 }
 async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
   const v = validateKeyFormat(keyInput);
-  // П24BM-NM01: серверный BS-ключ локально не активируется и не называется
-  // неверным: форма верна, но подтверждение — только сервер.
+  // П24BM-NM01: серверный BS-ключ локально не активируется и не называется неверным: форма верна, но подтверждение — только сервер.
   if (v.ok && v.serverKey) {
     const msg = 'Ключ верный по форме, но это серверный ключ: сервер лицензий сейчас недоступен, и локальная активация его не подтверждает. Проверьте интернет и попробуйте ещё раз.';
     setStoreField('activationMsg', { text: msg, kind: 'error', at: new Date().toISOString() });
@@ -4514,11 +3976,9 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
     saveStore(); broadcast();
     return { ok: false, message: 'Не удалось определить отпечаток этого ПК.' };
   }
-  // Тот же ключ уже активен, но на другом ПК — отказ. Legacy-записи
-  // (machineId) проверяются старым способом — до их миграции на HWID.
+  // Тот же ключ уже активен, но на другом ПК — отказ. Legacy-записи (machineId) проверяются старым способом — до их миграции на HWID.
   const lic = store.license;
-  // П23CM-HL05: локальная активация не воскрешает запись того же ключа
-  // с жёстким статусом (revoked/expired/frozen/…) без сервера.
+  // П23CM-HL05: локальная активация не воскрешает запись того же ключа с жёстким статусом (revoked/expired/frozen/…) без сервера.
   if (lic && lic.key === v.key && lic.status && !(typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active')) { /* DH1354D16-ZDS06 статус нормализуется */
     const msg = 'Этот ключ сейчас не активен (статус: ' + lic.status + '). Локальная активация его не восстановит — нужна проверка на сервере или новый ключ от продавца.';
     setStoreField('activationMsg', { text: msg, kind: 'error', at: new Date().toISOString() });
@@ -4540,16 +4000,11 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
       return { ok: false, message: 'Этот ключ уже активирован на другом ПК. Для переноса на новый ПК деактивируйте ключ на старом ПК кнопкой «Деактивировать» на вкладке «Лицензия» и активируйте тот же ключ на новом (2 бесплатных переноса за 12 месяцев); продавцу пишите, только если старый ПК недоступен.' };
     }
   }
-  // ПAN6-230: null от buildLocalLicenseRecord (weak/невалидный отпечаток) —
-  // не ok:true и не запись null в store.license.
+  // ПAN6-230: null от buildLocalLicenseRecord (weak/невалидный отпечаток) — не ok:true и не запись null в store.license.
   const localRec = hwidLicense.buildLocalLicenseRecord({ key: v.key, fingerprint: cur });
-  // CD-HB05: повторная локальная активация того же ключа не двигает якорь
-  // grace без сервера — иначе цикл продления каждые 14 дней офлайн.
+  // CD-HB05: повторная локальная активация того же ключа не двигает якорь grace без сервера — иначе цикл продления каждые 14 дней офлайн.
   const tombAnchor = localRec ? localFallbackAnchor230(v.key) : null; // П25CU-QM03
-  // П28JQ KB01: бюджет fallback на отпечаток ПК, а не на ключ —
-  // ротация самодельных legacy-ключей наследует самый ранний якорь
-  // этого ПК (бюджет/надгробие/прежняя неподтверждённая запись),
-  // свежих 14 дней другой ключ не даёт.
+  // П28JQ KB01: бюджет fallback на отпечаток ПК, а не на ключ — ротация самодельных legacy-ключей наследует самый ранний якорь этого ПК (бюджет/надгробие/прежняя неподтверждённая запись), свежих 14 дней другой ключ не даёт.
   const budgetAnchor = localRec
     ? licenseFallback230.budgetAnchorMs(store.legacyFallbackBudget, localRec.hwidComponents, licenseNowEff())
     : null;
@@ -4569,8 +4024,7 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
     if (lic.serverVerified === true) localRec.activatedAt = lic.activatedAt;
     if (lic.lastOnlineCheckAt) localRec.lastOnlineCheckAt = lic.lastOnlineCheckAt;
     if (lic.serverVerified === true) localRec.serverVerified = true;
-    // П23CM-HL05: срок ключа прежней записи сохраняется — истёкший
-    // ключ не становится бессрочным от локальной переактивации.
+    // П23CM-HL05: срок ключа прежней записи сохраняется — истёкший ключ не становится бессрочным от локальной переактивации.
     if (lic.expiresAt !== undefined) localRec.expiresAt = lic.expiresAt;
   }
   if (!localRec) {
@@ -4587,9 +4041,7 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
     saveStore(); broadcast();
     return { ok: false, reason: 'key-expired', message: msg };
   }
-  // П25DH-RS02: исчерпанный офлайн-грейс не называется успешной
-  // активацией: запись с наследованным якорем старше 14 дней Pro не
-  // откроет, а сохранённый ключ ещё и заблокирует триал.
+  // П25DH-RS02: исчерпанный офлайн-грейс не называется успешной активацией: запись с наследованным якорем старше 14 дней Pro не откроет, а сохранённый ключ ещё и заблокирует триал.
   if (!serverLicense.offlineGraceAllowsLocalBinding(localRec, licenseNowEff())) { // П26DX-230 TK03-0326
     const msg = 'Офлайн-льгота для этого ключа исчерпана: без подтверждения сервера полный доступ не откроется. Подключитесь к интернету и повторите активацию — нужна онлайн-проверка.';
     setStoreField('activationMsg', { text: msg, kind: 'error', at: new Date().toISOString() });
@@ -4598,8 +4050,7 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
   }
   // CG01-230: токен чужого ключа чистим, того же — его grace.
   try { const t = serverLicenseToken && serverLicense.verifyOfflineToken(serverLicenseToken, serverLicense.PUBLIC_KEY_JWK, licenseNowEff()); /* П26DX-230 TK03-0326 */ if (t && (!t.valid || !serverLicense.tokenKeyMatches(t.payload, v.key, {}, true))) await persistServerLicenseToken(null); } catch (e) { noteSwallowedError(e); try { await persistServerLicenseToken(null); } catch (e2) { noteSwallowedError(e2); } }
-  // П28JQ KB01: бюджет пишется при каждой локальной активации и
-  // переживает смену/удаление ключа; снимает его только сервер.
+  // П28JQ KB01: бюджет пишется при каждой локальной активации и переживает смену/удаление ключа; снимает его только сервер.
   setStoreField('legacyFallbackBudget', licenseFallback230.mergeBudget(store.legacyFallbackBudget, localRec.hwidComponents, serverLicense.parseServerTsMs(localRec.activatedAt), licenseNowEff()) /* П28LI28 LL05 строгий якорь */);
   setStoreField('license', localRec);
   // П28JQ KB04: фактический остаток grace от якоря, не потолок 14 дней.
@@ -4616,21 +4067,14 @@ async function activateLicenseLocalHwid(keyInput, fp, layoutNote) {
 }
 async function activateLicenseViaServer(keyInput, layoutNote) {
   const fp = await getServerFingerprint();
-  // 2.2.6 (D-M1, п.103): запрос проверки ключа — с таймаутом 8 с. Висящий сервер больше не держит UI на «Проверяю ключ…»: по таймауту — как
-  // недоступность сервера, т.е. локальный fallback (isFallbackReason не знает 'timeout' — обрабатываем явно). CJ03: один deadline внутри
-  // postJson (AbortController), без внешней гонки: поздний вердикт после таймаута токен не записывает.
+  // 2.2.6 (D-M1, п.103): запрос проверки ключа — с таймаутом 8 с. Висящий сервер больше не держит UI на «Проверяю ключ…»: по таймауту — как недоступность сервера, т.е. локальный fallback (isFallbackReason не знает 'timeout' — обрабатываем явно). CJ03: один deadline внутри postJson (AbortController), без внешней гонки: поздний вердикт после таймаута токен не записывает.
   const r = await serverLicense.activateViaServer(serverLicenseDeps(8000), keyInput, fp);
   if (!r.ok) {
-    // 2.2.5: сервер недоступен или не настроен (плейсхолдеры до деплоя Worker) — fallback на ЛОКАЛЬНУЮ привязку к HWID, а не ошибка.
-    // Жёсткие отказы сервера (revoked, bound_to_other_pc и т.п.) fallback НЕ получают: ключ не активируется.
+    // 2.2.5: сервер недоступен или не настроен (плейсхолдеры до деплоя Worker) — fallback на ЛОКАЛЬНУЮ привязку к HWID, а не ошибка. Жёсткие отказы сервера (revoked, bound_to_other_pc и т.п.) fallback НЕ получают: ключ не активируется.
     if (!hwidLicense.isHardDenyReason(r.reason) && (r.reason === 'timeout' || hwidLicense.isFallbackReason(r.reason) || !hwidLicense.isServerConfigured())) { // ПЛИЦ: revoked/bound/expired НИКОГДА не активируются локально
       return activateLicenseLocalHwid(keyInput, fp, layoutNote);
     }
-    // П25CE-OS07: жёсткий вердикт сервера по ТОМУ ЖЕ ключу, что уже
-    // сохранён, применяется сразу тем же путём, что онлайн-валидация:
-    // статус причины в запись и снос офлайн-токена — отзыв не ждёт
-    // периодической проверки. Опечатка другим ключом сохранённую
-    // лицензию и её Pro не трогает.
+    // П25CE-OS07: жёсткий вердикт сервера по ТОМУ ЖЕ ключу, что уже сохранён, применяется сразу тем же путём, что онлайн-валидация: статус причины в запись и снос офлайн-токена — отзыв не ждёт периодической проверки. Опечатка другим ключом сохранённую лицензию и её Pro не трогает.
     const hardReason = typeof r.reason === 'string' ? r.reason.trim().toLowerCase() : r.reason;
     const sameKey = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim() !== '' && a.trim().toUpperCase() === b.trim().toUpperCase();
     if (store.license && sameKey(store.license.key, keyInput) &&
@@ -4643,24 +4087,19 @@ async function activateLicenseViaServer(keyInput, layoutNote) {
     saveStore(); broadcast();
     return { ok: false, message: r.message || 'Не удалось активировать ключ.' };
   }
-  // 2.2.7 (баг 10): запись С привязкой к железу этого ПК — иначе licenseState() её не признаёт: серверная ветка требует офлайн-токен, а
-  // HWID-ветка — hwidComponents. Токен может не сохраниться (см. ниже), привязка — второй путь к PRO. Сервер уже привязал ключ к этому
-  // HWID. expiresAt и licenseLastServerTime — логика сроков 2.2.7, сохраняется.
+  // 2.2.7 (баг 10): запись С привязкой к железу этого ПК — иначе licenseState() её не признаёт: серверная ветка требует офлайн-токен, а HWID-ветка — hwidComponents. Токен может не сохраниться (см. ниже), привязка — второй путь к PRO. Сервер уже привязал ключ к этому HWID. expiresAt и licenseLastServerTime — логика сроков 2.2.7, сохраняется.
   let baseRec = null;
   try { baseRec = fp?.components ? hwidLicense.buildLocalLicenseRecord({ key: keyInput, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
-  // П24BA-MC07: без HWID-записи успеха нет — привязка не доказана,
-  // Pro на одном токене покупатель потеряет без честной причины.
+  // П24BA-MC07: без HWID-записи успеха нет — привязка не доказана, Pro на одном токене покупатель потеряет без честной причины.
   const hwidFailMsg = { text: 'Сервер ключ принял, но привязку к этому ПК построить не удалось — повторите активацию.', kind: 'error', at: new Date().toISOString() };
   if (!baseRec) { setStoreField('activationMsg', hwidFailMsg); saveStore(); broadcast(); return { ok: false, reason: 'hwid-record-failed', message: 'Сервер ключ принял, но привязку к этому ПК построить не удалось — повторите активацию на этом ПК.' }; }
   setStoreField('license', Object.assign(baseRec, { serverVerified: true, onlineChecked: true, revokedCheck: 'ok', source: 'server', lastOnlineCheckAt: new Date(licenseNowEff(r.serverTime)).toISOString(), expiresAt: (r.keyExpiresAt !== undefined && r.keyExpiresAt !== null) ? r.keyExpiresAt : null, ...(Number.isSafeInteger(r.seatUsed) ? { seatUsed: r.seatUsed } : {}), ...(Number.isSafeInteger(r.seatLimit) ? { seatLimit: r.seatLimit } : {}) /* П25CL-PO07 resetsLeft ниже в store */ })); /* П24BI-NB06 эффективное время; П25CA-OG06 seat */
-  // 2.2.7: серверное время последней успешной проверки — якорь против
-  // отката часов (см. licenseState): эффективное время = max(часы, якорь).
+  // 2.2.7: серверное время последней успешной проверки — якорь против отката часов (см. licenseState): эффективное время = max(часы, якорь).
   acceptLicenseServerTime(r.serverTime);
   if (localFallbackAnchor230(keyInput)) setStoreField('licenseTombstone', null); // П25CU-QM03 сервер подтвердил — якорь снят
   setStoreField('legacyFallbackBudget', null); // П28JQ KB01: сервер подтвердил ключ — бюджет fallback снят
   noteServerResetsLeft230(r.resetsLeft, keyInput); // П25CL-PO07 + П25DH-RS03
-  // Токен — в память И на диск ДО flushSaveStoreSync: раньше persist был fire-and-forget (await внутри), и flush мог опередить запись
-  // serverLicenseTokenEnc — после перезапуска токена не было.
+  // Токен — в память И на диск ДО flushSaveStoreSync: раньше persist был fire-and-forget (await внутри), и flush мог опередить запись serverLicenseTokenEnc — после перезапуска токена не было.
   try { if (r.token) await persistServerLicenseToken(r.token); } catch (e) { noteSwallowedError(e);}
   const rem = serverLicense.formatLicenseRemaining(store.license.expiresAt, licenseNowEff(r.serverTime)); // П28JQ KB04: как вкладка лицензии
   const okMsg = rem.kind === 'perpetual'
@@ -4679,25 +4118,20 @@ async function activateLicenseViaServer(keyInput, layoutNote) {
     const enc = store.serverLicenseTokenEnc;
     if (!enc) return;
     const dec = await decryptKeyValue(enc);
-    // П24BI-NB04: деактивация/смена ключа в окне расшифровки очистила
-    // или заменила enc — поздняя расшифровка старый токен не воскрешает.
+    // П24BI-NB04: деактивация/смена ключа в окне расшифровки очистила или заменила enc — поздняя расшифровка старый токен не воскрешает.
     if (dec && store.serverLicenseTokenEnc === enc) serverLicenseToken = dec;
   } catch (e) { noteSwallowedError(e); /* токен недоступен — Free-режим до онлайн-проверки */ }
 })();
 
-// 2.2.7 (баг 10): чинит записи 2.2.6, где серверная активация уже есть, а PRO нет: у записи нет ни токена, ни HWID-привязки. Если ключ
-// активен на сервере для этого ПК — восстанавливаем токен и привязку. Best-effort, фоном, запуск не блокирует; при недоступности сервера
-// запись не трогаем. Живое дерево: срок ключа (expiresAt/serverTime) берётся из ответа проверки, как при активации.
+// 2.2.7 (баг 10): чинит записи 2.2.6, где серверная активация уже есть, а PRO нет: у записи нет ни токена, ни HWID-привязки. Если ключ активен на сервере для этого ПК — восстанавливаем токен и привязку. Best-effort, фоном, запуск не блокирует; при недоступности сервера запись не трогаем. Живое дерево: срок ключа (expiresAt/serverTime) берётся из ответа проверки, как при активации.
 async function healServerLicenseInBackground() {
   try {
     const lic = store.license;
-    // ПDH0024D16-SG03: частичная запись с ключом без status — тоже
-    // heal: сервер арбитр, отозванная запись не воскресает.
+    // ПDH0024D16-SG03: частичная запись с ключом без status — тоже heal: сервер арбитр, отозванная запись не воскресает.
     const healStatus = lic && typeof lic.status === 'string' ? lic.status.trim().toLowerCase() : null;
     if (!lic?.key || !(healStatus === 'active' || healStatus === null || healStatus === '') || lic.revokedCheck === 'revoked') return;
     if (licenseState().activated) return; // уже PRO — чинить нечего
-    // DH1544-JL07: поколение и ключ захвата — после await heal не
-    // воскрешает деактивированную и не затирает новую активацию.
+    // DH1544-JL07: поколение и ключ захвата — после await heal не воскрешает деактивированную и не затирает новую активацию.
     const healGen = licenseGen;
     const healKey = lic.key;
     const fp = await getServerFingerprint();
@@ -4707,13 +4141,11 @@ async function healServerLicenseInBackground() {
     if (healGen !== licenseGen || licenseChangeInFlight || !store.license || store.license.key !== healKey || !(typeof store.license.status !== 'string' || !store.license.status.trim() || store.license.status.trim().toLowerCase() === 'active')) return; // DH1544-JL07 + ПDH0024D16-SG03: лицензия сменилась, пока heal ждал сервер
     // Токен — на диск ДО flush, иначе гонка как при активации.
     try { if (r.token || serverLicenseToken) await persistServerLicenseToken(r.token || serverLicenseToken); } catch (e) { noteSwallowedError(e);}
-    // П24BA-MC02: повторная проверка после await сохранения токена —
-    // деактивация/смена ключа в этом окне не воскрешается heal-ом.
+    // П24BA-MC02: повторная проверка после await сохранения токена — деактивация/смена ключа в этом окне не воскрешается heal-ом.
     if (healGen !== licenseGen || licenseChangeInFlight || !store.license || store.license.key !== healKey || !(typeof store.license.status !== 'string' || !store.license.status.trim() || store.license.status.trim().toLowerCase() === 'active')) return; // ПDH0024D16-SG03
     let baseRec = null;
     try { baseRec = fp?.components ? hwidLicense.buildLocalLicenseRecord({ key: lic.key, fingerprint: fp }) : null; } catch (e) { baseRec = null; }
-    // DH1544-JL02: ok/onlineChecked — только при реальном ответе
-    // сервера; офлайн-токен сохраняет честный статус проверки.
+    // DH1544-JL02: ok/onlineChecked — только при реальном ответе сервера; офлайн-токен сохраняет честный статус проверки.
     if (baseRec) setStoreField('license', Object.assign(baseRec, { serverVerified: true, onlineChecked: r.source === 'server' ? true : !!lic.onlineChecked, revokedCheck: r.source === 'server' ? 'ok' : (lic.revokedCheck || 'unavailable'), source: 'server', lastOnlineCheckAt: r.source === 'server' ? new Date(licenseNowEff(r.serverTime)).toISOString() : (lic.lastOnlineCheckAt || null), /* П24BI-NB06 */ activatedAt: lic.activatedAt || baseRec.activatedAt, expiresAt: (r.keyExpiresAt !== undefined && r.keyExpiresAt !== null) ? r.keyExpiresAt : (lic.expiresAt !== undefined ? lic.expiresAt : null) /* П26EC-UB07 */, ...(Number.isSafeInteger(r.seatUsed) ? { seatUsed: r.seatUsed } : {}), ...(Number.isSafeInteger(r.seatLimit) ? { seatLimit: r.seatLimit } : {}) /* П25CL-PO07 resetsLeft ниже в store */ })); // П25CA-OG06
     acceptLicenseServerTime(r.serverTime);
   noteServerResetsLeft230(r.resetsLeft, lic.key); // П25CL-PO07 + П25DH-RS03
@@ -4722,28 +4154,22 @@ async function healServerLicenseInBackground() {
   } catch (e) { noteSwallowedError(e); /* best-effort: запись не трогаем */ }
 }
 
-// DH2249-AL10: в renderer уходит только маска ключа (первые 4 +
-// последняя группа), полный ключ остаётся в main/store.
+// DH2249-AL10: в renderer уходит только маска ключа (первые 4 + последняя группа), полный ключ остаётся в main/store.
 function maskLicenseKeyForRenderer(key) {
   const k = String(key || '');
-  // П23CM-HL04: первые 4 + последние 4 при длине 8-9 раскрывали ключ
-  // целиком/почти целиком; короткий ключ маскируем полностью.
+  // П23CM-HL04: первые 4 + последние 4 при длине 8-9 раскрывали ключ целиком/почти целиком; короткий ключ маскируем полностью.
   if (k.length < 13) return k ? '****' : '';
   return k.slice(0, 4) + '-****-****-' + k.slice(-4);
 }
-// П27FG-VY04: одна нормализация меток триала в main и ядре
-// (trial-client-core storedTsMs, VA08): число мс, epoch-секунды,
-// числовая строка секунд/мс и ISO — один момент; мусор — null.
+// П27FG-VY04: одна нормализация меток триала в main и ядре (trial-client-core storedTsMs, VA08): число мс, epoch-секунды, числовая строка секунд/мс и ISO — один момент; мусор — null.
 function trialTsMs230(v) {
-  // П28LI28 (LL05): единый строгий разбор ядра — наивное/локальное
-  // время и перекат 24:00 меткой триала не являются.
+  // П28LI28 (LL05): единый строгий разбор ядра — наивное/локальное время и перекат 24:00 меткой триала не являются.
   const n = serverLicense.parseServerTsMs(v);
   return Number.isFinite(n) ? n : null;
 }
 function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState ниже добавляет контракт доступа */
   const lic = store.license;
-  // ПJ-ТРИАЛ230: гейт — серверный вердикт триала + лицензия; локальный trialStartedAt сам Pro не открывает, битая/будущая дата — истёк, дни
-  // капаются TRIAL_DAYS, якорь — серверное время, fallback только явный.
+  // ПJ-ТРИАЛ230: гейт — серверный вердикт триала + лицензия; локальный trialStartedAt сам Pro не открывает, битая/будущая дата — истёк, дни капаются TRIAL_DAYS, якорь — серверное время, fallback только явный.
   const trialAnchorCap = Date.now() + 12 * 3600000; /* П26EC-UB01 отравленный якорь 2099 не истекает триал навсегда */
   const trialNowEff = Math.max(Date.now(), Math.min(serverLicense.sanitizeServerTime(store.trialLastServerTime) || 0, trialAnchorCap), Math.min(serverLicense.sanitizeServerTime(store.licenseLastServerTime) || 0, trialAnchorCap));
   const trialStart = trialTsMs230(store.trialStartedAt) ?? NaN; // П27FG-VY04 секунды/строка/ISO — один момент
@@ -4755,17 +4181,13 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
     if (typeof TrialClient !== 'undefined' && typeof trialDeps === 'function' && hwidLicense && typeof hwidLicense.isTrialServerConfigured === 'function' && hwidLicense.isTrialServerConfigured(TrialClient)) serverTrial = TrialClient.getStatus(trialDeps());
   } catch (e) { serverTrial = null; }
   const trialTomb = store.trialTombstone && typeof store.trialTombstone === 'object' ? store.trialTombstone : null;
-  // П25CE-OS03: тот же разбор tombstone, что trial-client-core
-  // tombstoneResult: причина нормализуется по регистру/пробелам, at
-  // обязан быть валидным (2020..сейчас+12ч) — мусорный at живой
-  // подписанный триал не сжигает, REVOKED верхним регистром виден.
+  // П25CE-OS03: тот же разбор tombstone, что trial-client-core tombstoneResult: причина нормализуется по регистру/пробелам, at обязан быть валидным (2020..сейчас+12ч) — мусорный at живой подписанный триал не сжигает, REVOKED верхним регистром виден.
   const trialTombAt = trialTsMs230(trialTomb?.at); // П27FG-VY04
   const trialTombstoned = !!trialTomb && trialTombAt !== null && trialTombAt >= Date.UTC(2020, 0, 1) && trialTombAt <= trialNowEff + 366 * 86400000 /* П26EL-VB05 */ && ['expired', 'revoked', 'duplicate_hwid', 'duplicate_email', 'already_used', 'hardware_changed', 'no_trial'] /* П25DH-RS01 словарь tombstone как ядро триала */.includes(typeof trialTomb.reason === 'string' ? trialTomb.reason.trim().toLowerCase() : trialTomb.reason);
   const trialTombReason = trialTombstoned && typeof trialTomb.reason === 'string' ? trialTomb.reason.trim().toLowerCase() : null;
   const trialProAllowed = !(lic && (lic.key || (lic.serverImported && lic.keyId))) && !trialTombstoned && (serverTrial ? serverTrial.proAllowed === true : store.trialLocalFallback === true && !localTrialExpired);
   const trialDaysLeft = trialProAllowed ? (serverTrial && Number.isFinite(serverTrial.daysLeft) ? Math.min(TRIAL_DAYS, Math.max(0, Math.ceil(serverTrial.daysLeft))) : localTrialDaysLeft) : 0;
-  // DH1529D16-ZET08: остаток меньше суток называется часами ядра
-  // (formatDaysLeft), а не округлённым вверх «1 дн.» на вкладке/полосе.
+  // DH1529D16-ZET08: остаток меньше суток называется часами ядра (formatDaysLeft), а не округлённым вверх «1 дн.» на вкладке/полосе.
   const trialExactDaysLeft = trialProAllowed
     ? serverTrial && Number.isFinite(serverTrial.daysLeft)
       ? Math.min(TRIAL_DAYS, Math.max(0, serverTrial.daysLeft))
@@ -4782,8 +4204,7 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
     trialState: trialTombstoned ? (trialTombReason === 'revoked' ? 'TRIAL_REVOKED' : trialTombReason === 'no_trial' ? 'NO_TRIAL' : trialTombReason === 'expired' ? 'TRIAL_EXPIRED' : 'TRIAL_DENIED_DUPLICATE') : serverTrial ? serverTrial.state : store.trialLocalFallback === true ? (localTrialExpired ? 'TRIAL_EXPIRED' : 'TRIAL_ACTIVE') : 'NO_TRIAL',
     trialSource: serverTrial || trialTombstoned ? 'server' : store.trialLocalFallback === true ? 'local' : 'none',
     trialDetail: serverTrial && ['weak_fingerprint', 'rate_limited', 'turnstile_failed', 'server_not_configured', 'unknown_status'].includes(serverTrial.detail) ? serverTrial.detail : null };
-  // 2.2.5: для UI — короткий ID ПК (первые 12 hex хэша, не обратим)
-  // и остаток бесплатных сбросов привязки (2 за 12 мес).
+  // 2.2.5: для UI — короткий ID ПК (первые 12 hex хэша, не обратим) и остаток бесплатных сбросов привязки (2 за 12 мес).
   const hwidShortId = getCachedHwidFingerprint() ? hwidLicense.shortPcId(getCachedHwidFingerprint()) : ''; // П26EL-VB07 ID этого ПК — по текущему железу, не по привязке ключа // П23CM-HL04: сырьё из store в renderer не уходит
   const resetsLeftLocal = hwidLicense.resetsLeft(store.licenseResets || [], licenseNowEff(), lic?.key ? licenseKeyHash230(lic.key) : null); /* DH1806D16-ZGF02 licenseResets считается по keyHash текущего ключа */
   // П25CL-PO07: авторитетный остаток сервера не даёт подписи врать после очистки локальных данных.
@@ -4791,23 +4212,17 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
   const resetsLeftServerAt = Number.isFinite(store.licenseResetsLeftServerAt) ? store.licenseResetsLeftServerAt : null;
   const resetsLeftServer = Number.isSafeInteger(store.licenseResetsLeftServer) && store.licenseResetsLeftServer >= 0 && lic?.key && resetsLeftServerKeyHash === licenseKeyHash230(lic.key) && resetsLeftServerAt !== null && resetsLeftServerAt <= licenseNowEff() + 12 * 3600000 && licenseNowEff() - resetsLeftServerAt <= 366 * 86400000 ? store.licenseResetsLeftServer : null; // П25DH-RS03 ключ+срок годности, legacy голое число не верим
   const resetsLeft = resetsLeftServer == null ? resetsLeftLocal : Math.min(resetsLeftLocal, resetsLeftServer);
-  // 2.2.7: срок ключа. Эффективное время — max(системные часы, серверное время последней успешной проверки): перевод часов назад не
-  // продлевает ключ (тот же приём CLOCK_SKEW, что в trial-state-machine).
+  // 2.2.7: срок ключа. Эффективное время — max(системные часы, серверное время последней успешной проверки): перевод часов назад не продлевает ключ (тот же приём CLOCK_SKEW, что в trial-state-machine).
   const nowEff = licenseNowEff(); /* П26EC-UB01 тот же кап якоря, что у триала */
   let tokenValid = false, tokenExpiresAt = null, tokenGraceUntil = null;
   if (serverLicense.USE_SERVER_LICENSE && serverLicenseToken) {
-    // Токен другого ПК не даёт Pro (копия .blitz-license — не bearer);
-    // отпечаток ещё не посчитан (pending) — не отключаем до проверки.
+    // Токен другого ПК не даёт Pro (копия .blitz-license — не bearer); отпечаток ещё не посчитан (pending) — не отключаем до проверки.
     const cachedFp = getCachedHwidFingerprint();
     /* DH0126D17-ZLS07: офлайн-статус токена судит hwidLicense.offlineTokenStatus
        (подпись + keyId импортированной записи + привязка к ПК), а не
        отдельная копия логики в main: одна правда о доступе. */
     const v = hwidLicense.offlineTokenStatus(serverLicenseToken, serverLicense.PUBLIC_KEY_JWK, cachedFp, nowEff, lic && !lic.key && lic.serverImported ? lic.keyId : undefined);
-    // ПAN6-230: сам токен без активной записи лицензии (status/key) — не Pro. CJ01: импортированная лицензия — идентичность keyId из
-    // токена. CJ28: pending fingerprint — не Pro, пока ПК не сверен.
-    // CG01-230: токен обязан принадлежать текущему ключу, а не любому
-    // непустому: обычный ключ сверяется tokenKeyMatches (keyId из
-    // ключа), импортированный — по keyId записи.
+    // ПAN6-230: сам токен без активной записи лицензии (status/key) — не Pro. CJ01: импортированная лицензия — идентичность keyId из токена. CJ28: pending fingerprint — не Pro, пока ПК не сверен. CG01-230: токен обязан принадлежать текущему ключу, а не любому непустому: обычный ключ сверяется tokenKeyMatches (keyId из ключа), импортированный — по keyId записи.
     tokenValid = v.valid &&
       !serverLicense.isWeakFp(cachedFp) && // DH1009-EL03: слабый отпечаток токен не оживляет
       !!(lic && typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active' && /* DH1354D16-ZDS06 */
@@ -4821,40 +4236,30 @@ function licenseStateInner230() { /* DH0126D17-ZLS07 обёртка licenseState
     }
   }
   const graceFields = { offlineGraceUntil: tokenGraceUntil, lastOnlineCheckAt: (lic?.lastOnlineCheckAt) || null, revoked: Pr228.isLicenseRevoked(lic) };
-  // DH1634-KP01: seat из сохранённого серверного ответа — в состояние
-  // (самодиагностика не вечный warn); мусор — null, не факт.
+  // DH1634-KP01: seat из сохранённого серверного ответа — в состояние (самодиагностика не вечный warn); мусор — null, не факт.
   const seatFields = { seatUsed: lic && Number.isSafeInteger(lic.seatUsed) && lic.seatUsed >= 0 ? lic.seatUsed : lic && Number.isSafeInteger(lic.seatsUsed) && lic.seatsUsed >= 0 ? lic.seatsUsed : null, seatLimit: lic && Number.isSafeInteger(lic.seatLimit) && lic.seatLimit >= 0 ? lic.seatLimit : null };
-  // Срок ключа считаем ДО всех веток: revoked-return использует keyFields
-  // (TDZ-краш при отозванном ключе — глубокий анализ 11:06).
+  // Срок ключа считаем ДО всех веток: revoked-return использует keyFields (TDZ-краш при отозванном ключе — глубокий анализ 11:06).
   const keyExpiry = serverLicense.resolveKeyExpiry({ tokenValid, tokenExpiresAt, storedExpiresAt: lic ? lic.expiresAt : null /* П26EC-UB07 строковый срок не превращается в бессрочный */, nowMs: nowEff });
   const licenseRemaining = serverLicense.formatLicenseRemaining(keyExpiry.keyExpiresAt, nowEff);
   const keyFields = { hasServerToken: !!serverLicenseToken, keySaved: !!(lic && (lic.key || lic.keyEnc || (lic.serverImported && lic.keyId))), keyDecryptFailed: !!(lic?.keyEnc && !lic.key) /* 22 Dec 2026: зашифрованный ключ на диске — сохранён, триал не предлагать */, /* ПDH0024D16-SG06 экспорт только с токеном */ keyExpiresAt: keyExpiry.keyExpiresAt, keyDaysLeft: licenseRemaining.daysLeft, keyExpired: keyExpiry.expired, licenseRemaining };
   // ПР п.18: revoked не даёт PRO даже при живом офлайн-токене.
   if (graceFields.revoked) {
-    // DH1544-JL02: и здесь onlineChecked не форсится — только факт
-    // сохранённой проверки.
+    // DH1544-JL02: и здесь onlineChecked не форсится — только факт сохранённой проверки.
     return { activated: false, key: '', trialDaysLeft: 0, trialExpired: true, revokedCheck: 'revoked', revokedReason: Pr228.LICENSE_REVOKE_MESSAGE, activatedAt: (lic?.activatedAt) || null, onlineChecked: !!(lic?.onlineChecked), serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...graceFields, ...seatFields, ...keyFields, ...trialFields, trialProAllowed: false, proAllowed: false };
   }
-  // 2.2.7: истёкший ключ — НЕ активен, даже если локальная привязка к железу
-  // совпала: срок решает сервер, локальный fallback его не продлевает.
+  // 2.2.7: истёкший ключ — НЕ активен, даже если локальная привязка к железу совпала: срок решает сервер, локальный fallback его не продлевает.
   if (keyExpiry.expired) {
     // ПJ-ТРИАЛ230: истёкший ключ триал не воскрешает — гейт закрыт.
     return { activated: false, key: '', trialDaysLeft: 0, trialExpired: true, revokedCheck: (lic?.revokedCheck) || null, activatedAt: (lic?.activatedAt) || null, onlineChecked: false, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: false, ...keyFields, ...trialFields, trialProAllowed: false, proAllowed: false };
   }
   if (tokenValid) {
-    // DH1544-JL02: офлайн-grace по токену — не пройденная онлайн-
-    // проверка: честный сохранённый статус (ok только после реальной
-    // проверки, unavailable офлайн — тогда полоса покажет офлайн-
-    // доступ до конца grace, подсказка достижима).
+    // DH1544-JL02: офлайн-grace по токену — не пройденная онлайн- проверка: честный сохранённый статус (ok только после реальной проверки, unavailable офлайн — тогда полоса покажет офлайн- доступ до конца grace, подсказка достижима).
     return { activated: true, key: maskLicenseKeyForRenderer(lic?.key), keyMasked: maskLicenseKeyForRenderer(lic?.key), trialDaysLeft, trialExpired: false, revokedCheck: (lic?.revokedCheck) || 'unavailable', activatedAt: (lic?.activatedAt) || null, onlineChecked: !!(lic?.onlineChecked), serverEnabled: true, serverVerified: true, hwidShortId, resetsLeft, hwidBound: true, ...graceFields, ...seatFields, ...keyFields, ...trialFields, proAllowed: true };
   }
-  // 2.2.5: привязка к железу — сначала HWID (2 из 3), legacy machineId — только для записей до миграции. 'pending' (отпечаток ещё
-  // считается) — лицензию НЕ отключаем. ПЛИЦМАКС-230: serverVerified-запись по локальной привязке — только внутри офлайн-grace от последней
-  // онлайн-проверки (токен/revoke/ deactivate иначе офлайн не действовали никогда).
+  // 2.2.5: привязка к железу — сначала HWID (2 из 3), legacy machineId — только для записей до миграции. 'pending' (отпечаток ещё считается) — лицензию НЕ отключаем. ПЛИЦМАКС-230: serverVerified-запись по локальной привязке — только внутри офлайн-grace от последней онлайн-проверки (токен/revoke/ deactivate иначе офлайн не действовали никогда).
   if (lic?.key && typeof lic.status === 'string' && lic.status.trim().toLowerCase() === 'active' && lic.hwidComponents && serverLicense.offlineGraceAllowsLocalBinding(lic, nowEff)) { /* DH1354D16-ZDS06 */
     const bindingVerdict = hwidLicense.checkLocalBinding(lic, getCachedHwidFingerprint());
-    // CD-HB04: pending (отпечаток не посчитан/недоступен) PRO не даёт, как
-    // токенный путь CJ28: копия store на чужом ПК не становится PRO.
+    // CD-HB04: pending (отпечаток не посчитан/недоступен) PRO не даёт, как токенный путь CJ28: копия store на чужом ПК не становится PRO.
     if (bindingVerdict.state === 'match') {
       return { activated: true, key: maskLicenseKeyForRenderer(lic.key), keyMasked: maskLicenseKeyForRenderer(lic.key), trialDaysLeft, trialExpired: false, revokedCheck: lic.revokedCheck || 'unavailable', activatedAt: lic.activatedAt || null, onlineChecked: !!lic.onlineChecked, serverEnabled: serverLicense.USE_SERVER_LICENSE, hwidShortId, resetsLeft, hwidBound: true, hwidPending: false, ...graceFields, ...seatFields, ...keyFields, ...trialFields, proAllowed: true };
     }
@@ -4892,8 +4297,7 @@ function licenseState() {
   } catch (e) { noteSwallowedError(e); s.accessContract = null; }
   return s;
 }
-// ПО-230: активация/деактивация — одна за раз (двойной клик = две активации/seat race и два списания сброса); licenseGen — поколение
-// активации: validate/revoked-check старого поколения не применяют вердикт к повторно активированному тому же ключу.
+// ПО-230: активация/деактивация — одна за раз (двойной клик = две активации/seat race и два списания сброса); licenseGen — поколение активации: validate/revoked-check старого поколения не применяют вердикт к повторно активированному тому же ключу.
 let licenseChangeInFlight = false;
 let licenseGen = 0;
 async function activateLicense(keyInput) {
@@ -4901,11 +4305,9 @@ async function activateLicense(keyInput) {
   licenseChangeInFlight = true;
   licenseGen += 1; // новое поколение — старые validate/revoked вердикты недействительны
   try {
-  // 2.2.8 (П4б): формат/checksum проверяем локально до сервера — ключ в русской раскладке исправляется здесь, мусор отклоняется с
-  // подсказкой про раскладку, а не уходит на сервер как «неверный». Решение об активации по-прежнему принимает сервер.
+  // 2.2.8 (П4б): формат/checksum проверяем локально до сервера — ключ в русской раскладке исправляется здесь, мусор отклоняется с подсказкой про раскладку, а не уходит на сервер как «неверный». Решение об активации по-прежнему принимает сервер.
   const fmt = validateKeyFormat(keyInput);
-  // Неисправляемая кириллица — отказ с подсказкой сразу. Латинский ключ с плохой checksum на серверном пути по-прежнему решает сервер
-  // (прежнее поведение не меняем), локальный путь отклонит его сам.
+  // Неисправляемая кириллица — отказ с подсказкой сразу. Латинский ключ с плохой checksum на серверном пути по-прежнему решает сервер (прежнее поведение не меняем), локальный путь отклонит его сам.
   if (!fmt.ok && KeyLayout.hasCyrillic(keyInput)) {
     setStoreField('activationMsg', { text: fmt.message, kind: 'error', at: new Date().toISOString() });
     saveStore(); broadcast();
@@ -4913,21 +4315,14 @@ async function activateLicense(keyInput) {
   }
   const layoutNote = fmt.ok && fmt.layoutFixed ? fmt.message : '';
   if (serverLicense.USE_SERVER_LICENSE) return await activateLicenseViaServer(fmt.ok ? fmt.key : keyInput, layoutNote);
-  // 2.1.7: activation is FAST and never hangs. The old flow awaited the online revoked-keys check (раньше — через Muse-discovery: plain GET
-  // + скрытый Chromium-рендер до 25 с; удалено, теперь только прямой GET REVOKED_KEYS_URL) BEFORE answering — the UI sat on "Проверяю
-  // ключ..." with no progress, and on a slow/offline channel it looked frozen (the key did activate eventually). New flow: 1) local
-  // checksum check (instant) — a wrong key fails right away; 2) the licence is saved and the app activates IMMEDIATELY, the result is
-  // stored in store.activationMsg (state, not a DOM node a re-render could wipe) and broadcast at once; 3) the revoked-keys check runs in
-  // the BACKGROUND with a 5 s timeout (best-effort): if the key turns out revoked, the licence is deactivated and the UI says so; if the
-  // channel is unreachable, activation stands and the check repeats later (on the next update check, which already re-checks revocation).
-  // 2.2.5: локальная активация — только с привязкой к HWID (activateLicenseLocalHwid); machineId с MAC/hostname больше не пишется.
+  // 2.1.7: activation is FAST and never hangs. The old flow awaited the online revoked-keys check (раньше — через Muse-discovery: plain GET + скрытый Chromium-рендер до 25 с; удалено, теперь только прямой GET REVOKED_KEYS_URL) BEFORE answering — the UI sat on "Проверяю ключ..." with no progress, and on a slow/offline channel it looked frozen (the key did activate eventually). New flow: 1) local checksum check (instant) — a wrong key fails right away; 2) the licence is saved and the app activates IMMEDIATELY, the result is stored in store.activationMsg (state, not a DOM node a re-render could wipe) and broadcast at once; 3) the revoked-keys check runs in the BACKGROUND with a 5 s timeout (best-effort): if the key turns out revoked, the licence is deactivated and the UI says so; if the
+  // channel is unreachable, activation stands and the check repeats later (on the next update check, which already re-checks revocation). 2.2.5: локальная активация — только с привязкой к HWID (activateLicenseLocalHwid); machineId с MAC/hostname больше не пишется.
   return await activateLicenseLocalHwid(fmt.ok ? fmt.key : keyInput, null, layoutNote);
   } finally { licenseChangeInFlight = false; }
 }
 async function checkRevokedInBackground(key) {
   const gen = licenseGen; // ПО-230: вердикт только своему поколению активации
-  // Best-effort, 5 s: a slow channel must never block the UI again. TEST ONLY: BLITZ_TEST_REVOKED=1 forces the revoked outcome without any
-  // network (verifies the background deactivation path under xvfb).
+  // Best-effort, 5 s: a slow channel must never block the UI again. TEST ONLY: BLITZ_TEST_REVOKED=1 forces the revoked outcome without any network (verifies the background deactivation path under xvfb).
   try {
     let revoked = null;
     if (testOverride('BLITZ_TEST_REVOKED')) {
@@ -4953,8 +4348,7 @@ async function checkRevokedInBackground(key) {
     }
     saveStore(); broadcast();
   } catch (e) {
-    // Any failure here must never touch the activation: the key stays
-    // active, the check just stays 'pending' and retries later.
+    // Any failure here must never touch the activation: the key stays active, the check just stays 'pending' and retries later.
     try { if (store.license && store.license.key === key && gen === licenseGen && store.license.revokedCheck === 'pending') { store.license.revokedCheck = 'unavailable'; saveStore(); broadcast(); } } catch (e2) { noteSwallowedError(e2); /* ignore */ }
   }
 }
@@ -4966,16 +4360,11 @@ let hwidRefreshTimer = null; // П26DX-230 TK07-0326
 let licenseValidateLastAt = 0;
 async function validateLicenseOnline(reason) { await keysReadyPromise; // ПК-230: проверка только после расшифровки сохранённого ключа (OTA-миграция), иначе lic.key ещё пуст
   const lic = store.license;
-  // DH2249-AL04: импортированная лицензия (keyId без ключа) — серверная проверка по ключу для неё недоступна: честно помечаем
-  // revokedCheck='unavailable' вместо вечного 'ok' с момента импорта.
+  // DH2249-AL04: импортированная лицензия (keyId без ключа) — серверная проверка по ключу для неё недоступна: честно помечаем revokedCheck='unavailable' вместо вечного 'ok' с момента импорта.
   const licIdentity = lic && (lic.key || (lic.serverImported && lic.keyId));
-  // CG03-230: восстанавливаемые жёсткие статусы (frozen/expired/
-  // bound/not_active/…) продолжают проверяться онлайн: разморозка,
-  // продление и освобождение seat возвращают PRO сами. Отозванный
-  // ключ (revoked) не перепроверяется — tombstone.
+  // CG03-230: восстанавливаемые жёсткие статусы (frozen/expired/ bound/not_active/…) продолжают проверяться онлайн: разморозка, продление и освобождение seat возвращают PRO сами. Отозванный ключ (revoked) не перепроверяется — tombstone.
   const licStatus = lic && typeof lic.status === 'string' ? lic.status.trim().toLowerCase() : null;
-  // ПDH0024D16-SG03: ключ без status (частичная запись) перепроверяется
-  // онлайн и heal-ится, а не запирается навсегда; revoked — tombstone.
+  // ПDH0024D16-SG03: ключ без status (частичная запись) перепроверяется онлайн и heal-ится, а не запирается навсегда; revoked — tombstone.
   const licRecheckable = licStatus === 'active' || licStatus === null || licStatus === '' ||
     (Pr228.LICENSE_HARD_REASONS.includes(licStatus) && !Pr228.LICENSE_REVOKED_REASONS.includes(licStatus));
   if (!lic || !licIdentity || !licRecheckable || lic.revokedCheck === 'revoked') return null; // ПDH0024D16-SG03 tombstone цел
@@ -5003,8 +4392,7 @@ async function validateLicenseOnline(reason) { await keysReadyPromise; // ПК-2
       const outcome = Pr228.licenseOutcomeFromChecks(revoked, server);
       if (server && server.pro === true && outcome.kind === 'ok') { outcome.expiresAt = server.keyExpiresAt; outcome.keyExpiresAt = outcome.expiresAt; } // П24BA-MC04
       if (!store.license || store.license.key !== key || gen !== licenseGen) return null; // ключ/поколение сменили
-      // П24BI-NB03: токен и якорь пишутся только после проверки
-      // поколения/ключа — поздний ok после деактивации не воскрешает токен.
+      // П24BI-NB03: токен и якорь пишутся только после проверки поколения/ключа — поздний ok после деактивации не воскрешает токен.
       if (server && server.pro === true) {
         acceptLicenseServerTime(server.serverTime);
         if (server.token) { try { await persistServerLicenseToken(server.token); } catch (e) { noteSwallowedError(e); /* токен в памяти */ } }
@@ -5016,12 +4404,10 @@ async function validateLicenseOnline(reason) { await keysReadyPromise; // ПК-2
       if (server && applied.license && Number.isSafeInteger(server.seatLimit)) applied.license.seatLimit = server.seatLimit;
       if (server) noteServerResetsLeft230(server.resetsLeft, key); // П25DH-RS03 периодическая валидация обновляет остаток
       setStoreField('license', applied.license);
-      // DH1544-JL08: успешная онлайн-валидация чистит старое красное
-      // сообщение активации (ключ разморозили — ошибка не висит рядом).
+      // DH1544-JL08: успешная онлайн-валидация чистит старое красное сообщение активации (ключ разморозили — ошибка не висит рядом).
       if (applied.pro === true && store.activationMsg && store.activationMsg.kind === 'error') setStoreField('activationMsg', null);
       if (applied.revoked || applied.hard) {
-        // CG02/CG03-230: любой жёсткий вердикт сервера сносит токен,
-        // не только revoked; сообщение — по настоящей причине.
+        // CG02/CG03-230: любой жёсткий вердикт сервера сносит токен, не только revoked; сообщение — по настоящей причине.
         try { await persistServerLicenseToken(null); } catch (e) { noteSwallowedError(e); /* PRO уже снят статусом */ }
         setStoreField('activationMsg', { text: applied.message, kind: 'error', at: new Date().toISOString() });
         try { console.log('[license] PRO снят онлайн-проверкой: ' + (outcome.reason || outcome.kind)); } catch (e) { noteSwallowedError(e);}
@@ -5040,8 +4426,7 @@ function startLicenseValidation() {
   validateLicenseOnline('startup').catch((e) => { noteSwallowedError(e); });
   licenseValidateTimer = setInterval(() => { if (quitting || screenLocked) return; if (!anyVisibleWindow230() && !backgroundWorkDue230(lastBackgroundLicenseAt230)) return; lastBackgroundLicenseAt230 = Date.now(); validateLicenseOnline('interval').catch((e) => { noteSwallowedError(e); }); }, LICENSE_VALIDATE_INTERVAL_MS); // DH1029D16-ZAY04 в трее/на батарее редко, tombstone цел
   if (licenseValidateTimer.unref) licenseValidateTimer.unref();
-  // П26DX-230 TK05-0326: триал перепроверяется периодически, не только при
-  // запуске — отозванный/истёкший триал в долгой сессии не живёт вечно.
+  // П26DX-230 TK05-0326: триал перепроверяется периодически, не только при запуске — отозванный/истёкший триал в долгой сессии не живёт вечно.
   trialValidateTimer = setInterval(() => {
     if (quitting || screenLocked || licenseChangeInFlight) return; // П27GA-XD01
     if (!anyVisibleWindow230() && powerState === 'battery') return; // DH1029D16-ZAY04 триал на батарее в трее ждёт показа/AC
@@ -5050,9 +4435,7 @@ function startLicenseValidation() {
     TrialClient.checkTrial(trialDeps()).then(() => broadcast()).catch((e) => { noteSwallowedError(e); });
   }, 6 * 3600000);
   if (trialValidateTimer.unref) trialValidateTimer.unref();
-  // П26DX-230 TK07-0326: отпечаток железа освежается ежечасно (смена железа
-  // в долгой сессии видна без перезапуска); guard внутри — только при
-  // существующей лицензии/триале.
+  // П26DX-230 TK07-0326: отпечаток железа освежается ежечасно (смена железа в долгой сессии видна без перезапуска); guard внутри — только при существующей лицензии/триале.
   hwidRefreshTimer = setInterval(() => { if (quitting || screenLocked) return; if (!anyVisibleWindow230() && powerState === 'battery') return; refreshHwidFingerprint(true).catch((e) => { noteSwallowedError(e); }); }, 3600000); // DH1029D16-ZAY04 // П27GA-XD01
   if (hwidRefreshTimer.unref) hwidRefreshTimer.unref();
 }
@@ -5066,15 +4449,13 @@ async function deactivateLicense() {
   licenseChangeInFlight = true;
   licenseGen += 1;
   try {
-  // Серверные лицензии v2 (поток 7): при включённом флаге сначала
-  // отвязка на сервере (тратит 1 из 2 сбросов за 12 месяцев) П28NW28-NW05, потом локальная очистка.
+  // Серверные лицензии v2 (поток 7): при включённом флаге сначала отвязка на сервере (тратит 1 из 2 сбросов за 12 месяцев) П28NW28-NW05, потом локальная очистка.
   let serverOk = true;
   let serverDeactivateReason = null; // П24BI-NB05
   let serverDeactivationDoneReason = null; // П25CE-OS06: причина завершённой сервером отвязки
   let serverDeactivateMsg = null; // DH2059-J: честная причина сервера покупателю
   const hadLicenseKey = !!(store.license?.key);
-  // DH2249-AL04: импорт keyId-only — серверная отвязка без ключа
-  // недоступна, serverOk по умолчанию true врал про освобождённый seat.
+  // DH2249-AL04: импорт keyId-only — серверная отвязка без ключа недоступна, serverOk по умолчанию true врал про освобождённый seat.
   const hadImportedOnly = !hadLicenseKey && !!(store.license?.serverImported && store.license.keyId);
   if (!hadLicenseKey && !hadImportedOnly) {
     // DH1634-KP07: деактивировать нечего — честный отказ, не «успех».
@@ -5090,16 +4471,11 @@ async function deactivateLicense() {
       const fp = await getServerFingerprint();
       const r = await serverLicense.deactivateViaServer(serverLicenseDeps(), store.license.key, fp);
       serverOk = !!(r && r.ok === true);
-      // П25CE-OS01: причина сохраняется и при успехе — already_deactivated
-      // означает, что отвязка уже была выполнена раньше и второй
-      // локальный сброс привязки списывать нельзя.
+      // П25CE-OS01: причина сохраняется и при успехе — already_deactivated означает, что отвязка уже была выполнена раньше и второй локальный сброс привязки списывать нельзя.
       if (r && typeof r.reason === 'string') serverDeactivateReason = r.reason;
       if (r) noteServerResetsLeft230(r.resetsLeft, store.license?.key); // П25CL-PO07 + П25DH-RS03
       if (!serverOk && r && typeof r.message === 'string' && r.message) serverDeactivateMsg = r.message;
-      // П25CE-OS06: token_remove_failed называется своим именем.
-      // Сервер отвязку подтвердил — это подтверждённая отвязка со
-      // списанием сброса (кроме already_deactivated), а не «сервер
-      // не подтвердил»; локальный токен ниже чистится ещё раз.
+      // П25CE-OS06: token_remove_failed называется своим именем. Сервер отвязку подтвердил — это подтверждённая отвязка со списанием сброса (кроме already_deactivated), а не «сервер не подтвердил»; локальный токен ниже чистится ещё раз.
       if (r && r.reason === 'token_remove_failed') {
         if (r.serverDeactivated === true) {
           serverOk = true;
@@ -5111,10 +4487,7 @@ async function deactivateLicense() {
       }
     } catch (e) { serverOk = false; noteSwallowedError(e); }
   }
-  // П24BI-NB05 + П25CE-OS06: повторяемые причины («подождите» и
-  // weak_fingerprint — перезапуск может починить чтение железа):
-  // запись ключа сохраняется, повтор серверной отвязки возможен;
-  // удаление единственного носителя ключа запирало seat на сервере.
+  // П24BI-NB05 + П25CE-OS06: повторяемые причины («подождите» и weak_fingerprint — перезапуск может починить чтение железа): запись ключа сохраняется, повтор серверной отвязки возможен; удаление единственного носителя ключа запирало seat на сервере.
   if (hadLicenseKey && !serverOk && (serverDeactivateReason === 'rate_limited' || serverDeactivateReason === 'weak_fingerprint' || serverDeactivateReason === 'turnstile_failed' || serverDeactivateReason === 'server_not_configured' || serverDeactivateReason === 'resets_exhausted')) { /* DH1806D16-ZGF01 seat остался на этом ПК: запись и токен сохраняются */
     const retryMsg = serverDeactivateReason === 'resets_exhausted'
       ? 'Перенос недоступен: бесплатные сбросы привязки за последние 12 месяцев исчерпаны. Лицензия на этом ПК сохранена — напишите продавцу, если нужен перенос.'
@@ -5129,25 +4502,18 @@ async function deactivateLicense() {
     saveStore(); broadcast();
     return { ok: false, reason: serverDeactivateReason, retryable: true, message: retryMsg };
   }
-  // CJ04a: локальное удаление возможно всегда (revoked/expired/offline не запирают покупателя); честно предупреждаем, что seat на сервере
-  // мог остаться привязан, если сервер не подтвердил. CJ27: счётчик сбросов — при любом статусе ключа, не только active. DH2249-AL09:
-  // локальный сброс списывается только при подтверждённой сервером отвязке, а не при любом hadLicenseKey.
-  // П25CE-OS01: already_deactivated (в том числе внутри
-  // token_remove_failed) второй сброс не списывает — переноса не было.
+  // CJ04a: локальное удаление возможно всегда (revoked/expired/offline не запирают покупателя); честно предупреждаем, что seat на сервере мог остаться привязан, если сервер не подтвердил. CJ27: счётчик сбросов — при любом статусе ключа, не только active. DH2249-AL09: локальный сброс списывается только при подтверждённой сервером отвязке, а не при любом hadLicenseKey. П25CE-OS01: already_deactivated (в том числе внутри token_remove_failed) второй сброс не списывает — переноса не было.
   if (hadLicenseKey && serverOk && serverDeactivateReason !== 'already_deactivated' && serverDeactivationDoneReason !== 'already_deactivated') {
     try { setStoreField('licenseResets', hwidLicense.recordReset(store.licenseResets || [], licenseNowEff(), licenseKeyHash230(store.license.key)).log /* DH1806D16-ZGF02 запись с keyHash ключа */); } catch (e) { noteSwallowedError(e); /* счётчик не блокирует деактивацию */ }
   }
-  // П25CU-QM03: licenseTombstone переживает деактивацию без подтверждения
-  // сервера (localFallbackAnchor с первым якорем grace); подтверждённая
-  // сервером отвязка надгробие того же ключа снимает.
+  // П25CU-QM03: licenseTombstone переживает деактивацию без подтверждения сервера (localFallbackAnchor с первым якорем grace); подтверждённая сервером отвязка надгробие того же ключа снимает.
   if (hadLicenseKey && store.license?.key) {
     const serverConfirmed230 = serverOk && serverLicense.USE_SERVER_LICENSE;
     if (serverConfirmed230) {
       if (localFallbackAnchor230(store.license.key)) setStoreField('licenseTombstone', null);
       setStoreField('legacyFallbackBudget', null); // П28JQ KB01: подтверждённая отвязка снимает бюджет
     } else {
-      // П28JQ KB01: без подтверждения сервера бюджет ПК сохраняется
-      // от прежней записи — удаление ключа ротацию не открывает.
+      // П28JQ KB01: без подтверждения сервера бюджет ПК сохраняется от прежней записи — удаление ключа ротацию не открывает.
       if (store.license.hwidComponents) setStoreField('legacyFallbackBudget', licenseFallback230.mergeBudget(store.legacyFallbackBudget, store.license.hwidComponents, serverLicense.parseServerTsMs(store.license.activatedAt), licenseNowEff()) /* П28NK28 (NK07) */);
       const prevAnchor = localFallbackAnchor230(store.license.key);
       setStoreField('licenseTombstone', {
@@ -5185,8 +4551,7 @@ let shutdownQuittingTimer = null; // П29SN29-SN04 отменённый shutdown
 let shutdownMarkerSnapshotWF = null; // ПDH0609D16-WF04 снимок маркера до чистого выхода shutdown/session-end
 const captureShutdownMarkerWF = () => { if (!shutdownMarkerSnapshotWF) { try { const m = readCrashMarker(); shutdownMarkerSnapshotWF = { cleanExit: m.cleanExit === true, unstableBoots: m.unstableBoots }; } catch (e) { noteSwallowedError(e); } } };
 const armShutdownQuittingResetSN = () => { if (shutdownQuittingTimer) clearTimeout(shutdownQuittingTimer); shutdownQuittingTimer = setTimeout(() => { shutdownQuittingTimer = null; if (!realQuitStarted) { quitting = false; if (shutdownMarkerSnapshotWF) { try { const m = readCrashMarker(); m.cleanExit = shutdownMarkerSnapshotWF.cleanExit; m.unstableBoots = shutdownMarkerSnapshotWF.unstableBoots; writeCrashMarker(m); } catch (e) { noteSwallowedError(e); } shutdownMarkerSnapshotWF = null; } } }, 15000); if (shutdownQuittingTimer.unref) shutdownQuittingTimer.unref(); }; // ПDH0609D16-WF04 отменённое завершение откатывает маркер чистого выхода
-// П27ET-VM06: завершение сессии Windows — на каждое живое окно, не
-// только главное: виджет без главного окна тоже флашит store.
+// П27ET-VM06: завершение сессии Windows — на каждое живое окно, не только главное: виджет без главного окна тоже флашит store.
 function attachSessionEndHandlers(win) {
   if (!win || win.isDestroyed()) return;
   const onQuery = () => { try { quitting = true; if (flushBoundsSave) flushBoundsSave(); flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); }
@@ -5197,8 +4562,7 @@ function attachSessionEndHandlers(win) {
   win.on('query-session-end', onQuery);
   win.on('session-end', () => { armShutdownQuittingResetSN(); captureShutdownMarkerWF(); try { quitting = true; if (flushBoundsSave) flushBoundsSave(); try { writeCrashMarker(Stability.markCleanExit(readCrashMarker())); } catch (e2) { noteSwallowedError(e2); } flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); } }); // П29PJ29-PJ06 + П29SN29-SN04 session-end тем же классом, сброс при отмене
 }
-// П27ET-VM07: SIGTERM/SIGINT — синхронный flush + маркер чистого
-// выхода, иначе debounce-запись теряется и старт считается крашем.
+// П27ET-VM07: SIGTERM/SIGINT — синхронный flush + маркер чистого выхода, иначе debounce-запись теряется и старт считается крашем.
 let signalExitStarted = false;
 function onSignalExit(code) {
     if (signalExitStarted) return; signalExitStarted = true;
@@ -5216,11 +4580,7 @@ let widgetAutoShown = false; // 2.2.7 (п.1): виджет показан авт
 let widgetAutoView = null, widgetAutoViewTimer = null; // ПН-3: временный автовид «После боя» (только память, не store)
 function clearWidgetAutoView() { widgetAutoView = null; if (widgetAutoViewTimer) { clearTimeout(widgetAutoViewTimer); widgetAutoViewTimer = null; } }
 function setWidgetAutoView(v) { clearWidgetAutoView(); if (!WidgetReliability.autoSwitchAllowed(store.settings)) return false; if (!WidgetExtras.enabledWidgetViews(store.settings).includes(v)) return false; /* П25BY-OC03: авто-вид выключен — не ставим */ widgetAutoView = v; widgetAutoViewTimer = setTimeout(() => { widgetAutoView = null; widgetAutoViewTimer = null; broadcast(); }, WidgetReliability.AUTO_VIEW_MS); if (widgetAutoViewTimer.unref) widgetAutoViewTimer.unref(); broadcast(); return true; }
-// 2.2.6: последний размер контента виджета в CSS-пикселях, как его измерил рендерер (reportWidgetHeight/reportWidgetWidth). Окно виджета
-// живёт в DIP, а контент — в CSS-пикселях при zoomFactor=scale, поэтому физический размер = CSS * scale. Раньше applyWidgetSettings считал
-// высоту от текущего размера окна (max(48,curH)*sc) и при каждом вызове умножал уже умноженное (48→72→108→162… при 1.5x), а обработчики
-// widget-height/widget-width ставили CSS-пиксели как DIP — зуммированный контент обрезался (панель настроек 780px при 1.5x получала 780 DIP
-// вместо 1170).
+// 2.2.6: последний размер контента виджета в CSS-пикселях, как его измерил рендерер (reportWidgetHeight/reportWidgetWidth). Окно виджета живёт в DIP, а контент — в CSS-пикселях при zoomFactor=scale, поэтому физический размер = CSS * scale. Раньше applyWidgetSettings считал высоту от текущего размера окна (max(48,curH)*sc) и при каждом вызове умножал уже умноженное (48→72→108→162… при 1.5x), а обработчики widget-height/widget-width ставили CSS-пиксели как DIP — зуммированный контент обрезался (панель настроек 780px при 1.5x получала 780 DIP вместо 1170).
 let lastWidgetCssH = WidgetLayoutCore.WIDGET_INITIAL_H, lastWidgetCssW = null; let lastWidgetCssHReported = false; // ПDH0126D16-TA05 начальная высота до первого отчёта рендерера, не пол 48
 let lastWidgetDockCssW = null; // ширина дока с открытым меню (отчёт рендерера), база — widgetDockBaseSize
 let lastWidgetDockCssH = null; let lastWidgetDockCssHReported = false; // высота дока отдельно от полной плашки: переключение режима чужую высоту не применяет
@@ -5236,10 +4596,7 @@ function noteWidgetPointerMeta(meta) {
     saveStore();
   }
 }
-// 2.1.8 OTA FIX: electron-updater's quitAndInstall() ends with app.quit(), and app.quit() emits 'before-quit' BEFORE any window 'close'
-// handler runs. 2.1.7 never set `quitting` on that path (only the tray «Выйти» menu did), so the main window's close handler vetoed the
-// quit, the app only hid to the tray, and the NSIS installer never ran — exactly the user's 2.1.6 -> 2.1.7 symptom. Setting quitting here
-// makes every quit path (updater, tray, Alt+F4, OS) close the windows for real.
+// 2.1.8 OTA FIX: electron-updater's quitAndInstall() ends with app.quit(), and app.quit() emits 'before-quit' BEFORE any window 'close' handler runs. 2.1.7 never set `quitting` on that path (only the tray «Выйти» menu did), so the main window's close handler vetoed the quit, the app only hid to the tray, and the NSIS installer never ran — exactly the user's 2.1.6 -> 2.1.7 symptom. Setting quitting here makes every quit path (updater, tray, Alt+F4, OS) close the windows for real.
 let saveFlushOnQuitDone = false;
 let quitFlushCompleted = false;
 let quitFlushInFlight = false; // DH11
@@ -5247,14 +4604,9 @@ let installerQuitCancelled = false; // П24AZ-MA01: ранний exit устан
 app.on('before-quit', (e) => {
   quitting = true; realQuitStarted = true;
   try { autoRefreshScheduler.stop(); } catch (e2) { noteSwallowedError(e2); } // П27FY-WK01: автоцикл не стартует поверх асинхронного flush выхода (до 15 с)
-  // DH12: геометрия окна флашится до проверки dirty, а не теряется
-  // с debounce-таймером при быстром выходе.
+  // DH12: геометрия окна флашится до проверки dirty, а не теряется с debounce-таймером при быстром выходе.
   try { if (boundsSaveTimer) { clearTimeout(boundsSaveTimer); boundsSaveTimer = null; if (flushBoundsSave) flushBoundsSave(); } } catch (e2) { noteSwallowedError(e2); } try { if (saveSettingsBoundsOnQuit) saveSettingsBoundsOnQuit(); } catch (e2) { noteSwallowedError(e2); } try { saveWidgetPos(); } catch (e2) { noteSwallowedError(e2); } /* ПDH0509D16-VQ02 выход флашит все три геометрии */
-  // 2.2.6 (D-M1, п.280): перед выходом — дождаться отложенной записи store.json, иначе последние изменения потеряются. Повторный
-  // before-quit после нашего preventDefault+flush проходит сразу; каждый НОВЫЙ quit заново проверяет flush: отменённый shutdown не должен
-  // съедать сброс следующего выхода. Маркер чистого выхода пишется ПОСЛЕ flush, а не до него. ПО-230: страховка 15 с (медленный
-  // диск/антивирус), а не 3 с; даже если она сработает, will-quit делает синхронный flush — запись в полёте не теряется и не обрезает
-  // store.json.
+  // 2.2.6 (D-M1, п.280): перед выходом — дождаться отложенной записи store.json, иначе последние изменения потеряются. Повторный before-quit после нашего preventDefault+flush проходит сразу; каждый НОВЫЙ quit заново проверяет flush: отменённый shutdown не должен съедать сброс следующего выхода. Маркер чистого выхода пишется ПОСЛЕ flush, а не до него. ПО-230: страховка 15 с (медленный диск/антивирус), а не 3 с; даже если она сработает, will-quit делает синхронный flush — запись в полёте не теряется и не обрезает store.json.
   if (quitFlushCompleted) {
     quitFlushCompleted = false;
     saveFlushOnQuitDone = true;
@@ -5282,8 +4634,7 @@ app.on('before-quit', (e) => {
 app.on('will-quit', () => { // 2.2.6: снять хоткеи, остановить вотчер игры и Discord, завершить OCR-движок
   // П27ET-VM05: вооружённый relaunch исполняется здесь, один раз.
   if (relaunchArmed && relaunchPendingArgs) { const relaunchArgs = relaunchPendingArgs; relaunchArmed = false; relaunchPendingArgs = null; try { app.relaunch({ args: relaunchArgs }); } catch (e) { noteSwallowedError(e); } }
-  // ПО-230: последний синхронный сброс store свежим состоянием —
-  // страховка от зависшей асинхронной записи в before-quit.
+  // ПО-230: последний синхронный сброс store свежим состоянием — страховка от зависшей асинхронной записи в before-quit.
   try { flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); }
   // П23BR-GF03: lock освобождаем максимально поздно — после flush.
   if (globalThis.__blitzRelaunchLockRelease) { globalThis.__blitzRelaunchLockRelease = false; try { app.releaseSingleInstanceLock(); } catch (e) { noteSwallowedError(e); } }
@@ -5302,16 +4653,8 @@ app.on('will-quit', () => { // 2.2.6: снять хоткеи, останови�
   try { ReplayImport230.shutdownPool().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); }
 });
 let lastApiFetch = 0, apiInFlight = false, statsPendingForce = false, statsPendingForceGen = -1, /* П25CV-QP01 очередь ручного force */ updateDownloading = false, apiInFlightSince = 0, refreshGen = 0, pollFailure = null; // СВЕЖЕСТЬ230: видимый отказ опроса + watchdog зависшего fetch
-// ---------- How often stats are refreshed (2.1.7, выбор интервала — 2.1.10) ----------
-// Wargaming does NOT publish an exact refresh rate for account statistics (the Developer Room guide has a "Cache" section but no number;
-// the FTR architecture article says the dossier is exported after every battle, so the underlying data moves per battle, but the PUBLIC API
-// serves cached data). Third-party stats sites cache account/info for 10-15 minutes (statbits: 600 s, wows-numbers: 15 min). Polling every
-// 5 s therefore cannot show anything new — it only burns the 10 req/s standalone limit and can trip REQUEST_LIMIT_EXCEEDED. We poll once a
-// minute by default: fast enough to catch a finished battle within a minute, slow enough to never hit the limit. The UI also shows WG's own
-// updated_at (when the server last refreshed this account) so the user can see whether the data is fresh. Manual "Обновить" bypasses the
-// throttle. 2.1.10: the interval is a setting (30 s / 1 min / 2 min / 5 min / manually). 0 = manual only: no automatic timer, refresh
-// happens only on the «Обновить» button. The choice is remembered in settings.refreshIntervalMs and applied immediately (the timer is
-// re-scheduled in save-settings). Throttles still floor at 30 s so an automatic tick can never hammer the API faster than that.
+// ------ How often stats are refreshed (2.1.7, выбор интервала — 2.1.10) ------ Wargaming does NOT publish an exact refresh rate for account statistics (the Developer Room guide has a "Cache" section but no number; the FTR architecture article says the dossier is exported after every battle, so the underlying data moves per battle, but the PUBLIC API serves cached data). Third-party stats sites cache account/info for 10-15 minutes (statbits: 600 s, wows-numbers: 15 min). Polling every 5 s therefore cannot show anything new — it only burns the 10 req/s standalone limit and can trip REQUEST_LIMIT_EXCEEDED. We poll once a minute by default: fast enough to catch a finished battle within a minute, slow enough to never hit the limit. The UI also shows WG's own
+// updated_at (when the server last refreshed this account) so the user can see whether the data is fresh. Manual "Обновить" bypasses the throttle. 2.1.10: the interval is a setting (30 s / 1 min / 2 min / 5 min / manually). 0 = manual only: no automatic timer, refresh happens only on the «Обновить» button. The choice is remembered in settings.refreshIntervalMs and applied immediately (the timer is re-scheduled in save-settings). Throttles still floor at 30 s so an automatic tick can never hammer the API faster than that.
 function refreshIntervalMs() {
   const v = (store.settings?.refreshIntervalMs);
   return REFRESH_INTERVALS.includes(v) ? v : 1000; // ПJ-АПД230: нет/битый интервал — 1000, не 5000
@@ -5320,20 +4663,16 @@ function refreshIntervalLabel() {
   const v = refreshIntervalMs();
   return v === 0 ? 'вручную' : v === 1000 ? '1 секунда' : v === 5000 ? '5 секунд' : v === 30000 ? '30 секунд' : v === 120000 ? '2 минуты' : v === 300000 ? '5 минут' : '1 минута';
 }
-// Throttle floor for automatic (non-forced) refreshes: in manual mode
-// there is no timer at all, but a stray auto call still waits 30 s.
+// Throttle floor for automatic (non-forced) refreshes: in manual mode there is no timer at all, but a stray auto call still waits 30 s.
 function currentRefreshMs() { const v = refreshIntervalMs(); return v === 0 ? 30000 : v; }
 let refreshTimer = null;
 let screenLocked = false; // ED02-230: блокировка экрана ставит фоновую работу на паузу
 let powerSuspended = false; let powerSuspendedWasLocked = false; let powerWakeGraceTimer = null; function clearPowerWakeGraceWF() { if (powerWakeGraceTimer) { clearTimeout(powerWakeGraceTimer); powerWakeGraceTimer = null; } } // ПDH0609D16-WF01 сон без lock-screen: resume не ведёт работу за экраном входа
 let powerState = 'unknown'; // ED04-230: честное поле питания в состоянии, без мёртвого broadcast
-// 2.2.5 (п.101/281): независимые обновления цикла — параллельно через Promise.allSettled (было три вызова без await и без замера). Замер
-// цикла — в lastRefreshCycleMs (состояние, для UI/диагностики). При лимите WG автообновление ставится на паузу до autoRefreshPausedUntil.
+// 2.2.5 (п.101/281): независимые обновления цикла — параллельно через Promise.allSettled (было три вызова без await и без замера). Замер цикла — в lastRefreshCycleMs (состояние, для UI/диагностики). При лимите WG автообновление ставится на паузу до autoRefreshPausedUntil.
 let lastRefreshCycleMs = null;
 let autoRefreshPausedUntil = 0;
-// 2.2.7 (пакет 6г): main — единственный хозяин расписания автообновления; планировщик хранит дедлайн nextAutoRefreshAt, UI считает отсчёт
-// от него, а не декрементом тиков (Chromium душит таймеры скрытого окна). Дедлайн уходит в getState() и лёгким событием при каждом
-// перепланировании.
+// 2.2.7 (пакет 6г): main — единственный хозяин расписания автообновления; планировщик хранит дедлайн nextAutoRefreshAt, UI считает отсчёт от него, а не декрементом тиков (Chromium душит таймеры скрытого окна). Дедлайн уходит в getState() и лёгким событием при каждом перепланировании.
 let nextAutoRefreshAt = null;
 function sendAutoRefreshDeadline() {
   const payload = { nextAutoRefreshAt: nextAutoRefreshAt, refreshIntervalMs: refreshIntervalMs() };
@@ -5347,20 +4686,16 @@ const autoRefreshScheduler = AutoRefresh.createScheduler({
   onTick: () => {
     if (quitting) return; // П27FY-WK01: автотик во время выхода store поверх flush не пишет и цикл не воскрешает
     if (screenLocked) return; // ED02-230: при блокировке WG не опрашиваем, unlock перепланирует
-    // DH1029D16-ZAY01/ZAY02: без видимого окна и без потребителя попапа/
-    // уведомления/Discord WG не опрашиваем; попап на батарее — пол 30 с.
+    // DH1029D16-ZAY01/ZAY02: без видимого окна и без потребителя попапа/ уведомления/Discord WG не опрашиваем; попап на батарее — пол 30 с.
     const anyVisible230 = anyVisibleWindow230();
     const popupConsumer230 = !!(store.settings && (store.settings.battlePopups !== false || store.settings.notifyAfterBattle !== false || store.settings.ocrResultPopup === true || store.settings.discordEnabled === true));
     if (!anyVisible230 && !popupConsumer230) { scheduleAutoRefresh(); return; }
     if (!anyVisible230 && powerState === 'battery' && lastAutoTickAt230 && Date.now() - lastAutoTickAt230 >= 0 && Date.now() - lastAutoTickAt230 < 30000) { scheduleAutoRefresh(); return; }
     lastAutoTickAt230 = Date.now();
-    // Пауза после лимита WG могла включиться уже после планирования этого цикла: перепланируем ровно на конец паузы (отсчёт честно
-    // показывает паузу), сам цикл не запускаем.
+    // Пауза после лимита WG могла включиться уже после планирования этого цикла: перепланируем ровно на конец паузы (отсчёт честно показывает паузу), сам цикл не запускаем.
     if (autoRefreshPausedUntil > Date.now() + 300000) autoRefreshPausedUntil = Date.now() + 300000; // П27FA-VR01 откат часов: пауза чинится в значении, кап производителя 5 минут
     if (Date.now() < Math.min(autoRefreshPausedUntil, Date.now() + 300000)) { scheduleAutoRefresh(); return; }
-    // ПDH0846-BZ01 (useful №1219/1221): запланированный backoff-повтор —
-    // единственный слой повторов, автотик его не обходит; net.isOnline()===false
-    // — сильный признак офлайна (true ничего не доказывает, вердикт по запросу).
+    // ПDH0846-BZ01 (useful №1219/1221): запланированный backoff-повтор — единственный слой повторов, автотик его не обходит; net.isOnline()===false — сильный признак офлайна (true ничего не доказывает, вердикт по запросу).
     const retryAtMs = store.refreshRetryAt ? new Date(store.refreshRetryAt).getTime() : 0;
     if ((retryAtMs && Date.now() < Math.min(retryAtMs, Date.now() + 300000)) || (electronNet /* П29PI29-PI01 кап ожидания повтора у потребителя, как пауза VR01 */ && typeof electronNet.isOnline === 'function' && electronNet.isOnline() === false)) { scheduleAutoRefresh(); return; }
     // Ф50-B (buyer #39): userFixable отказ перепроверяется по backoff nextCheckAt, не каждую секунду.
@@ -5374,8 +4709,7 @@ const autoRefreshScheduler = AutoRefresh.createScheduler({
     });
   },
 });
-// (Пере)планирование: старт, смена интервала, ручное обновление,
-// страховка рендерера, пробуждение ПК. Ручной режим (0): таймера нет.
+// (Пере)планирование: старт, смена интервала, ручное обновление, страховка рендерера, пробуждение ПК. Ручной режим (0): таймера нет.
 function scheduleAutoRefresh() {
   if (quitting) return null; // П27FY-WK01: расписание во время выхода не воскрешаем (отмена выхода перепланирует явно)
   return autoRefreshScheduler.schedule(refreshIntervalMs(), autoRefreshPausedUntil);
@@ -5388,15 +4722,10 @@ let updateResultDialogOpen = false; function showUpdateCheckResult(r) { // DH051
   if (quitting || updateResultDialogOpen || !r) return; // П23AQ-DL03: диалог не всплывает посреди выхода
   if (mainWin && !mainWin.isDestroyed()) sendPush(mainWin, 'state', getState()); // DH0514-AW03
   const opts = r.update ? { type: 'info', title: 'Blitz Stats', message: trU('update.available').replace('{version}', r.update.version), detail: r.update.portable ? trU('update.portableDetail') : trU('update.detail') } : r.message ? { type: 'info', title: 'Blitz Stats', message: r.message } : null; if (!opts) return; updateResultDialogOpen = true;
-  // ПDH0339D16-UK08 (остаток П25CI-PE07): общий замок с файловыми
-  // диалогами — результат из трея не встаёт поверх экспорта/импорта;
-  // выход во время ожидания очереди диалог не воскрешает.
+  // ПDH0339D16-UK08 (остаток П25CI-PE07): общий замок с файловыми диалогами — результат из трея не встаёт поверх экспорта/импорта; выход во время ожидания очереди диалог не воскрешает.
   guardedMessageBox(() => (quitting ? { response: 1, canceled: true } : dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, opts))).catch((e) => { noteSwallowedError(e); }).finally(() => { updateResultDialogOpen = false; }); }
 
-// ---------- widget-v2 p.13: autostart (built-in setLoginItemSettings) ----------
-// No new dependency: Electron's own API. --hidden is honoured at startup (see startHidden / createMainWindow): the app starts minimised to
-// tray. Пакет 6д (находка 04:06): portable пишет реальный путь исходного .exe, а не %TEMP%; при запуске НЕТ слепого re-assert — читаем
-// состояние ОС и уважаем отключение в Windows (autostart.js: planReconcile); UI показывает эффективное состояние, а не store.
+// ------ widget-v2 p.13: autostart (built-in setLoginItemSettings) ------ No new dependency: Electron's own API. --hidden is honoured at startup (see startHidden / createMainWindow): the app starts minimised to tray. Пакет 6д (находка 04:06): portable пишет реальный путь исходного .exe, а не %TEMP%; при запуске НЕТ слепого re-assert — читаем состояние ОС и уважаем отключение в Windows (autostart.js: planReconcile); UI показывает эффективное состояние, а не store.
 let autostartOsCache = null; // { at, os, state } — os=null: не Windows/ошибка API
 function readAutostartOs(exePath) {
   if (process.platform !== 'win32' || !exePath) return null;
@@ -5419,8 +4748,7 @@ function autostartPlan() {
     exePath: exe.path || exe.hint,
     recordedPath: (store.settings?.autostartPath) || null
   });
-  // Portable без валидного пути: запись создать нельзя, план «on»
-  // был бы ложью — честное состояние с подсказкой пользователю.
+  // Portable без валидного пути: запись создать нельзя, план «on» был бы ложью — честное состояние с подсказкой пользователю.
   if (desired && !exe.path && plan.state !== 'disabled-in-windows') {
     plan.state = exe.source?.startsWith('portable') ? 'portable-missing' : 'path-invalid';
     plan.reason = exe.source || 'exe-path-invalid';
@@ -5429,8 +4757,7 @@ function autostartPlan() {
   const effectiveStateVQ08 = Autostart.effectiveState({ desired, explicitOff: !!(store.settings?.autostartExplicitOffAt), os: osState, exePath: exe.path || exe.hint, recordedPath: (store.settings?.autostartPath) || null }); plan.effectiveState = effectiveStateVQ08; const planStateZDB02 = plan.state; const cacheStateZDB02 = ['on', 'on-visible'].includes(effectiveStateVQ08) || ['on', 'on-visible', 'off'].includes(planStateZDB02) ? effectiveStateVQ08 : planStateZDB02; autostartOsCache = { at: Date.now(), os: osState, state: cacheStateZDB02, reason: plan.reason }; /* DH1304D16-ZDB02 живой старт старой копии не маскируется disabled-in-windows */
   return { exe, os: osState, plan };
 }
-// Эффективное состояние для UI/трея: 'on' | 'off' | 'disabled-in-windows' | 'unknown'. Кэш 10 с: broadcast частый, а отключение в Windows
-// при работающем приложении подхватится при следующем открытии настроек/трея, а не никогда.
+// Эффективное состояние для UI/трея: 'on' | 'off' | 'disabled-in-windows' | 'unknown'. Кэш 10 с: broadcast частый, а отключение в Windows при работающем приложении подхватится при следующем открытии настроек/трея, а не никогда.
 function autostartUiState() {
   if (!autostartOsCache || Date.now() - autostartOsCache.at > 10000 || Date.now() - autostartOsCache.at < 0) { // П29RW29-RW06 метка кэша из будущего после отката часов не протухает сама
     try { autostartPlan(); } catch (e) { noteSwallowedError(e); /* состояние останется прежним */ }
@@ -5444,8 +4771,7 @@ function autostartEffectiveOn() {
      пользователя отдельно отдаётся как autostartDesired. */
   return false;
 }
-// Явное действие пользователя (тогл в настройках/трее): всегда пишем его выбор — он старше отключения в Windows. После записи перечитываем
-// ОС: если Windows держит деактивацию, UI честно покажет «отключено в Windows», а не галочку-ложь.
+// Явное действие пользователя (тогл в настройках/трее): всегда пишем его выбор — он старше отключения в Windows. После записи перечитываем ОС: если Windows держит деактивацию, UI честно покажет «отключено в Windows», а не галочку-ложь.
 function applyAutostart() {
   const desired = !!(store.settings?.autostart);
   const exe = autostartExe();
@@ -5483,8 +4809,7 @@ function applyAutostart() {
     return false;
   }
 }
-// Запуск приложения: НЕ слепой re-assert. Пишем только когда план говорит (переезд пути, нормализация аргументов, legacy, уборка
-// деактивированного остатка при выключенной настройке); отключение в Windows не перекрываем никогда.
+// Запуск приложения: НЕ слепой re-assert. Пишем только когда план говорит (переезд пути, нормализация аргументов, legacy, уборка деактивированного остатка при выключенной настройке); отключение в Windows не перекрываем никогда.
 function reconcileAutostart() {
   if (BLITZ_E2E_MODE) return; // Ф45-B: автозапуск/реестр в e2e не трогаем
   try {
@@ -5496,12 +4821,10 @@ function reconcileAutostart() {
     if (plan.action === 'none') return plan;
     if (plan.action === 'write-on' && !exe.path) return plan;
     const before = autostartPlan();
-    // П24BH-MW03: уборка активных устаревших дублей по их путям;
-    // деактивированную в Windows запись текущего exe не трогаем.
+    // П24BH-MW03: уборка активных устаревших дублей по их путям; деактивированную в Windows запись текущего exe не трогаем.
     if (Array.isArray(plan.cleanupItems) && plan.cleanupItems.length) {
       for (const staleItem of plan.cleanupItems) app.setLoginItemSettings({ openAtLogin: false, path: staleItem.path, args: staleItem.args }); // П25CZ-RD05 аргументы самой записи
-      // П25CC-OM08: уборка устаревших не отменяет запись текущего пути,
-      // кроме disabled-in-windows (MW03: деактивацию текущего не трогаем).
+      // П25CC-OM08: уборка устаревших не отменяет запись текущего пути, кроме disabled-in-windows (MW03: деактивацию текущего не трогаем).
       /* П27IQ-ZI04: тот же класс в reconcile — write-off по записанному
          пути, write-on только по валидному; hint/temp не цель. */
       const writePath = exe.path || (plan.action === 'write-off' ? (store.settings?.autostartPath) || null : null);
@@ -5526,14 +4849,10 @@ function reconcileAutostart() {
   }
 }
 
-// ---------- System tray ----------
-// widget-v2 p.12/p.15: tray menu is rebuilt (refreshTrayMenu) so the
-// checkmarks always show the live state; quick actions, no new windows.
+// ------ System tray ------ widget-v2 p.12/p.15: tray menu is rebuilt (refreshTrayMenu) so the checkmarks always show the live state; quick actions, no new windows.
 function cycleWidgetView() {
   if (typeof quitting !== 'undefined' && quitting) return null; // П23BR-GF06: store поверх before-quit flush не пишем
-  // Пакет 4б (п.17): листаем только включённые виды (галочки сессии/ танков + выбор видов в панели) — раньше трей/хоткей заходили и в
-  // выключенные виды, а рендерер тут же откатывал на «Основной». ПАQ230: листаем от видимого (effective) вида, как рендерер wCycle, — во
-  // время автовида «После боя» следующий вид тот же, что по кнопке.
+  // Пакет 4б (п.17): листаем только включённые виды (галочки сессии/ танков + выбор видов в панели) — раньше трей/хоткей заходили и в выключенные виды, а рендерер тут же откатывал на «Основной». ПАQ230: листаем от видимого (effective) вида, как рендерер wCycle, — во время автовида «После боя» следующий вид тот же, что по кнопке.
   const cur = WidgetReliability.effectiveWidgetView(store.widgetView, widgetAutoView, store.settings);
   const next = WidgetExtras.nextWidgetView(cur, store.settings);
   clearWidgetAutoView(); setStoreField('widgetView', next); saveStore(); broadcast(); return next; // ПН-3: ручное листание отменяет автовид
@@ -5549,11 +4868,9 @@ function moveWidgetToNextDisplay() {
     const displays = screen.getAllDisplays();
     if (displays.length < 2 || !widgetWin || widgetWin.isDestroyed()) return false;
     const cur = widgetWin.getBounds();
-    // Текущий монитор — по центру окна (x И y): вертикальный стек
-    // мониторов по одному x классифицировался неверно.
+    // Текущий монитор — по центру окна (x И y): вертикальный стек мониторов по одному x классифицировался неверно.
     const cx = cur.x + cur.width / 2, cy = cur.y + cur.height / 2;
-    // Текущий монитор — по максимальному пересечению окна с bounds:
-    // центр в дыре между мониторами не подставляет первый дисплей.
+    // Текущий монитор — по максимальному пересечению окна с bounds: центр в дыре между мониторами не подставляет первый дисплей.
     let idx = -1; let bestOverlapXH = 0;
     displays.forEach((d, i) => {
       const ow = Math.min(cur.x + cur.width, d.bounds.x + d.bounds.width) - Math.max(cur.x, d.bounds.x);
@@ -5603,15 +4920,11 @@ function trayRefreshWithFeedbackZO() {
   }).catch((e) => noteSwallowedError(e));
 }
 function buildTrayMenu() {
-  // EC12-230: во время выхода меню трея неактивно (клики не создают окна и не пишут store посреди before-quit flush); один
-  // buildFromTemplate на всё меню трея (ПР3: меню-бара нет, шаблон только для трея). ПBJ4-230: меню трея по языку UI через
-  // SectionA.translate («Показать Blitz Stats» / Show Blitz Stats / Показати Blitz Stats).
+  // EC12-230: во время выхода меню трея неактивно (клики не создают окна и не пишут store посреди before-quit flush); один buildFromTemplate на всё меню трея (ПР3: меню-бара нет, шаблон только для трея). ПBJ4-230: меню трея по языку UI через SectionA.translate («Показать Blitz Stats» / Show Blitz Stats / Показати Blitz Stats).
   const s = (store?.settings) || {};
-  // П27HC-XQ02: обновление без аккаунта/триала честно выключено с
-  // причиной в подписи (класс QR04), а не молча ничего не делает.
+  // П27HC-XQ02: обновление без аккаунта/триала честно выключено с причиной в подписи (класс QR04), а не молча ничего не делает.
   const refreshWhy = (() => { try { const lic = licenseState(); if (!lic.activated && !lic.trialProAllowed) return 'tray.refreshTrialExpired'; } catch (e) { noteSwallowedError(e); } if (!store.account) return 'tray.refreshNoAccount'; const apiKeyZO = store.settings && typeof store.settings.apiKey === 'string' ? store.settings.apiKey.trim() : ''; return apiKeyZO ? '' : 'tray.refreshNoKey'; })(); /* DH0846D16-ZO04 отсутствие ключа — названная причина, как аккаунт и триал */
-  // П27HC-XQ01: желаемое включено, эффективное нет — клик по снятой
-  // галочке повторяет включение, отмена желания — отдельным пунктом.
+  // П27HC-XQ01: желаемое включено, эффективное нет — клик по снятой галочке повторяет включение, отмена желания — отдельным пунктом.
   const autostartDiverged = s.autostart === true && !autostartEffectiveOn();
   return Menu.buildFromTemplate(quitting ? [{ label: 'Blitz Stats', enabled: false }] : [
     { label: SectionA.translate(uiLang(), 'tray.show'), click: () => { if (quitting) return; cancelPendingTrayClickPJ(); /* П29PJ29-PJ04 */ if (widgetMode) setWidgetMode(false); if (!mainWin || mainWin.isDestroyed()) createMainWindow(); if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } } },
@@ -5638,11 +4951,7 @@ function buildTrayMenu() {
 function trayTooltipText() {
   const tr = (k) => SectionA.translate(uiLang(), k); // BP02
   if (!store.account) return 'Blitz Stats — ' + tr('tray.noAccount');
-  // П23AQ-DL12: ник чистится от управляющих символов и режется по
-  // кодовым точкам — длинный/битый ник не вытесняет винрейт за предел
-  // подсказки Windows и не ломает её переводом строки.
-  // П28LU28-LX06: bidi/невидимки (Cf: U+202E, U+200B, U+2066, U+FEFF)
-  // в подсказку не проходят, объектный ник не печатается [object Object].
+  // П23AQ-DL12: ник чистится от управляющих символов и режется по кодовым точкам — длинный/битый ник не вытесняет винрейт за предел подсказки Windows и не ломает её переводом строки. П28LU28-LX06: bidi/невидимки (Cf: U+202E, U+200B, U+2066, U+FEFF) в подсказку не проходят, объектный ник не печатается [object Object].
   const rawNick = typeof store.account.nickname === 'string' || typeof store.account.nickname === 'number' ? String(store.account.nickname) : '';
   const nick = [...rawNick.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, 40).join('') || tr('tray.noAccount');
   // career есть, а winrate ещё null: не «null% побед», а честное ожидание.
@@ -5651,14 +4960,11 @@ function trayTooltipText() {
   return 'Blitz Stats — ' + nick + ' · ' + (wr != null ? fmtPctLang(uiLang(), wr) + '% ' + tr('tray.wins') : tr('tray.loading'));
 }
 function refreshTrayMenu() {
-  // AB31: подсказка строится trayTooltipText(), которая при widgetTiltFree
-  // скрывает винрейт и в трее.
+  // AB31: подсказка строится trayTooltipText(), которая при widgetTiltFree скрывает винрейт и в трее.
   if (!tray) { if (!quitting && !trayRetryTimer) createTray(); return; } // DH0514-AW01: null-трей пересоздаём при refresh
   // DH08: мёртвый tray после рестарта Explorer пересоздаём, а не глотаем.
   if (tray.isDestroyed?.()) { tray = null; if (!quitting) createTray(); return; }
-  // ПР п.20: контекст-меню трея не ставим — на Windows оно съедает
-  // левый клик. Меню собирается свежим по right-click в createTray.
-  // П26EL-VD07: нативный setToolTip только при смене текста.
+  // ПР п.20: контекст-меню трея не ставим — на Windows оно съедает левый клик. Меню собирается свежим по right-click в createTray. П26EL-VD07: нативный setToolTip только при смене текста.
   const tipText = trayTooltipText();
   if (tipText !== refreshTrayMenu.lastTip) { refreshTrayMenu.lastTip = tipText; try { tray.setToolTip(tipText); } catch (e) { refreshTrayMenu.lastTip = null; noteSwallowedError(e); } }
 }
@@ -5672,9 +4978,7 @@ function createTray() {
     const iconPath = path.join(__dirname, 'assets', 'tray-icon.png'); // ПИ 2.2.8: медальон 32px с прозрачностью, лента в трее нечитаема
     let trayIcon = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createEmpty();
     if (!trayIcon || trayIcon.isEmpty()) { const fallbackIcon = path.join(__dirname, 'assets', 'icon.png'); if (fs.existsSync(fallbackIcon)) trayIcon = nativeImage.createFromPath(fallbackIcon); }
-    // DH1006D16-ZAO06: варианты под масштаб дисплея — 16px база, 24/32px
-    // представления 1.5x/2x из исходника (fallback 512 сначала ужимается
-    // до 32), иначе Windows растягивает 32px в мыло при DPI 150-200%.
+    // DH1006D16-ZAO06: варианты под масштаб дисплея — 16px база, 24/32px представления 1.5x/2x из исходника (fallback 512 сначала ужимается до 32), иначе Windows растягивает 32px в мыло при DPI 150-200%.
     try {
       if (trayIcon && !trayIcon.isEmpty()) {
         const srcZAO = trayIcon.getSize().width > 32 ? trayIcon.resize({ width: 32, height: 32 }) : trayIcon;
@@ -5685,8 +4989,7 @@ function createTray() {
       }
     } catch (e) { noteSwallowedError(e); /* иконка как была — трей важнее резкости */ }
     tray = new Tray(trayIcon);
-    // DH21: setToolTip/обработчики внутри try — бросок не оставляет
-    // tray!=null без обработчиков с запретом повтора навсегда.
+    // DH21: setToolTip/обработчики внутри try — бросок не оставляет tray!=null без обработчиков с запретом повтора навсегда.
     const trayTipZHP = trayTooltipText(); tray.setToolTip(trayTipZHP); refreshTrayMenu.lastTip = trayTipZHP; // ПDH1939D16-ZHP01 пересозданный трей синхронизирует дедуп подсказки, иначе возврат к старому тексту пропускается и висит чужая подсказка
     const showMain = () => { if (quitting) return; if (widgetMode) setWidgetMode(false); if (!mainWin || mainWin.isDestroyed()) createMainWindow(); if (mainWin && !mainWin.isDestroyed()) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); } };
     // Debounce левого клика 260 мс: double-click = click+click+double-click.
@@ -5701,8 +5004,7 @@ function createTray() {
     tray.on('right-click', () => { if (trayClickTimer) { clearTimeout(trayClickTimer); trayClickTimer = null; } try { tray.popUpContextMenu(buildTrayMenu()); } /* П23AQ-DL02 */ catch (e) { noteSwallowedError(e); /* меню трея не критично */ } });
     trayCreateAttempts = 0; // EC06-230: успех сбрасывает счётчик повторов
   } catch (e) {
-    // Shell Explorer ещё не готов (автозапуск) или иконка битая: трей
-    // не роняет старт и создание главного окна — повторяем позже.
+    // Shell Explorer ещё не готов (автозапуск) или иконка битая: трей не роняет старт и создание главного окна — повторяем позже.
     if (tray) { try { tray.destroy(); } catch (e2) { noteSwallowedError(e2); } }
     tray = null; refreshTrayMenu.lastTip = null; // ПDH1939D16-ZHP01 мёртвый трей не держит дедуп подсказки для следующего носителя
     noteSwallowedError(e); trayCreateAttempts += 1; // DH0514-AW01: повторы без капа, backoff 5→60 с; скрытый старт без трея после 4 неудач показывает окно
@@ -5711,8 +5013,7 @@ function createTray() {
   }
 }
 
-// ---------- Application menu (Russian, replaces Electron's default File/Edit/View/Window/Help) ----------
-// ПР п.3: меню-бара нет ни в одном окне (buildAppMenu перекрывал null).
+// ------ Application menu (Russian, replaces Electron's default File/Edit/View/Window/Help) ------ ПР п.3: меню-бара нет ни в одном окне (buildAppMenu перекрывал null).
 function removeAppMenu(win) {
   try { Menu.setApplicationMenu(null); } catch (e) { noteSwallowedError(e); /* меню не критично */ }
   if (win && !win.isDestroyed()) { try { win.setMenu(null); } catch (e) { noteSwallowedError(e); /* best-effort */ } }
@@ -5721,8 +5022,7 @@ function careerStats() { return store.career; }
 function sessionStats() {
   const s = store.session || {};
   const c = store.career || {};
-  // ПAL-CW12: база сессии была неизвестна (скрытый профиль) — первый
-  // известный счётчик карьеры становится базой, а не вся карьера сессией.
+  // ПAL-CW12: база сессии была неизвестна (скрытый профиль) — первый известный счётчик карьеры становится базой, а не вся карьера сессией.
   if (store.session && s.baseBattles == null && c.regularBattles != null) {
     s.baseBattles = c.regularBattles;
     s.baseWins = c.wins;
@@ -5735,18 +5035,14 @@ function sessionStats() {
       ? { value: 0, contradiction: false }
       : Pm228.honestDelta(c.regularBattles, s.baseBattles); // ПМ clamp: противоречие — флаг, не clamp
   const apiBattles = apiDelta.value || 0;
-  // П27GC-XF11 (остаток GE06): дробные/битые счётчики журнала — не факт
-  // 2,5 боя; бои целые, производные гасит contradiction ниже.
+  // П27GC-XF11 (остаток GE06): дробные/битые счётчики журнала — не факт 2,5 боя; бои целые, производные гасит contradiction ниже.
   const journalBad = ['battles', 'wins', 'damage'].some((k) => s[k] != null && !(Number.isSafeInteger(s[k]) && s[k] >= 0));
   const battles = Math.max(Number.isSafeInteger(s.battles) && s.battles > 0 ? s.battles : 0, apiBattles);
-  // П27GC-XF10 (остаток VW07): сессия с чужим accountId/region (импорт)
-  // не считается своей и не подписывается текущим аккаунтом.
-  // ПDH0409D16-UV10: регион только канон eu/na/asia (com — na).
+  // П27GC-XF10 (остаток VW07): сессия с чужим accountId/region (импорт) не считается своей и не подписывается текущим аккаунтом. ПDH0409D16-UV10: регион только канон eu/na/asia (com — na).
   const normRegSes = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; };
   const mySesId = store.account ? store.account.account_id : null;
   const mySesRegion = normRegSes(store.account?.region) || normRegSes(store.settings?.region);
-  // П27HU-YO13: владелец канонизируется текстово (ведущие нули — тот же
-  // аккаунт, точность огромных id не теряется через Number).
+  // П27HU-YO13: владелец канонизируется текстово (ведущие нули — тот же аккаунт, точность огромных id не теряется через Number).
   const canonSesId = (v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) ? v.trim().replace(/^0+(?=\d)/, '') : Number.isSafeInteger(v) && v >= 0 ? String(v) : v == null ? null : String(v));
   const ownerMismatch = (s.accountId != null && (mySesId == null || canonSesId(s.accountId) !== canonSesId(mySesId))) || (normRegSes(s.region) && mySesRegion && normRegSes(s.region) !== mySesRegion) || (s.region != null && String(s.region).trim() !== '' && !normRegSes(s.region)); // ПDH0409D16-UV10 мусорный регион — не legacy
   let damage = s.damage || 0;
@@ -5757,20 +5053,15 @@ function sessionStats() {
     const curDamage = c.damageDealt != null ? c.damageDealt : c.avgDamage != null && c.regularBattles != null ? c.avgDamage * c.regularBattles : null; // П30VJ03 неизвестный суммарный урон — null, не 0
     const dmgDelta = s.baseDamage == null || curDamage == null ? { value: 0, contradiction: false } : Pm228.honestDelta(curDamage, s.baseDamage); if (dmgDelta.contradiction) damageContradiction = true; else { damage = Math.max(damage, dmgDelta.value || 0); if (c.damageDealt != null && s.baseDamage != null) careerDamageDelta = dmgDelta.value || 0; }
   }
-  // ПМ clamp: побед больше боёв / счётчик упал — wins/winrate честный
-  // null («—») + contradiction, а не подрезанная правдоподобная цифра.
+  // ПМ clamp: побед больше боёв / счётчик упал — wins/winrate честный null («—») + contradiction, а не подрезанная правдоподобная цифра.
   const winsDelta =
     s.baseWins == null || c.wins == null
       ? { value: 0, contradiction: false }
       : Pm228.honestDelta(c.wins, s.baseWins);
   const winsRaw = Math.max(s.wins || 0, winsDelta.value || 0);
-  // HF01/HF03-230: журнал и карьерная дельта — не смешиваются по полям
-  // max(): расхождение боёв источников или журнал «0 боёв» с победами/
-  // уроном — противоречие целиком, все производные «—» (паритет web DA03).
+  // HF01/HF03-230: журнал и карьерная дельта — не смешиваются по полям max(): расхождение боёв источников или журнал «0 боёв» с победами/ уроном — противоречие целиком, все производные «—» (паритет web DA03).
   const journalBattles = Math.max(0, Math.floor(s.battles || 0));
-  // П25CD-OQ06 (остаток HF01/HF03): урон журнала сверяется с точной
-  // карьерной дельтой тем же гейтом, что бои и победы; расхождение —
-  // противоречие и «—», а не max(журнал, дельта) как факт.
+  // П25CD-OQ06 (остаток HF01/HF03): урон журнала сверяется с точной карьерной дельтой тем же гейтом, что бои и победы; расхождение — противоречие и «—», а не max(журнал, дельта) как факт.
   const journalDamage = s.damage || 0;
   const damageMismatch =
     journalBattles > 0 &&
@@ -5783,18 +5074,12 @@ function sessionStats() {
     (journalBattles > 0 && apiBattles > 0 && journalBattles !== apiBattles) ||
     (journalBattles === 0 && ((s.wins || 0) > 0 || (s.damage || 0) > 0)) ||
     (journalBattles > 0 && apiBattles === journalBattles && s.baseWins != null && c.wins != null && !winsDelta.contradiction && (s.wins || 0) !== (winsDelta.value || 0));
-  // HF02-230: частичная база (нет baseWins/baseDamage при живых боях
-  // дельты) — метрика неизвестна («—»), а не 0 побед/урона как факт;
-  // журнал, покрывающий все бои, остаётся честным источником.
+  // HF02-230: частичная база (нет baseWins/baseDamage при живых боях дельты) — метрика неизвестна («—»), а не 0 побед/урона как факт; журнал, покрывающий все бои, остаётся честным источником.
   const winsUnknown = battles > 0 && apiBattles > 0 && (s.baseWins == null || c.wins == null) && journalBattles !== battles;
   const damageUnknown = battles > 0 && apiBattles > 0 && s.baseDamage == null && journalBattles !== battles;
   const contradiction = apiDelta.contradiction || winsDelta.contradiction || damageContradiction || winsRaw > battles || sourceMismatch || journalBad || ownerMismatch; // П27GC-XF10/XF11
   const wins = contradiction || winsUnknown ? null : winsRaw;
-  // DH1404-HZ01: явные поражения дельтой карьеры; базы нет — null,
-  // ничьи не поражения. Противоречие источников — тоже null.
-  // П27HU-YO04/YO05: оба счётчика поражений — строгие целые, а бои
-  // сессии подтверждены той же карьерной дельтой (журнал впереди
-  // карьеры не даёт выдуманных поражений/ничьих).
+  // DH1404-HZ01: явные поражения дельтой карьеры; базы нет — null, ничьи не поражения. Противоречие источников — тоже null. П27HU-YO04/YO05: оба счётчика поражений — строгие целые, а бои сессии подтверждены той же карьерной дельтой (журнал впереди карьеры не даёт выдуманных поражений/ничьих).
   const strictCntSes = (v) => Number.isSafeInteger(v) && v >= 0;
   const lossesDelta = strictCntSes(c.losses) && strictCntSes(s.baseLosses) ? c.losses - s.baseLosses : null;
   const losses = !contradiction && wins != null && lossesDelta != null && apiBattles === battles && lossesDelta >= 0 && lossesDelta <= battles && wins + lossesDelta <= battles ? lossesDelta : null;
@@ -5802,10 +5087,7 @@ function sessionStats() {
   const damageOut = contradiction || damageUnknown ? null : damage;
   // 2.1.10: база сессии едет со статистикой («Сессия vs карьера»); других «до» нет — дельты точности/выживаемости не выдумываются.
   const baseBattles = s.baseBattles, baseWins = s.baseWins, baseDamage = s.baseDamage;
-  // 2.2.7: сессионные средние — только честная дельта тоталов против базы; базы/тотала нет или дельта отрицательна — null («—»).
-  // DA02-230: числитель карьерной дельты делится на бои той же дельты
-  // (apiBattles), а не на max(журнал, дельта): чужие бои занижали средние.
-  // П27HU-YO06: cur и base метрик — строгие неотрицательные целые.
+  // 2.2.7: сессионные средние — только честная дельта тоталов против базы; базы/тотала нет или дельта отрицательна — null («—»). DA02-230: числитель карьерной дельты делится на бои той же дельты (apiBattles), а не на max(журнал, дельта): чужие бои занижали средние. П27HU-YO06: cur и base метрик — строгие неотрицательные целые.
   const sesDiff = (cur, base) => (!strictCntSes(cur) || !strictCntSes(base) || !apiBattles) ? null : ((cur - base) < 0 ? null : (cur - base));
   const dFrags = sesDiff(c.frags, s.baseFrags);
   const dXp = sesDiff(c.xp, s.baseXp);
@@ -5815,19 +5097,16 @@ function sessionStats() {
   const dSurvived = sesDiff(c.survived, s.baseSurvived);
   const dBattleTime = sesDiff(c.battleTime, s.baseBattleTime); const dDropped = sesDiff(c.droppedCapture, s.baseDroppedCapture);
   return { accountId: store.account ? store.account.account_id : null, region: store.settings ? store.settings.region : null, battles: ownerMismatch ? null : battles, /* П27HU-YO02 чужие бои не показываются */ damage: damageOut, wins, losses, draws, contradiction, /* EZ07-230: владелец сессии для архива */ contradictionNote: contradiction ? 'Цифры источников расходятся — значение скрыто, а не подогнано.' : null, avgDamage: battles && damageOut != null && damageOut <= Math.max(20000 * battles, 50000) ? (Math.round(damageOut / battles) === 0 && damageOut > 0 ? Number((damageOut / battles).toPrecision(2)) : Math.round(damageOut / battles)) : null, /* DH1814D16-ZGJ03 */ winrate: battles && wins != null ? Pm228.honestPct(wins, battles).value : null, /* DH1559-JV05/JV04 кап и края процента; П28LT28-LW01 startedAt — код, не комментарий */ startedAt: ownerMismatch ? null : s.startedAt,
-    // П23BJ-FG02: физические капы средних на бой и здесь.
-    // П25BZ-OD08: все производные спорной дельты под одним гейтом contradiction.
+    // П23BJ-FG02: физические капы средних на бой и здесь. П25BZ-OD08: все производные спорной дельты под одним гейтом contradiction.
     avgFrags: contradiction ? null : dFrags == null || dFrags > 14 * apiBattles ? null : Pm228.ratio2(dFrags, apiBattles),
     avgXp: contradiction ? null : dXp == null || dXp > 10000 * apiBattles ? null : Math.round(dXp / apiBattles),
     avgSpotted: contradiction ? null : dSpotted == null || dSpotted > 14 * apiBattles ? null : Pm228.ratio2(dSpotted, apiBattles),
     accuracy: contradiction ? null : (dHits == null || !dShots) ? null : Pm228.honestPct(dHits, dShots).value,
-    // 2.2.8: выживаемость/время жизни сессии + «до сессии» для пилюль
-    // героев и виджета. Базы нет — null, дельту не выдумываем.
+    // 2.2.8: выживаемость/время жизни сессии + «до сессии» для пилюль героев и виджета. Базы нет — null, дельту не выдумываем.
     survival: contradiction ? null : dSurvived == null ? null : Pm228.honestPct(dSurvived, apiBattles).value,
     avgBattleTime: contradiction ? null : dBattleTime == null || dBattleTime > 3600 * apiBattles ? null : Math.round(dBattleTime / apiBattles), droppedCapture: contradiction ? null : dDropped == null || dDropped > 100 * apiBattles ? null : dDropped, /* ПDH0806D16-ZB05 оборона сессии с физическим капом 100/бой, как соседние производные */
     baseBattles: ownerMismatch ? null : baseBattles, baseWins: ownerMismatch ? null : baseWins, baseDamage: ownerMismatch ? null : baseDamage, /* П27HU-YO02 чужая база не пересчитывается в «до сессии»; П28LT28-LW02 все базы и gameDay едут в экспорте для roundtrip */ baseLosses: ownerMismatch ? null : s.baseLosses, baseFrags: ownerMismatch ? null : s.baseFrags, baseXp: ownerMismatch ? null : s.baseXp, baseSpotted: ownerMismatch ? null : s.baseSpotted, baseHits: ownerMismatch ? null : s.baseHits, baseShots: ownerMismatch ? null : s.baseShots, baseSurvived: ownerMismatch ? null : s.baseSurvived, baseBattleTime: ownerMismatch ? null : s.baseBattleTime, baseDroppedCapture: ownerMismatch ? null : s.baseDroppedCapture, gameDay: ownerMismatch ? null : s.gameDay,
-    // DA04-230: невозможная база (побед/выживаний/попаданий больше
-    // знаменателя) — честный null, а не 150% в «до сессии».
+    // DA04-230: невозможная база (побед/выживаний/попаданий больше знаменателя) — честный null, а не 150% в «до сессии».
     beforeWinrate: !ownerMismatch && strictCntSes(baseBattles) && baseBattles && strictCntSes(baseWins) ? Pm228.honestPct(baseWins, baseBattles).value : null,
     beforeAvgDamage: !ownerMismatch && strictCntSes(baseBattles) && baseBattles && strictCntSes(baseDamage) && baseDamage <= Math.max(20000 * baseBattles, 50000) ? Math.round(baseDamage / baseBattles) : null,
     beforeSurvival: (!ownerMismatch && strictCntSes(baseBattles) && baseBattles && strictCntSes(s.baseSurvived)) ? Pm228.honestPct(s.baseSurvived, baseBattles).value : null,
@@ -5841,12 +5120,9 @@ function dailyProgress() {
   const g = store.dailyGoals || { targetBattles: 0, targetWinrate: 0 };
   const base = store.dailyBase, c = store.career || {};
   const today = gameDayStr();
-  // ПDH0846-BX09: чужая база дня не даёт прогресс; нет валидной базы —
-  // честный null, не выдуманный 0 (как dailyBaseValid, но внутри функции).
+  // ПDH0846-BX09: чужая база дня не даёт прогресс; нет валидной базы — честный null, не выдуманный 0 (как dailyBaseValid, но внутри функции).
   const myId = store.account ? store.account.account_id : null;
-  // П27GC-XF02 (остаток MB02/LM04): регион базы дня сверяется, как в
-  // dailyBaseValid: база того же ID чужого региона «Сегодня» не даёт.
-  // Legacy-база без региона при своём ID не сносится (ND02).
+  // П27GC-XF02 (остаток MB02/LM04): регион базы дня сверяется, как в dailyBaseValid: база того же ID чужого региона «Сегодня» не даёт. Legacy-база без региона при своём ID не сносится (ND02).
   const normRegDay = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; }; // ПDH0409D16-UV10
   const myRegionDay = normRegDay(store.account?.region);
   const canonDayId = (v) => require('./strict-num230.js').canonIdValue(v); const baseOwnerDay = base ? (base.accountId != null ? base.accountId : base.account_id != null ? base.account_id : base.ownerAccountId != null ? base.ownerAccountId : base.owner_account_id) : null; const baseOk = base && base.date === today && !(myId && !(canonDayId(baseOwnerDay) != null && canonDayId(baseOwnerDay) === canonDayId(myId))) /* П31E-FX03 безымянная база при известном аккаунте не своя, как web EZ05 */ && !(normRegDay(base.region) && myRegionDay && normRegDay(base.region) !== myRegionDay) && !(base.region != null && String(base.region).trim() !== '' && !normRegDay(base.region)); // ПDH0409D16-UV10
@@ -5867,8 +5143,7 @@ function dailyProgress() {
     date: today, battles, wins: secBadDayZFZ ? null : wins, winrate: secBadDayZFZ ? null : winrate, contradiction: !!((day?.contradiction) || secBadDayZFZ), contradictionNote: secBadDayZFZ ? 'Вторичные счётчики дня невозможны за это число боёв — цифры источников расходятся.' : day ? day.note : null, // DH1746D16-ZFZ08
     damage: dayDamage,
     avgDamage: (!secBadDayZFZ && battles && dayDamage != null && dayDamage <= Math.max(20000 * battles, 50000)) ? Math.round(dayDamage / battles) : null, // П25CR-QC07 кап 20000/бой, паритет web + DH1746D16-ZFZ08
-    // DH1414-IH04: краевая защита как pctEdge в ps228 (HA03):
-    // 19999/20000 — не ровно 100, 1/40000 — не ровно 0.
+    // DH1414-IH04: краевая защита как pctEdge в ps228 (HA03): 19999/20000 — не ровно 100, 1/40000 — не ровно 0.
     survival: (!secBadDayZFZ && battles && dSurvDay != null && dSurvDay <= battles) ? Pm228.honestPct(dSurvDay, battles).value : null, // П26DW-TJ03 + DH1746D16-ZFZ08
     accuracy: (!secBadDayZFZ && battles && dShotsDay && dHitsDay != null && dHitsDay <= dShotsDay && dShotsDay <= battles * 1000 && dHitsDay <= battles * 1000) ? Pm228.honestPct(dHitsDay, dShotsDay).value : null, // П25BY-OB07 + DH1746D16-ZFZ08
     avgXp: !secBadDayZFZ && battles && dXpDay != null && dXpDay / battles <= 10000 ? Math.round(dXpDay / battles) : null, fragsPerBattle: !secBadDayZFZ && battles && dFragsDay != null && dFragsDay / battles <= 14 ? /* DH1746D16-ZFZ02 */ Pm228.ratio2(dFragsDay, battles) : null, // П25BY-OB06 + DH1746D16-ZFZ08
@@ -5878,9 +5153,7 @@ function dailyProgress() {
     winrateMet: g.targetWinrate && battles && wins != null ? wins * 100 >= g.targetWinrate * battles : g.targetWinrate && winrate != null ? null : null
   };
 }
-// ---------- Динамика по снимкам (ПС 2.2.8, ядро — ps228.js) ----------
-// Снимок даты = начало игрового дня + конец дня; начало не затирается обновлениями того же дня. База дня/снимок, посеянные из устаревшей
-// карьеры кэша, лечатся свежим ответом, если последний бой был до начала сегодняшнего дня (вчерашние бои не падают в «сегодня»).
+// ------ Динамика по снимкам (ПС 2.2.8, ядро — ps228.js) ------ Снимок даты = начало игрового дня + конец дня; начало не затирается обновлениями того же дня. База дня/снимок, посеянные из устаревшей карьеры кэша, лечатся свежим ответом, если последний бой был до начала сегодняшнего дня (вчерашние бои не падают в «сегодня»).
 function lastBattleBeforeToday() {
   const c = store.career;
   return !!(c?.lastBattleTime && gameDayStr(c.lastBattleTime) < gameDayStr());
@@ -5910,8 +5183,7 @@ function snapshotInfo() {
     today: gameDayStr(), serverState: store.serverSnapsStatus ? store.serverSnapsStatus.state : null,
     serverUpdatedAt: (store.serverSnapsStatus?.updatedAt) || (store.serverSnapshots?.updatedAt) || null }); /* ПDH1224D16-ZCO05 fallback на дату внутри снимков */
 }
-// Серверные снимки фоном, не чаще раза в час; статус честно пишется в
-// store, успех/неудача broadcast'ится в UI (раньше UI не узнавал).
+// Серверные снимки фоном, не чаще раза в час; статус честно пишется в store, успех/неудача broadcast'ится в UI (раньше UI не узнавал).
 let serverSnapsFetching = false;
 let lastServerSnapsFailAt = 0;
 async function maybeFetchServerSnapshots() {
@@ -5924,8 +5196,7 @@ async function maybeFetchServerSnapshots() {
   serverSnapsFetching = true;
   try {
     const text = await fetchJson(ServerSnapshots.urlFor(acc.account_id), 10000);
-    // ПDH0519-AX3: аккаунт мог смениться за время загрузки — чужие
-    // снимки/careerFloor/статус поверх нового не пишем.
+    // ПDH0519-AX3: аккаунт мог смениться за время загрузки — чужие снимки/careerFloor/статус поверх нового не пишем.
     if (!store.account || store.account.account_id !== acc.account_id || store.account.region !== acc.region) return;
     const norm = ServerSnapshots.normalizeServerFile(JSON.parse(text));
     // DH1714-LM04: файл снимков того же ID другого региона — чужой.
@@ -5974,8 +5245,7 @@ function snapshotDelta(days, snapsIn) {
   const cur = store.career;
   if (!cur) return { hasData: false, days };
   const snaps = Array.isArray(snapsIn) ? snapsIn : mySnapshots(); // ПDH0026D16-SH03
-  // ПАИ2: границы периода — тем же честным ядром (exact/fromDate), а не
-  // мёртвым экспортом; periodDelta считает сами дельты.
+  // ПАИ2: границы периода — тем же честным ядром (exact/fromDate), а не мёртвым экспортом; periodDelta считает сами дельты.
   return Object.assign(
     Ps228.periodDelta(snaps, Object.assign({}, cur, { accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null }), days, gameDayStr()),
     { bounds: WgAccuracy.periodBounds(snaps, days, gameDayStr()) },
@@ -6043,10 +5313,7 @@ function snapshotRangeDelta(fromDate, toDate) {
   if (!cur) return { hasData: false };
   return Ps228.rangeDelta(mySnapshots(), Object.assign({}, cur, { accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null }), fromDate, toDate, gameDayStr());
 }
-// ---------- Карточка танка и свежесть энциклопедии (2.2.5) ----------
-// Проверенные негативы (10.12.2026, п.16/58/63/57): BlitzKit Performance — публичного endpoint нет (tankaverages.json кэшируется внутри
-// BlitzKit при сборке); WN8 — достоверной таблицы ожидаемых значений для Blitz нет, поэтому не показывается; взвод vs соло — API раздельный
-// винрейт не даёт, только медаль jointVictory.
+// ------ Карточка танка и свежесть энциклопедии (2.2.5) ------ Проверенные негативы (10.12.2026, п.16/58/63/57): BlitzKit Performance — публичного endpoint нет (tankaverages.json кэшируется внутри BlitzKit при сборке); WN8 — достоверной таблицы ожидаемых значений для Blitz нет, поэтому не показывается; взвод vs соло — API раздельный винрейт не даёт, только медаль jointVictory.
 const tankProfileInFlight = new Map(); // AF4
 let tankProfileCacheGenQP = 0; // QP04 классом в exe: поколение кэша против инвалидации энциклопедии
 function tankProfileCacheKey(id) {
@@ -6074,8 +5341,7 @@ async function fetchTankProfileInner(id) {
     if (age >= 0 && age < 24 * 3600 * 1000) return cachedProfile;
     delete tankProfileCache[cacheKey];
   }
-  // ПЭ: энциклопедия недоступна (нет ключа/офлайн/танка нет в ней) — базовые ТТХ из локальной таблицы и каталога, существующий танк не
-  // бывает пустым. Локальный и отрицательный результат НЕ кэшируются: раньше один сбой навсегда помечал танк «без данных».
+  // ПЭ: энциклопедия недоступна (нет ключа/офлайн/танка нет в ней) — базовые ТТХ из локальной таблицы и каталога, существующий танк не бывает пустым. Локальный и отрицательный результат НЕ кэшируются: раньше один сбой навсегда помечал танк «без данных».
   const local = () => Pe228.localProfile(id,
     (FALLBACK_TANK_META?.[id]) ||
     (profileAccountQP != null && store.account && String(store.account.account_id) + '|' + String(store.account.region || '') === profileAccountQP
@@ -6089,8 +5355,7 @@ async function fetchTankProfileInner(id) {
     const body = await fetchJson(wgBase(store.account.region) + '/wotb/encyclopedia/vehicles/?application_id=' + encodeURIComponent(k.key) + '&language=' + wgLanguage() + '&tank_id=' + id + '&fields=' + TANK_PROFILE_FIELDS, 12000); // П26DU-TC02
     const d = JSON.parse(body);
     const v = d && d.status === 'ok' && d.data ? d.data[id] : null;
-    // П26EA-TV07: tank_id записи сверяется с запросом; чужая запись —
-    // неполный ответ без негативного кэша.
+    // П26EA-TV07: tank_id записи сверяется с запросом; чужая запись — неполный ответ без негативного кэша.
     const vTankId = v && typeof v.tank_id === 'string' && /^\d+$/.test(v.tank_id.trim()) ? Number(v.tank_id.trim()) : v ? v.tank_id : null;
     if (!v || vTankId !== id || typeof v.name !== 'string' || !v.name) {
       const localProfile = local();
@@ -6104,16 +5369,13 @@ async function fetchTankProfileInner(id) {
       }
       return localProfile;
     }
-    // ПDX18-wgapi: ТТХ санитизируются — отрицательные hp/урон/DPM,
-    // объект вместо имени и javascript:-картинка не показываются.
+    // ПDX18-wgapi: ТТХ санитизируются — отрицательные hp/урон/DPM, объект вместо имени и javascript:-картинка не показываются.
     const pos = (x, max) => { const n = typeof x === 'string' && /^\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x; return typeof n === 'number' && Number.isFinite(n) && n > 0 && n <= (max || 10000) ? n : null; }; // П26EL-VC04 физические капы как лаборатория
     const arc = (x) => { const n = typeof x === 'number' ? x : null; return n != null && Number.isFinite(n) && n >= -90 && n <= 90 ? n : null; };
     const safeWord = (x) => (typeof x === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(x) ? x : '');
     const safeImage = (x) => (typeof x === 'string' && /^https:\/\//.test(x) ? x : blitzkitTankIconExe(id));
     const dp = v.default_profile || {};
-    // DH2144-U: WG отдаёт shells КАРТОЙ по id снарядов. Стандартный снаряд выбирается по типу (ББ → подкалиберный → кумулятивный → ОФ), а
-    // не первый из карты: порядок карты мог дать ОФ с чужим уроном/пробитием. Типа нет — совпадение урона с локальной таблицей ТТХ; не
-    // определился — честный null, mergeProfile доберёт урон/пробитие из локального справочника.
+    // DH2144-U: WG отдаёт shells КАРТОЙ по id снарядов. Стандартный снаряд выбирается по типу (ББ → подкалиберный → кумулятивный → ОФ), а не первый из карты: порядок карты мог дать ОФ с чужим уроном/пробитием. Типа нет — совпадение урона с локальной таблицей ТТХ; не определился — честный null, mergeProfile доберёт урон/пробитие из локального справочника.
     let shells = dp.shells || {};
     if (shells.damage == null && shells.penetration == null) {
       const candidates = Object.values(shells).filter(
@@ -6138,9 +5400,7 @@ async function fetchTankProfileInner(id) {
     const fr = pos(gun.fire_rate, 120);
     const rl = pos(gun.reload_time, 60);
     const dpm = (dmg != null && fr) ? Math.round(dmg * fr) : (dmg != null && rl) ? Math.round(dmg * 60 / rl) : null;
-    // DH1604-JX01: броня санитизируется как web armorCopy230 — числа
-    // 0..1000, алиас side, конфликт side≠sides — борт неизвестен;
-    // строка из API в карточку как есть не уходит.
+    // DH1604-JX01: броня санитизируется как web armorCopy230 — числа 0..1000, алиас side, конфликт side≠sides — борт неизвестен; строка из API в карточку как есть не уходит.
     const armorVal = (a) => {
       if (!a || typeof a !== 'object' || Array.isArray(a)) return null;
       const val = (x) => { if (x == null || x === '' || typeof x === 'boolean') return null; const n = typeof x === 'string' && /^\d+(\.\d+)?$/.test(x.trim()) ? Number(x) : x; return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1000 ? n : null; };
@@ -6164,8 +5424,7 @@ async function fetchTankProfileInner(id) {
       enginePower: pos(engine.power, 3000),
       weight: (() => { const w = pos(dp.weight, 200000); return w != null && w >= 1000 ? w : null; })(), // П27GX-YA01: килограммы, кап 200 т
       armorHull: armorVal(armor.hull), armorTurret: armorVal(armor.turret) };
-    // Поля, которые API не отдало, добираются из локальной таблицы ТТХ (ПЭ, Pe228.mergeProfile); у автозарядки перезарядки нет — честный
-    // null, а не 0. Кэшируется только профиль энциклопедии.
+    // Поля, которые API не отдало, добираются из локальной таблицы ТТХ (ПЭ, Pe228.mergeProfile); у автозарядки перезарядки нет — честный null, а не 0. Кэшируется только профиль энциклопедии.
     const merged = Pe228.mergeProfile(Object.assign({ source: 'api' }, out), local());
     // П26EL-VC03: DPM после слияния не синтезируется из полей разных комплектаций.
     merged.cachedAt = Date.now(); // П25CQ-QB05
@@ -6179,8 +5438,7 @@ async function fetchEncyclopediaInfo() {
   const now = Date.now();
   const cur = store.encycloInfo || null;
   const encycloRegion = store.account ? String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') || null : null; // П25CB-OL04 + SJ07 канон com->na как web
-  // ПDX19-wgapi: checkedAt в будущем (сдвиг часов/правка store) не
-  // замораживает проверку версии: возраст обязан быть неотрицательным.
+  // ПDX19-wgapi: checkedAt в будущем (сдвиг часов/правка store) не замораживает проверку версии: возраст обязан быть неотрицательным.
   const curRegionCanonSJ = cur?.region ? String(cur.region).trim().toLowerCase().replace(/^com$/, 'na') : null; // SJ07 legacy com в store
   if (cur && curRegionCanonSJ === encycloRegion && cur.checkedAt && now - cur.checkedAt >= 0 && now - cur.checkedAt < 24 * 3600 * 1000) return cur;
   if (cur && curRegionCanonSJ === encycloRegion && Number.isFinite(cur.failUntil) && cur.failUntil > now && cur.failUntil - now <= 300000) return cur; // ПDH1149D16-ZCF02 негативная метка ошибки телом/транспорта
@@ -6194,11 +5452,9 @@ async function fetchEncyclopediaInfo() {
       const d = JSON.parse(body);
       if (d?.status !== 'ok') { const beZCF = wgApiBodyError(d, 'энциклопедия'); const waitZCF = Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') > 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 60000 /* ПDH1546D16-ZEZ02 */; if (classifyApiError(beZCF, null) === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + (Resilience230.safeErrNum(beZCF, 'retryAfterMs') != null && Resilience230.safeErrNum(beZCF, 'retryAfterMs') >= 0 ? Math.min(Resilience230.safeErrNum(beZCF, 'retryAfterMs'), 300000) : 30000 /* ПDH1546D16-ZEZ02 */)); const negZCF = { gameVersion: cur && curRegionCanonSJ === encycloRegion && typeof cur.gameVersion === 'string' ? cur.gameVersion : '', tanksUpdatedAt: cur && curRegionCanonSJ === encycloRegion && Number.isInteger(cur.tanksUpdatedAt) ? cur.tanksUpdatedAt : null, checkedAt: cur && curRegionCanonSJ === encycloRegion && Number.isFinite(cur.checkedAt) ? cur.checkedAt : 0, failUntil: Date.now() + waitZCF, region: encycloRegion }; if (encycloRegion && store.account && String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') === encycloRegion) { setStoreField('encycloInfo', negZCF); saveStore(); } return cur && curRegionCanonSJ === encycloRegion ? negZCF : null; } // ПDH1149D16-ZCF02 ошибка телом — негативная метка и пауза лимита
       const info = d.data ? d.data : null;
-      // ПDX20-wgapi: маркер версии — только строка версии и целый timestamp; мусор не хранится и не дёргается на каждой загрузке
-      // (негативный кэш checkedAt, прежняя версия сохраняется).
+      // ПDX20-wgapi: маркер версии — только строка версии и целый timestamp; мусор не хранится и не дёргается на каждой загрузке (негативный кэш checkedAt, прежняя версия сохраняется).
       const versionOk = info && typeof info.game_version === 'string' && /^[0-9][0-9A-Za-z._-]{0,31}$/.test(info.game_version);
-      // П27HP-ZE04: медленный ответ прежнего региона однослотовый кэш
-      // текущего не перезаписывает и метаданные танков не сбрасывает.
+      // П27HP-ZE04: медленный ответ прежнего региона однослотовый кэш текущего не перезаписывает и метаданные танков не сбрасывает.
       const curRegion = store.account ? String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') : null;
       const encycloCanon = encycloRegion ? String(encycloRegion).trim().toLowerCase().replace(/^com$/, 'na') : null;
       const regionCurrent = !!curRegion && curRegion === encycloCanon;
@@ -6218,9 +5474,7 @@ async function fetchEncyclopediaInfo() {
   encycloPromise.then(encycloCleanupZHB, encycloCleanupZHB);
   return encycloPromise;
 }
-// ---------- График винрейта по дням (2.2.0, как веб 2.1.10.11) ----------
-// По накопленным снимкам (store.snapshots — массив по дням): одна точка на день — прирост боёв/побед между соседними снимками. Точка
-// ставится только если за день были бои (battles > 0). Меньше двух снимков — hasData false, рендерер честно пишет «пока нет данных».
+// ------ График винрейта по дням (2.2.0, как веб 2.1.10.11) ------ По накопленным снимкам (store.snapshots — массив по дням): одна точка на день — прирост боёв/побед между соседними снимками. Точка ставится только если за день были бои (battles > 0). Меньше двух снимков — hasData false, рендерер честно пишет «пока нет данных».
 function historyChartData(listIn) { // П26DJ-SC01 снимки можно передать, второй merge не нужен
   const list = Array.isArray(listIn) ? listIn : mySnapshots();
   const career = store.career && !careerOwnerMismatch() ? store.career : null; // П29RF29-RF01 чужая карьера не перештамповывается текущим владельцем
@@ -6228,9 +5482,7 @@ function historyChartData(listIn) { // П26DJ-SC01 снимки можно пе�
   return SelfCheck.sanitizeHistoryChart({ hasData: days.length > 0, days: days.slice(-84), snapshots: list.length }); // П25CC-ON03: ряд под максимальный потребитель (календарь 84 дня); график/evolution/consistency режут свои 30 явно
 }
 
-// ---------- 2.2.6: подключение идей (discord/hotkeys/game-detect/ocr/quests/trend/compare/farm/trial) ----------
-// Все модули — отдельные файлы в src-build/; здесь только wiring к store/IPC/UI. Discord: без Client ID — честный отказ, без падения. OCR:
-// движок tesseract.js (локально, скриншот никуда не уходит). Game-detect: только список процессов.
+// ------ 2.2.6: подключение идей (discord/hotkeys/game-detect/ocr/quests/trend/compare/farm/trial) ------ Все модули — отдельные файлы в src-build/; здесь только wiring к store/IPC/UI. Discord: без Client ID — честный отказ, без падения. OCR: движок tesseract.js (локально, скриншот никуда не уходит). Game-detect: только список процессов.
 let hotkeyStatus = null;
 let viewHotkeyStatus = null; // пакет 4б (п.17): статус клавиши смены вида — отдельно, честно
 let quitHotkeyStatus = null; // DH2129-Q: статус клавиши выхода — отдельно, честно, не только лог
@@ -6252,10 +5504,7 @@ function gameWatcherNeeded() { return store.settings.autoDetectGame !== false ||
 let ocrWorkerPromise = null; // ленивый tesseract worker (rus+eng)
 let ocrWorkerReady = false; // П25CA-OH09: true только после успешного создания воркера
 
-// ПDH1059D15-YU01/YU06: канон владельца снимка наград/медалей —
-// пара ID (строка/число, ведущие нули) + регион (com=na), один на
-// broadcast, platoonWins, кэш/prev loadAchievements и enrich тоста.
-// Снимок без региона (legacy) — свой по ID, с чужим регионом — чужой.
+// ПDH1059D15-YU01/YU06: канон владельца снимка наград/медалей — пара ID (строка/число, ведущие нули) + регион (com=na), один на broadcast, platoonWins, кэш/prev loadAchievements и enrich тоста. Снимок без региона (legacy) — свой по ID, с чужим регионом — чужой.
 function canonOwnerIdYU(v) {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? String(v) : null;
   if (typeof v === 'string' && /^\d+$/.test(v.trim()))
@@ -6276,10 +5525,7 @@ function snapshotOwnerOkYU(snap, acc) {
   return snapReg != null && snapReg === canonOwnerRegionYU(acc.region);
 }
 function careerOwnerMismatch() {
-  // П24AB: карьера чужого аккаунта (гонка смены/выхода) не считается
-  // статистикой текущего и не засевает ему достижения/сессию квестов.
-  // П25DA-RG04: владелец — пара ID+регион, как пол карьеры и квесты:
-  // тот же ID другого региона — чужая карьера.
+  // П24AB: карьера чужого аккаунта (гонка смены/выхода) не считается статистикой текущего и не засевает ему достижения/сессию квестов. П25DA-RG04: владелец — пара ID+регион, как пол карьеры и квесты: тот же ID другого региона — чужая карьера.
   const accId = store.account?.account_id ? String(store.account.account_id) : '';
   const careerId = store.career && store.career.accountId != null ? String(store.career.accountId) : '';
   const canonRegion = (r) =>
@@ -6288,8 +5534,7 @@ function careerOwnerMismatch() {
       : null;
   const accRegion = canonRegion(store.account?.region);
   const careerRegion = canonRegion(store.career?.region);
-  // П26DZ-TS04: карьера без доказанного владельца пары ID+регион —
-  // чужая для квестов/достижений, а не своя по умолчанию.
+  // П26DZ-TS04: карьера без доказанного владельца пары ID+регион — чужая для квестов/достижений, а не своя по умолчанию.
   return (
     !accId ||
     !careerId ||
@@ -6306,8 +5551,7 @@ function questData(sanitized) {
   const maxBattleFrags = (typeof store.maxBattleFrags === 'number' && Number.isFinite(store.maxBattleFrags) && store.maxBattleFrags > 0) ? store.maxBattleFrags : 0; /* DH1009D16-ZAS06 */
   return { accountId: store.account?.account_id ? store.account.account_id : null, region: store.account ? store.account.region : null, career: core.career, topTanks: core.topTanks || [], sessionBattles: store.sessionBattles, maxBattleDamage, maxBattleFrags }; // П26DM-230 SE05 владелец ленты
 }
-// П24AB: достижения — запись строго по аккаунту (quests.accountQuestRecord):
-// без аккаунта пусто, legacy-зеркало чужому не отдаётся и seeded не ставит.
+// П24AB: достижения — запись строго по аккаунту (quests.accountQuestRecord): без аккаунта пусто, legacy-зеркало чужому не отдаётся и seeded не ставит.
 function questRecord(create) {
   const accId = store.account?.account_id ? store.account.account_id : '';
   return Quests.accountQuestRecord(store.settings, accId, create, store.account ? store.account.region : null); // П25CV-QO02 пара ID+регион
@@ -6315,10 +5559,7 @@ function questRecord(create) {
 function checkQuestsAndNotify() {
   try {
     const career = store.career;
-    // ПDH1029D15-YL09: цикл работает по любому известному источнику
-    // прогресса (total/regular/battles в капе, сессия, топ танков),
-    // а не блокируется отсутствующим totalBattles; страж владельца
-    // пары ID+регион по-прежнему обязателен.
+    // ПDH1029D15-YL09: цикл работает по любому известному источнику прогресса (total/regular/battles в капе, сессия, топ танков), а не блокируется отсутствующим totalBattles; страж владельца пары ID+регион по-прежнему обязателен.
     const careerKnownYL =
       career &&
       [career.totalBattles, career.regularBattles, career.battles].some(
@@ -6333,8 +5574,7 @@ function checkQuestsAndNotify() {
     const plan = Quests.planUnlocks(data, qr.unlocked, { seeded: qr.seeded, observed: qr.observed });
     const observedNext = Quests.observeQuests(data, qr.unlocked, qr.observed);
     const observedChanged = JSON.stringify(observedNext) !== JSON.stringify(qr.observed);
-    // DH0624-VH03: недоставленный тост достижения живёт в записи аккаунта
-    // и повторяется следующим проходом, unlocked при этом не откатывается.
+    // DH0624-VH03: недоставленный тост достижения живёт в записи аккаунта и повторяется следующим проходом, unlocked при этом не откатывается.
     const pendingNotify = Array.isArray(qr.rec.questNotifyPending) ? qr.rec.questNotifyPending.filter((id) => typeof id === 'string' && id) : []; // П27IQ-ZI01: остаток сверх капа тоста не режется при чтении
     if (!plan.baseline.length && !plan.fresh.length && qr.seeded && !observedChanged && !pendingNotify.length) return;
     const all = Quests.evaluateQuests(data, qr.unlocked);
@@ -6390,8 +5630,7 @@ const discordPresence = DiscordRPC.createDiscordPresence({
 });
 function updateDiscordPresence() {
   if (screenLocked || powerSuspended) { try { discordPresence.update({}); } catch (e) { noteSwallowedError(e); } return; } // ПDH0609D16-WF05 presence не висит за блокировкой/сном
-  // П25CF-OV02: выключенный Discord всё равно зовёт reconcile update(),
-  // иначе живой presence после импорта/синка/миграции висит в Discord.
+  // П25CF-OV02: выключенный Discord всё равно зовёт reconcile update(), иначе живой presence после импорта/синка/миграции висит в Discord.
   if (store.settings.discordEnabled !== true) {
     try { discordPresence.update({}); } catch (e) { noteSwallowedError(e); }
     return;
@@ -6412,8 +5651,7 @@ function applyWidgetHotkey() {
   if (isCapturingHotkey) return; // DH0929-DS02: регистрации вернутся после захвата
   try {
     const owned = [registeredWidgetHotkey, registeredViewHotkey, registeredQuitHotkey].filter(Boolean);
-    // 2.2.8 (П0): previousById — откат: смена на занятую/невалидную
-    // комбинацию не снимает прежнюю регистрацию (см. hotkeys.js).
+    // 2.2.8 (П0): previousById — откат: смена на занятую/невалидную комбинацию не снимает прежнюю регистрацию (см. hotkeys.js).
     const res = Hotkeys.registerHotkeys(globalShortcut, Hotkeys.defaultHotkeyDefs(store.settings, { toggleWidget: () => { if (!isCapturingHotkey) setWidgetMode(!widgetMode); }, cycleWidgetView: () => { if (!quitting && !isCapturingHotkey) cycleWidgetView(); } /* П23BR-GF06 */ /* DH0846D16-ZO07 при скрытом виджете листается сохранённый вид (виден при следующем показе), клавиша не молчит */, quitApp: () => { if (isCapturingHotkey) return; quitting = true; app.quit(); } }), { owned: owned, platform: process.platform, previousById: { 'toggle-widget': registeredWidgetHotkey || '', 'cycle-widget-view': registeredViewHotkey || '', 'quit-app': registeredQuitHotkey || '' } }); /* DH2126D16-ZIX06 регистрация той же платформой, что снятие */
     hotkeyStatus = res['toggle-widget'] || (store.settings && store.settings.widgetHotkey === '' ? { ok: true, disabled: true, accelerator: '' } : null); // ПХОТ229: пустая главная = выкл
     registeredWidgetHotkey = hotkeyStatus?.activeAccelerator ? hotkeyStatus.activeAccelerator : null;
@@ -6423,13 +5661,9 @@ function applyWidgetHotkey() {
     if (viewHotkeyStatus && !viewHotkeyStatus.ok) console.log('[hotkeys] вид: ' + (viewHotkeyStatus.message || viewHotkeyStatus.reason));
   } catch (e) { const failYF = (reg) => ({ ok: false, reason: 'register-failed', message: 'Не удалось зарегистрировать горячие клавиши.', activeAccelerator: reg || '', rolledBack: !!reg }); hotkeyStatus = failYF(registeredWidgetHotkey); viewHotkeyStatus = failYF(registeredViewHotkey); quitHotkeyStatus = failYF(registeredQuitHotkey); noteSwallowedError(e); } // ПDH0804D16-YF08 все три статуса честно, без сырого e.message
 }
-// DH0929-DS02: на время захвата комбинации глобальные регистрации сняты,
-// иначе текущая комбинация выхода закрывает приложение вместо захвата.
+// DH0929-DS02: на время захвата комбинации глобальные регистрации сняты, иначе текущая комбинация выхода закрывает приложение вместо захвата.
 function suspendHotkeys(capturing) {
-  // П27FN-WD01: повторное снятие захвата (blur окна + focusout поля при
-  // alt-tab) без активного захвата — no-op: иначе registered* обнулялись
-  // и apply поверх живых регистраций объявлял свои клавиши конфликтом,
-  // а старая комбинация после смены оставалась сиротой.
+  // П27FN-WD01: повторное снятие захвата (blur окна + focusout поля при alt-tab) без активного захвата — no-op: иначе registered* обнулялись и apply поверх живых регистраций объявлял свои клавиши конфликтом, а старая комбинация после смены оставалась сиротой.
   if (capturing !== true) { if (!isCapturingHotkey) return { capturing: false, ok: true }; }
   isCapturingHotkey = capturing === true;
   if (hotkeyCaptureTimer) { clearTimeout(hotkeyCaptureTimer); hotkeyCaptureTimer = null; }
@@ -6456,13 +5690,9 @@ function startGameWatcher() {
         if (!store.settings.autoDetectGame) { detectedLaunch = false; return; }
         detectedLaunch = true; // П25CJ-PI10
         console.log('[game-detect] игра запущена: ' + (ev?.processName)); try { wiring230().observe('hangar', 0.95, Date.now()); } catch (e) { noteSwallowedError(e); /* автомат сессии */ }
-        // DH1649-KX01: автозапуск не перебазирует трекинг той же сессии
-        // (перезапуск игры после вылета посреди сессии): старт только
-        // когда трекинга нет, он чужого аккаунта или старше сессии.
+        // DH1649-KX01: автозапуск не перебазирует трекинг той же сессии (перезапуск игры после вылета посреди сессии): старт только когда трекинга нет, он чужого аккаунта или старше сессии.
         if (store.settings.autoSessionOnGameLaunch) { const trk = store.tracking; const sesStart = store.session?.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStart = trk?.startedAt ? Date.parse(trk.startedAt) : NaN; const sameSessionTracking = !!(trk && store.account && String(trk.accountId) === String(store.account.account_id) && (!Number.isFinite(sesStart) || !Number.isFinite(trkStart) || trkStart >= sesStart)); if (!sameSessionTracking) { try { const r = startTracking(); if (r?.catch) r.catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} } }
-        // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive). Активное главное
-        // окно не прячем из-под пользователя: авто- виджет только когда окно не в фокусе.
-        // DH1029-EU02: видимое главное окно (даже без фокуса, второй монитор) не прячем.
+        // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive). Активное главное окно не прячем из-под пользователя: авто- виджет только когда окно не в фокусе. DH1029-EU02: видимое главное окно (даже без фокуса, второй монитор) не прячем.
         const mainFocused = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused());
         const mainVisible = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized());
         if (store.settings.widgetAutoShow !== false && !widgetMode && !mainFocused && !mainVisible) { try { widgetAutoShown = true; setWidgetMode(true); } catch (e) { noteSwallowedError(e);} }
@@ -6482,20 +5712,17 @@ function startGameWatcher() {
           console.log('[game-detect] игра закрыта, длилась ' + ((ev?.durationLabel) || '—') + '; сессия: ' + ses.battles /* ПDH0346D16-UN05 */ + ' ' + plural(ses.battles, 'бой', 'боя', 'боёв') /* П29TH29-sweep */);
           // BP04: итоги сессии при видимом главном окне — дубль тоста (DH1006D16-ZAO02: видимость, не только фокус).
           if ((store.settings.notifyAfterBattle === true || store.settings.notifyAfterBattle === undefined)) { /* DH1006D16-ZAO02 видимое главное окно без фокуса итоги уже показывает — гейт ниже по mainVisible, подсказка widgetStays сохраняется */
-            // ПВИД230 (факт владельца 13 Dec 15:29 «не закрылось»): если авто-скрытие выключено и виджет остался на рабочем столе — честно
-            // подсказать, как скрыть (трей/горячая клавиша).
+            // ПВИД230 (факт владельца 13 Dec 15:29 «не закрылось»): если авто-скрытие выключено и виджет остался на рабочем столе — честно подсказать, как скрыть (трей/горячая клавиша).
             const widgetStays = widgetMode && store.settings.widgetAutoHide === false;
             const tr = (k) => SectionA.translate(uiLang(), k); // BP02
-            // П23BF-FA01: закрытие игры без единого боя — не «итоги сессии»;
-            // подсказка про виджет при этом не теряется (отдельный тост ниже).
+            // П23BF-FA01: закрытие игры без единого боя — не «итоги сессии»; подсказка про виджет при этом не теряется (отдельный тост ниже).
             const sessionOwnerZS = store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none'; /* DH0906D16-ZS03 повтор итогов только тому же аккаунту */
             const sessionOwnerStillZS = () => (store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none') === sessionOwnerZS && (store.settings.notifyAfterBattle === true || store.settings.notifyAfterBattle === undefined) && !(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()); /* DH1006D16-ZAO02 повтор итогов не дублирует ставшее видимым окно; ПDH0959D16-ZAK04 фокус/видимость перепроверены */
             const widgetOwnerStillZAK = () => sessionOwnerStillZS() && !!(widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()); /* ПDH0959D16-ZAK04 подсказка виджета повторяется только пока виджет виден */
             const mainVisible = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()); /* DH1006D16-ZAO02 */
             if (ses.battles > 0 && !mainVisible) {
             const body = tr('notify.sessionBody')
-              // ПDH0346D16-UN05: подпись длительности по языку тоста из
-              // точного durationMs, не целые минуты округлением.
+              // ПDH0346D16-UN05: подпись длительности по языку тоста из точного durationMs, не целые минуты округлением.
               .replace('{dur}', GameDetect.durationLabelUN05(ev?.durationMs, uiLang()))
               .replace('{battles}', fmtIntLang(uiLang(), ses.battles)) // ПDH0546D16-VY04 sweep: итоги сессии тем же форматом
               .replace('{battlesWord}', battlesWordLang(uiLang(), ses.battles))
@@ -6508,14 +5735,9 @@ function startGameWatcher() {
               const widgetToastZS = { title: tr('notify.sessionTitle'), body: tr('notify.widgetStays').replace(/^\. /, ''), silent: true, icon: path.join(__dirname, 'assets', 'icon.png'), onFailed: () => scheduleOsNotifyRetryZS(widgetToastZS.eventId, () => osNotify(widgetToastZS, 'session'), widgetOwnerStillZAK), eventId: 'session-widget:' + (store.account ? String(store.account.account_id || 'none') + ':' + (store.account.region === 'com' ? 'na' : store.account.region || 'eu') : 'none') + ':' + ((store.session?.startedAt) || 'unknown') /* П27IL-ZD08 тот же класс */ }; const shownWidgetZAK = osNotify(widgetToastZS, 'session'); if (shownWidgetZAK) flashTaskbar(); /* DH0906D16-ZS03 */ // П25CY-QZ04 /* ПDH0959D16-ZAK07 бейдж подсказки виджета */
             }
           }
-          // 2.2.7 (п.1): авто-скрытие виджета при выходе из игры (только если его показал авто-показ). 2.2.7 (пакет 3, п.8): игра закрыта —
-          // возврат к обычному размеру (ручной выбор во время игры не перебивается: эффективный размер и так пользовательский при
-          // override).
+          // 2.2.7 (п.1): авто-скрытие виджета при выходе из игры (только если его показал авто-показ). 2.2.7 (пакет 3, п.8): игра закрыта — возврат к обычному размеру (ручной выбор во время игры не перебивается: эффективный размер и так пользовательский при override).
           try { WidgetAdvice.autoCompactOnExit(widgetAutoCompact); applyWidgetSettings(); } catch (e) { noteSwallowedError(e);}
-          // Возврат из виджета после игры — тихо: без focus/center/resize поверх того, чем пользователь занят после закрытия игры. ПВИД230:
-          // скрываем виджет при закрытии игры ВСЕГДА, когда авто-скрытие включено, — не только если его показал авто-показ. Открытый
-          // вручную/до запуска игры виджет раньше оставался висеть на рабочем столе поверх иконок (факт владельца 15:29). Скрываем только
-          // виджет, главное окно на рабочий стол не вытаскиваем: возврат — трей/горячая клавиша.
+          // Возврат из виджета после игры — тихо: без focus/center/resize поверх того, чем пользователь занят после закрытия игры. ПВИД230: скрываем виджет при закрытии игры ВСЕГДА, когда авто-скрытие включено, — не только если его показал авто-показ. Открытый вручную/до запуска игры виджет раньше оставался висеть на рабочем столе поверх иконок (факт владельца 15:29). Скрываем только виджет, главное окно на рабочий стол не вытаскиваем: возврат — трей/горячая клавиша.
           if (widgetMode && store.settings.widgetAutoHide !== false) { try { trayRescueArmed = true; /* DH0846D16-ZO02 авто-скрытие — та же точка невидимости */ widgetMode = false; stopWidgetHeartbeat(); /* П28NB28-NB06 */ widgetAutoShown = false; if (widgetManualDrag) { const dragSession = widgetManualDrag; widgetManualDrag = null; disarmWidgetDragEscape(); if (widgetWin && !widgetWin.isDestroyed() && dragSession.win === widgetWin) moveWidgetProgrammatic(dragSession.startPos.x, dragSession.startPos.y); } if (widgetWin && !widgetWin.isDestroyed()) { try { widgetWin.setFocusable(false); widgetWin.blur(); } catch (e2) { noteSwallowedError(e2); } saveWidgetPos(); widgetWin.hide(); } if /* DH0804-BJ04 */ (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && !widgetSettingsWin.isDestroyed()) { try { widgetSettingsWin.setAlwaysOnTop(false); } catch (e) { noteSwallowedError(e); } widgetSettingsWin.hide(); } /* ПDH0406D16-UQ07 */; saveStore(); refreshTrayMenu(); retrySuppressedUpdateToast(); } catch (e) { noteSwallowedError(e);} } // ПDH0009D16-SD04: авто-скрытие виджета после игры
           try { broadcast(); } catch (e) { noteSwallowedError(e);}
         } catch (e) { noteSwallowedError(e);}
@@ -6523,16 +5745,11 @@ function startGameWatcher() {
       log: (m) => { try { console.log(m); } catch (e) { noteSwallowedError(e);} },
     });
     gameWatcher.start();
-    // П26EJ-UX08: alt-tab обратно в игру — периодическое
-    // переутверждение поверх игры, пока игра запущена и виджет виден.
+    // П26EJ-UX08: alt-tab обратно в игру — периодическое переутверждение поверх игры, пока игра запущена и виджет виден.
     ensureGameTopmostTimer(); // П27GA-XD02
   } catch (e) { console.log('[game-detect] watcher не запустился: ' + (e?.message)); }
 }
-// OCR-движок (№2): tesseract.js, локально. Один worker на приложение, распознавание по ячейкам геометрии ростера (rectangle — без кропа
-// картинки). 2.2.6: traineddata (rus/eng) лежат РЯДОМ с main.js (в asar — корень app.asar), поэтому langPath — локальный, без CDN, а
-// cacheMethod 'none' — чтобы tesseract не писал кэш traineddata в CWD и не читал его оттуда. gzip:false — наши .traineddata обычные, не .gz
-// (по умолчанию tesseract.js v7 ищет именно .gz и падает с ENOENT). errorHandler — чтобы ошибка загрузки OCR не роняла всё приложение через
-// uncaughtException.
+// OCR-движок (№2): tesseract.js, локально. Один worker на приложение, распознавание по ячейкам геометрии ростера (rectangle — без кропа картинки). 2.2.6: traineddata (rus/eng) лежат РЯДОМ с main.js (в asar — корень app.asar), поэтому langPath — локальный, без CDN, а cacheMethod 'none' — чтобы tesseract не писал кэш traineddata в CWD и не читал его оттуда. gzip:false — наши .traineddata обычные, не .gz (по умолчанию tesseract.js v7 ищет именно .gz и падает с ENOENT). errorHandler — чтобы ошибка загрузки OCR не роняла всё приложение через uncaughtException.
 async function ocrEngineInProcess(imagePath, geometry, type) {
   const Tesseract = require('tesseract.js');
   if (!ocrWorkerPromise) {
@@ -6540,8 +5757,7 @@ async function ocrEngineInProcess(imagePath, geometry, type) {
     ocrWorkerPromise.then(() => { ocrWorkerReady = true; }, () => { ocrWorkerReady = false; }); // П25CA-OH09
   }
   const worker = await ocrWorkerPromise;
-  // 2.3.0 (AT-остаток): прод-фолбэк умел только имена; recognize-text (экран результатов) падал на geometry=null. Та же ветка, что в
-  // ocr-utility.js recognizeText: без whitelist ников, обрезка помечена.
+  // 2.3.0 (AT-остаток): прод-фолбэк умел только имена; recognize-text (экран результатов) падал на geometry=null. Та же ветка, что в ocr-utility.js recognizeText: без whitelist ников, обрезка помечена.
   if (type === 'recognize-text') {
     let paramsOk = true;
     try { if (worker.setParameters) await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '', preserve_interword_spaces: '1' }); } catch (e) { paramsOk = false; noteSwallowedError(e);}
@@ -6569,8 +5785,7 @@ async function ocrEngineInProcess(imagePath, geometry, type) {
     // SPEED230: confidence/paramsOk до гейта записи, как utility-путь.
     return { text: full.slice(0, 20000), truncated: full.length > 20000, confidence: Number.isFinite(r?.data?.confidence) ? Math.min(100, Math.max(0, r.data.confidence)) : null, paramsOk, words }; /* DH0846D16-ZN02 */
   }
-  // 2.2.8 (П1, №2/№8): предобработка параметрами — одна строка ника,
-  // белый список символов ника; сбой setParameters не роняет OCR.
+  // 2.2.8 (П1, №2/№8): предобработка параметрами — одна строка ника, белый список символов ника; сбой setParameters не роняет OCR.
   try { if (worker.setParameters) await worker.setParameters(OcrScout.OCR_PARAMS); } catch (e) { noteSwallowedError(e);}
   const leftNames = [];
   const rightNames = [];
@@ -6587,17 +5802,14 @@ async function ocrEngineInProcess(imagePath, geometry, type) {
       }
     }
   }
-  // Порядок контракта resolveNicknames: 7 своих, потом 7 чужих (раньше
-  // построчная сборка перемешивала команды).
+  // Порядок контракта resolveNicknames: 7 своих, потом 7 чужих (раньше построчная сборка перемешивала команды).
   return { names: OcrScout.orderRosterNames(leftNames, rightNames) };
 }
-// 2.2.8 (п.67): OCR в utilityProcess; падение/таймаут воркера —
-// фолбэк на прежний in-process путь, main не падает.
+// 2.2.8 (п.67): OCR в utilityProcess; падение/таймаут воркера — фолбэк на прежний in-process путь, main не падает.
 let lastOcrStderrLogAt = 0;
 const ocrUtilityClient = SectionA4.createOcrClient({
   fork: (scriptPath) => {
-    // stdio pipe: stderr воркера уходит в диагностику main, а не
-    // наследуется в консоль/никуда.
+    // stdio pipe: stderr воркера уходит в диагностику main, а не наследуется в консоль/никуда.
     const child = utilityProcess.fork(scriptPath, [], { serviceName: 'Blitz Stats OCR', stdio: 'pipe' });
     try { if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (e) { noteSwallowedError(e); } // ПСТ1: OCR фоном
     try {
@@ -6625,9 +5837,7 @@ const ocrUtilityClient = SectionA4.createOcrClient({
     return { warmed: true };
   },
 });
-// Владелец 13 Dec 15:32 + честная игра: скаут состава убран. OCR составов на загрузке и статистика соперников — риск бана, живых подсказок
-// нет. Легальный путь — авто-OCR экрана результатов после боя (section-a13-main.js): приложение само снимает окно игры, файл выбирать не
-// нужно. IPC сохранён ради реестра, честно отказывает.
+// Владелец 13 Dec 15:32 + честная игра: скаут состава убран. OCR составов на загрузке и статистика соперников — риск бана, живых подсказок нет. Легальный путь — авто-OCR экрана результатов после боя (section-a13-main.js): приложение само снимает окно игры, файл выбирать не нужно. IPC сохранён ради реестра, честно отказывает.
 async function scoutBattle() {
   return { ok: false, reason: 'fair-play-disabled', message: 'Скаут состава убран: статистика соперников по экрану загрузки — риск бана и нарушение честной игры. Работает авто-OCR экрана результатов после боя: приложение само фотографирует окно игры, файл выбирать не нужно.' };
 }
@@ -6642,8 +5852,7 @@ function topTankRowCanon230(rows, tankId) {
 function perTankStats(tankId) {
   const t = topTankRowCanon230(store.topTanks || [], tankId); /* ПDH0959D16-ZAM03 hex/bool не танк, tank_id/id находятся */
   if (!t) return null;
-  // ПАГ5-230: отсутствующий числитель — null («неизвестно»), а не 0:
-  // || 0 откатывал фикс ПСР229 на границе wiring (0% винрейта из ничего).
+  // ПАГ5-230: отсутствующий числитель — null («неизвестно»), а не 0: || 0 откатывал фикс ПСР229 на границе wiring (0% винрейта из ничего).
   return { battles: t.battles != null ? t.battles : null, wins: t.wins != null ? t.wins : null, damage_dealt: t.damageTotal != null ? t.damageTotal : null, survived_battles: t.survived != null ? t.survived : null, xp: t.xp != null ? t.xp : null };
 }
 function tankNameMap() {
@@ -6653,18 +5862,15 @@ function tankNameMap() {
   return names;
 }
 function farmState(sanitized) {
-  // Пакет 5б: фарм — из санитизированных топ-танков; xp санитизация
-  // не трогает (не показывается напрямую), его клампит farm.js.
+  // Пакет 5б: фарм — из санитизированных топ-танков; xp санитизация не трогает (не показывается напрямую), его клампит farm.js.
   const rawById = {};
   (store.topTanks || []).forEach((t) => { if (t && t.tankId != null) rawById[t.tankId] = t; });
   const rows = sanitized && Array.isArray(sanitized.topTanks) ? sanitized.topTanks : (store.topTanks || []);
-  // ПАГ2-230: tier передаётся в фарм (xp/бой между уровнями не
-  // сравним без него); отсутствующие счётчики — null, не 0.
+  // ПАГ2-230: tier передаётся в фарм (xp/бой между уровнями не сравним без него); отсутствующие счётчики — null, не 0.
   const perTank = rows.filter(Boolean).map((t) => { const raw = rawById[t.tankId] || t; return { tank_id: t.tankId, name: t.name || null, tier: t.tier != null ? t.tier : (raw.tier != null ? raw.tier : null), battles: t.battles != null ? t.battles : null, xp: raw.xp != null ? raw.xp : null, wins: t.wins != null ? t.wins : null, damage_dealt: t.damageTotal != null ? t.damageTotal : null }; });
   return SelfCheck.sanitizeFarm({ note: Farm.FARM_NOTE, topByXp: Farm.rankFarmTanks(perTank, 20), credits: Farm.creditsPerBattle() });
 }
-// DH2249-AL05: стабильные идентичности deps на процесс — дедуп и поколение trial-client ключуется идентичностью storage/getFingerprint,
-// новые объекты на каждый вызов обходили дедуп параллельного старта.
+// DH2249-AL05: стабильные идентичности deps на процесс — дедуп и поколение trial-client ключуется идентичностью storage/getFingerprint, новые объекты на каждый вызов обходили дедуп параллельного старта.
 function trialDeps() {
   if (!trialDeps._storage) {
     trialDeps._storage = {
@@ -6690,12 +5896,7 @@ function trialClientStatus() {
     return { configured: false, state: 'NO_TRIAL', proAllowed: false, daysLeft: null, title: 'Пробный период не начат', subtitle: 'Начните бесплатный пробный период на 3 дня или купите Pro сразу.' };
   }
 }
-// 2.2.6 (D-M1-fix, R-PERF-01): ленивые модули (lazyRequire) бросают при ПЕРВОМ обращении, если файл битый, — а farmState() /
-// Quests.evaluateQuests() вызываются внутри getState() на КАЖДОМ broadcast(). broadcast() — второй рубеж: он оборачивает getState() в
-// try/catch (см. ниже), так что бросающий getState() пропустил бы лишь одно обновление UI, а не ронял бы broadcast. Эти обёртки — защита
-// вглубь: при битом quests.js/farm.js состояние всё равно уходит рендереру (quests: [], farm без топа), а не теряется целиком, и защищены
-// другие вызовы getState() вне broadcast() (например, в showUpdateCheckResult (:1783–1784), где getState() вызывается напрямую без try).
-// Фолбэки — той же формы, что ждёт рендерер, с записью в консоль, а не молча.
+// 2.2.6 (D-M1-fix, R-PERF-01): ленивые модули (lazyRequire) бросают при ПЕРВОМ обращении, если файл битый, — а farmState() / Quests.evaluateQuests() вызываются внутри getState() на КАЖДОМ broadcast(). broadcast() — второй рубеж: он оборачивает getState() в try/catch (см. ниже), так что бросающий getState() пропустил бы лишь одно обновление UI, а не ронял бы broadcast. Эти обёртки — защита вглубь: при битом quests.js/farm.js состояние всё равно уходит рендереру (quests: [], farm без топа), а не теряется целиком, и защищены другие вызовы getState() вне broadcast() (например, в showUpdateCheckResult (:1783–1784), где getState() вызывается напрямую без try). Фолбэки — той же формы, что ждёт рендерер, с записью в консоль, а не молча.
 function safeQuests(sanitized) {
   try { return SelfCheck.sanitizeQuests(Quests.evaluateQuests(questData(sanitized), questRecord(false).unlocked)); }
   catch (e) { try { logAppError('ERROR', '[quests] evaluate failed, quests hidden: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} return []; }
@@ -6705,8 +5906,7 @@ function safeFarmState(sanitized) {
   catch (e) { try { logAppError('ERROR', '[farm] farmState failed, farm hidden: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} return { note: '', topByXp: [], credits: null }; }
 }
 
-// Пакет 5 (п.11): украшения виджета. Текущая раскладка — белый список ключей widget-layout.js (секреты/позиция вне её; пороги цветов внутри с П23BN-FU07).
-// Активный пресет/профиль — точное совпадение раскладки: ручная правка после пресета честно снимает подсветку, а не держит пресет силой.
+// Пакет 5 (п.11): украшения виджета. Текущая раскладка — белый список ключей widget-layout.js (секреты/позиция вне её; пороги цветов внутри с П23BN-FU07). Активный пресет/профиль — точное совпадение раскладки: ручная правка после пресета честно снимает подсветку, а не держит пресет силой.
 let widgetLayoutUiCache = { key: '', value: null };
 function currentWidgetLayout() {
   return WidgetLayout.layoutFromSettings(store.settings, store.widgetView || 'main');
@@ -6725,14 +5925,12 @@ function widgetLayoutUi() {
   widgetLayoutUiCache = { key: key, value: value };
   return value;
 }
-// Применение раскладки (пресет/профиль/импорт) — один путь: только ключи белого списка, вид, синхронизация legacy-галочек widgetStats из
-// строк, размер во время игры = ручной override авто-компакта (как saveSettings).
+// Применение раскладки (пресет/профиль/импорт) — один путь: только ключи белого списка, вид, синхронизация legacy-галочек widgetStats из строк, размер во время игры = ручной override авто-компакта (как saveSettings).
 function applyWidgetLayout(layout) {
   const norm = WidgetLayout.normalizeLayout(layout, true);
   if (!norm.ok) return { ok: false, message: norm.error };
   const l = norm.layout;
-  // DH1814-MS03: размер/шрифт/масштаб текста сворачиваются в масштаб
-  // плашки при применении, нейтральные значения в store не хранятся невидимо.
+  // DH1814-MS03: размер/шрифт/масштаб текста сворачиваются в масштаб плашки при применении, нейтральные значения в store не хранятся невидимо.
   l.widgetScale = WidgetLayout.foldSizeControls(l.widgetScale, l.widgetSize, l.widgetFontSize, l.widgetTextScale);
   l.widgetSize = 'medium'; l.widgetFontSize = 'medium'; l.widgetTextScale = 1;
   const sizeChanged = store.settings.widgetSize !== l.widgetSize || clampWidgetScale(store.settings.widgetScale) !== l.widgetScale; // DH1414-II04: масштаб пресета — ручной размер, override авто-компакта
@@ -6800,13 +5998,9 @@ function widgetLayoutAction(payload) {
   }
   return { ok: false, message: 'Неизвестное действие раскладки' };
 }
-// DH1504-IZ01: производные от battleHistory считаются один раз на
-// подпись истории (длина+первая/последняя запись+игровой день), а не
-// четырьмя полными сканами на каждый getState/broadcast.
+// DH1504-IZ01: производные от battleHistory считаются один раз на подпись истории (длина+первая/последняя запись+игровой день), а не четырьмя полными сканами на каждый getState/broadcast.
 let battleHistoryMemo = { sig: '', streak: null, missed: null, records: null };
-// ПDH0026D16-SH02: хэш записи считается один раз на объект (WeakMap), подпись
-// мемо не сериализует всю историю на каждый getState. Мутируемые на месте поля
-// последней записи (tankId/tank из OCR-идентификации) входят в sig отдельно.
+// ПDH0026D16-SH02: хэш записи считается один раз на объект (WeakMap), подпись мемо не сериализует всю историю на каждый getState. Мутируемые на месте поля последней записи (tankId/tank из OCR-идентификации) входят в sig отдельно.
 const battleEntryHashCacheSH = new WeakMap();
 function battleEntryHashSH(entry) {
   if (!entry || typeof entry !== 'object') return 0;
@@ -6823,8 +6017,7 @@ function battleHistoryDerived(coreStats) {
   const hist = Array.isArray(store.battleHistory) ? store.battleHistory : [];
   const first = hist[0] || {};
   const last = hist[hist.length - 1] || {};
-  // П29PZ29DH2106-PZ09: подпись видит всю ленту и содержимое наград
-  // (FNV-хэш каждой записи), не только края и длину.
+  // П29PZ29DH2106-PZ09: подпись видит всю ленту и содержимое наград (FNV-хэш каждой записи), не только края и длину.
   let histHash = 2166136261;
   for (const entry of hist) histHash = Math.imul(histHash ^ battleEntryHashSH(entry), 16777619);
   if (store.achievements && Array.isArray(store.achievements.list)) for (const entry of store.achievements.list) histHash = Math.imul(histHash ^ battleEntryHashSH(entry), 16777619);
@@ -6844,14 +6037,10 @@ function battleHistoryDerived(coreStats) {
 }
 function getState(opts) {
   const widgetOnly = !!(opts?.widgetOnly); // DH1504-IZ04 лёгкий путь виджета
-  // 2.1.10: heal the daily base and take today's snapshot on load, even without a fresh API call — otherwise «Сегодня» and the 7/30-day
-  // periods have no starting point until the next refresh (same fix as web 2.1.9.2/2.1.9.3). Both run at most once a day (valid base /
-  // existing snapshot short-circuit), so getState stays cheap. 2.2.4: автосброс сессии при смене игрового дня — до ensureDailyBase, чтобы
-  // сброс не опирался на базу прошлого дня; обрезка старых снимков/истории; рекорды из истории боёв.
+  // 2.1.10: heal the daily base and take today's snapshot on load, even without a fresh API call — otherwise «Сегодня» and the 7/30-day periods have no starting point until the next refresh (same fix as web 2.1.9.2/2.1.9.3). Both run at most once a day (valid base / existing snapshot short-circuit), so getState stays cheap. 2.2.4: автосброс сессии при смене игрового дня — до ensureDailyBase, чтобы сброс не опирался на базу прошлого дня; обрезка старых снимков/истории; рекорды из истории боёв.
   maybeResetSessionForGameDay(); try { a12svc().maybeAutoReset(); } catch (e) { console.log('[a12] auto-reset: ' + (e?.message)); }
   const histDerived = battleHistoryDerived({ career: store.career || null }); // DH1504-IZ01 battleHistoryMemo по sig истории
-  // ПС: сеять базу/снимок из кэша можно, только если кэш не старше
-  // вчерашнего игрового дня; древний кэш посеял бы ложное начало дня.
+  // ПС: сеять базу/снимок из кэша можно, только если кэш не старше вчерашнего игрового дня; древний кэш посеял бы ложное начало дня.
   const cacheDay = store.lastFetchAt ? gameDayStr(new Date(store.lastFetchAt).getTime()) : null;
   const cacheFreshEnough = cacheDay && cacheDay >= gameDayShift(gameDayStr(), -1) && cacheDay <= gameDayStr(); // П29PI29-PI03 будущий день кэша не «свежий»
   if (cacheFreshEnough) ensureDailyBase(false);
@@ -6861,8 +6050,7 @@ function getState(opts) {
     if (!list.some((x) => x && x.date === todayStr)) { recordSnapshot(false); saveStore(); }
   }
   maybeFetchServerSnapshots(); // 2.2.3: серверные снимки — фоном, не чаще раза в час
-  // 2.2.7: все цифры главного окна и виджета проходят детерминированную
-  // проверку; невозможное значение становится «—», а не ложной цифрой.
+  // 2.2.7: все цифры главного окна и виджета проходят детерминированную проверку; невозможное значение становится «—», а не ложной цифрой.
   const checkedStats = !widgetOnly ? currentStatsValidation() : currentStatsValidation(true); // DH1654-LC05
   const coreStats = checkedStats.sanitized;
   const trackingState = store.tracking ? (coreStats.tracking || { startedAt: store.tracking.startedAt, nickname: store.tracking.nickname, rows: [], total: { battles: 0, wins: 0, damage: 0, winrate: null, stats: { battles: 0, wins: 0, damage: 0 } }, hasBattles: false, updatedAt: null, fieldsV2: !!store.tracking.fieldsV2 }) : null;
@@ -6880,8 +6068,7 @@ function getState(opts) {
   const percentileOnceSH = widgetOnly ? null : computePercentileView(coreStats); // ПDH0026D16-SH04 один расчёт на getState
   const progressView = widgetOnly ? null : computeProgressView(coreStats, undefined, percentileOnceSH); // DH1504-IZ04
   const replayState = widgetOnly ? null : replayView();
-  // П26DU-TB05: один расчёт попапа и сессии на getState, мониторы —
-  // только главному окну/панели настроек, не каждому broadcast виджета.
+  // П26DU-TB05: один расчёт попапа и сессии на getState, мониторы — только главному окну/панели настроек, не каждому broadcast виджета.
   const popupSettingsOnce = PopupCard.normalizePopupSettings(store.settings);
   const seasonalSessionOnce = widgetOnly ? null : sessionStats() || {};
   const needWidgetDisplays = !widgetOnly || !!(opts?.needWidgetDisplays);
@@ -6905,8 +6092,7 @@ function getState(opts) {
     tracking: sessionSnap.tracking || trackingState,
     trackingColumns: store.trackingColumns || DEFAULT_TRACKING_COLUMNS,
     vehiclesColumns: Pt228.normalizeColumns(store.vehiclesColumns), // ПТ
-    // 2.2.0: «Сессия по танкам» — то же отслеживание, в форме как на сайте (rows/total/hasBattles/updatedAt), плюс ошибка загрузки для
-    // превью экспорта и график винрейта по дням из снимков.
+    // 2.2.0: «Сессия по танкам» — то же отслеживание, в форме как на сайте (rows/total/hasBattles/updatedAt), плюс ошибка загрузки для превью экспорта и график винрейта по дням из снимков.
     sessionTanks: sessionSnap.tracking || sessionTanksState,
     sessionTanksError: sessionTanksError,
     historyChart: __histChart, // AF3
@@ -6924,14 +6110,11 @@ function getState(opts) {
     refreshRetryAt: store.refreshRetryAt || null,
     refreshRetryAttempt: store.refreshRetryAttempt || 0,
     lastRefreshCycleMs: lastRefreshCycleMs,
-    // 2.2.6 (D-M1, п.102/103; исправлено D-M1-fix): офлайн-состояние WG и последняя ошибка. lastGoodDataAt — epoch ms последнего успешного
-    // замера WG (null — ни разу); offline — true, пока WG недоступен; lastError — null, если ошибок не было (kind/messageRu — из
-    // classifyError, через recordApiError: newKind/messageRu в store.lastApiError; at — epoch ms).
+    // 2.2.6 (D-M1, п.102/103; исправлено D-M1-fix): офлайн-состояние WG и последняя ошибка. lastGoodDataAt — epoch ms последнего успешного замера WG (null — ни разу); offline — true, пока WG недоступен; lastError — null, если ошибок не было (kind/messageRu — из classifyError, через recordApiError: newKind/messageRu в store.lastApiError; at — epoch ms).
     lastGoodDataAt: store.lastGoodDataAt || null, freshness: Freshness230.freshnessView({ now: Date.now(), lastGoodDataAt: store.lastGoodDataAt || null, lastFetchAt: store.lastFetchAt || null, serverUpdatedAt: coreStats.career ? coreStats.career.updatedAt : null, refreshIntervalMs: refreshIntervalMs(), offline: wgOffline, lastError: store.lastApiError ? { messageRu: store.lastApiError.messageRu || store.lastApiError.message || '' } : null, refreshRetryAt: store.refreshRetryAt || null, pollFailure: pollFailure, autoPausedUntil: autoRefreshPausedUntil || null }), // СВЕЖЕСТЬ230: вид баннера считает main, рендерер только показывает
     offline: wgOffline,
     lastError: store.lastApiError ? { kind: apiErrorNewKind(store.lastApiError), messageRu: store.lastApiError.messageRu || store.lastApiError.message || '', at: store.lastApiError.at ? Date.parse(store.lastApiError.at) : null } : null,
-    // 2.2.6 (D-M1, п.283): исход последней проверки обновлений: state 'idle'|'checking'|'no-update'|'update-available'|'failed', detail —
-    // русское пояснение/причина, checkedAt — ISO последней попытки проверки (null — не проверялось в этой сессии).
+    // 2.2.6 (D-M1, п.283): исход последней проверки обновлений: state 'idle'|'checking'|'no-update'|'update-available'|'failed', detail — русское пояснение/причина, checkedAt — ISO последней попытки проверки (null — не проверялось в этой сессии).
     updateCheck: { state: updateCheckState.state, detail: updateCheckState.detail, checkedAt: updateCheckState.checkedAt },
     updateDownloadAttempt: updateDownloadAttempt, // 2.2.6 (D-M1, R-OTA-05): текущая попытка скачивания 1–3 (0 — не скачивается)
     snapshotGap: computeSnapshotGap(), // 2.2.6 (D-M1, R-WG-03(1)): пропуск между снимками {from, to, daysMissing} (даты 'YYYY-MM-DD'), null — пропусков нет
@@ -6963,8 +6146,7 @@ function getState(opts) {
     widgetOpacity: (store.settings && typeof store.settings.widgetOpacity === 'number') ? store.settings.widgetOpacity : 0.92,
     duo: duoState,
     battleHistory: [], battleHistorySigQG: widgetOnly ? '' : histDerived.sig, battleHistoryCountQG: widgetOnly ? 0 : (Array.isArray(store.battleHistory) ? store.battleHistory.length : 0), // П29QG29-QG08 журнал по запросу get-battle-history, в broadcast только подпись+счёт
-    // 2.2.5: Recent Performance, произвольный период, свежесть
-    // энциклопедии и взводные победы (медаль jointVictory, п.57).
+    // 2.2.5: Recent Performance, произвольный период, свежесть энциклопедии и взводные победы (медаль jointVictory, п.57).
     recentPerf: coreStats.recentPerf,
     recentN: RECENT_OPTIONS.includes(store.recentN) ? store.recentN : 100,
     customPeriod: store.customPeriod || null,
@@ -6998,11 +6180,9 @@ function getState(opts) {
     lestaNote: P1Features.LESTA_NOTE,
     widgetMode, mainWindowVisible: !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible()), widgetWindowVisible: !!(widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()), // Ф57-R
     quests: widgetOnly ? null : safeQuests(coreStats),
-    // Пакет 6е: только снимки своего аккаунта (локальные+серверные) и
-    // игровой день вместо UTC-отсечки; санитизация пакета 5б сохранена.
+    // Пакет 6е: только снимки своего аккаунта (локальные+серверные) и игровой день вместо UTC-отсечки; санитизация пакета 5б сохранена.
     trend: widgetOnly ? null : SelfCheck.sanitizeTrend(Trend.computeTrend({ snapshots: __snaps, sessionBattles: store.sessionBattles, todayStr: gameDayStr(), shiftDay: gameDayShift })), // П26DJ-SC01 тот же merge; DH1654-LC05: тренд читает только главная карточка
-    // 2.2.8 (П1): прогноз топ-танков (№6), сезон+архив (№11), мини-график формы (№13), i18n (№17). Архив сезонов обновляется здесь же, как
-    // recordSnapshot: только при реальном изменении.
+    // 2.2.8 (П1): прогноз топ-танков (№6), сезон+архив (№11), мини-график формы (№13), i18n (№17). Архив сезонов обновляется здесь же, как recordSnapshot: только при реальном изменении.
     trendSpark: Charts228.trendSparkFromDays(__histChart.days, gameDayStr(), gameDayShift), // ПГ: тот же дневной ряд ПС, вчера остаётся вчера
     forecast: widgetOnly ? null : SectionA.forecastTopTanks((coreStats.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length) ? coreStats.vehicles.rows : (coreStats.topTanks || []), { careerWinrate: coreStats.career ? coreStats.career.winrate : null, tankSnapshots: store.tankSnapshots || {}, todayStr: gameDayStr(), horizon: 10, limit: 6 }),
     season: widgetOnly ? null : (() => { try { const accId = store.account ? store.account.account_id : null; const accReg = store.account ? store.account.region : null; const upd = SectionA.updateSeasonArchive(store.seasonArchive || [], coreStats.career, accId, new Date().toISOString(), accReg); if (upd.changed) { setStoreField('seasonArchive', upd.archive); saveStore(); } return SectionA.seasonView(coreStats.career, store.seasonArchive || [], accId, accReg); /* П26DM-230 SF0146-SF03 */ } catch (e) { return SectionA.seasonView(coreStats.career, [], null); } })(),
@@ -7017,9 +6197,7 @@ function getState(opts) {
 // Ф50-B (buyer #39): fallback-состояние со stateError при броске getState — реализация в state-slice230.js.
 function fallbackState230(err) { return StateSlice230.fallbackState230(err, { version: APP_VERSION, store: store, licenseState: licenseState, widgetMode: widgetMode, noteSwallowedError: noteSwallowedError }); }
 let broadcastCount = 0; // 2.2.3: счётчик рассылок состояния (диагностика производительности)
-// CB02-230: главное окно скрыто (трей или виджет поверх) — звук боя/
-// обновления всё равно в момент события: лёгкий soundCue-payload только
-// при смене боя/версии, без полного getState в трее (AF1-перф сохранён).
+// CB02-230: главное окно скрыто (трей или виджет поверх) — звук боя/ обновления всё равно в момент события: лёгкий soundCue-payload только при смене боя/версии, без полного getState в трее (AF1-перф сохранён).
 let lastCueBattleIdSent = null;
 let lastCueUpdateVersionSent = null;
 let pendingSoundCueAck = null; // EC06-230: ожидание ack рендерера
@@ -7040,8 +6218,7 @@ function resetSoundCueSent() { pendingSoundCueAck = null; if (soundCueRetryTimer
 function soundCueToHiddenMain() {
   if (screenLocked || powerSuspended || quitting) return; // ПDH0609D16-WF02 звук не уходит за блокировку/выход и не отмечается доставленным
   if (!mainWin || mainWin.isDestroyed() || mainWin.isVisible()) return;
-  // П26DP-SN07: в pending только неотправленные события: подтверждённый
-  // бой не воскресает рядом с неподтверждённым обновлением и наоборот.
+  // П26DP-SN07: в pending только неотправленные события: подтверждённый бой не воскресает рядом с неподтверждённым обновлением и наоборот.
   const bid = store.lastBattle?.id && store.lastBattle.id !== lastCueBattleIdSent ? store.lastBattle.id : null;
   const uver = store.updateAvailable?.version && store.updateAvailable.version !== lastCueUpdateVersionSent ? store.updateAvailable.version : null;
   if ((!bid || bid === lastCueBattleIdSent) && (!uver || uver === lastCueUpdateVersionSent)) return;
@@ -7055,8 +6232,7 @@ function soundCueToHiddenMain() {
   const quietED = store.settings.soundQuietHours === true && (() => { const from = Number.isInteger(store.settings.soundQuietFrom) && store.settings.soundQuietFrom >= 0 && store.settings.soundQuietFrom <= 23 ? store.settings.soundQuietFrom : 23; const to = Number.isInteger(store.settings.soundQuietTo) && store.settings.soundQuietTo >= 0 && store.settings.soundQuietTo <= 23 ? store.settings.soundQuietTo : 8; /* П28MW28-MW11 */ if (from === to) return false; const h = new Date().getHours(); return from < to ? (h >= from && h < to) : (h >= from || h < to); })(); /* П26ED-UE09 */
   const volNumCue = typeof store.settings.soundVolume === 'number' ? store.settings.soundVolume : typeof store.settings.soundVolume === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(store.settings.soundVolume.trim()) ? Number(store.settings.soundVolume) : NaN; const silent = store.muted === true || !store.settings.soundTheme || store.settings.soundTheme === 'off' || (Number.isFinite(volNumCue) && volNumCue <= 0) || quietED; // П29RS29DH-RS03/RS04 '0' строкой
   if (!silent) sendPush(mainWin, 'state', { soundCue: true, muted: store.muted === true, settings: { notifyAfterBattle: store.settings.notifyAfterBattle !== false, notifyUpdate: store.settings.notifyUpdate !== false, /* DH1006D16-ZAO08 sweep: cue скрытого окна несёт переключатели уведомлений */ soundTheme: store.settings.soundTheme || 'off', soundVolume: Number.isFinite(volNumCue) ? volNumCue : 100, soundQuietHours: store.settings.soundQuietHours === true, soundQuietFrom: Number.isInteger(store.settings.soundQuietFrom) && store.settings.soundQuietFrom >= 0 && store.settings.soundQuietFrom <= 23 ? store.settings.soundQuietFrom : 23, soundQuietTo: Number.isInteger(store.settings.soundQuietTo) && store.settings.soundQuietTo >= 0 && store.settings.soundQuietTo <= 23 ? store.settings.soundQuietTo : 8 /* П28NH28DH NH05 битый час — дефолт 23/8 */ }, lastBattle: store.lastBattle || null, updateAvailable: store.updateAvailable || null });
-  // EC06-230: отметка «отправлено» — только в confirm(), который зовёт ack
-  // рендерера (или осознанная тишина: звук выключен настройками).
+  // EC06-230: отметка «отправлено» — только в confirm(), который зовёт ack рендерера (или осознанная тишина: звук выключен настройками).
   if (!pendingSoundCueAck || pendingSoundCueAck.bid !== bid || pendingSoundCueAck.uver !== uver) {
     pendingSoundCueAck = { bid: bid, uver: uver, firstAt: nowMs, lastSentAt: nowMs, confirm: (battleOk, updateOk) => { const p = pendingSoundCueAck; if (!p) return; if (battleOk !== false && p.bid) { lastCueBattleIdSent = p.bid; p.bid = null; } if (updateOk !== false && p.uver) { lastCueUpdateVersionSent = p.uver; p.uver = null; } if (!p.bid && !p.uver) pendingSoundCueAck = null; } };
   }
@@ -7084,32 +6260,24 @@ function broadcast() {
   try { s = getState(mainVisible ? undefined : { widgetOnly: true, needWidgetDisplays: !!(widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) }); } catch (e) { try { logAppError('ERROR', '[broadcast] getState failed: ' + ((e?.message) || e)); } catch (e2) { noteSwallowedError(e2);} s = fallbackState230(e); } // DH1504-IZ04 + Ф50-B: fallback вместо вечного скелета
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible()) sendPush(mainWin, 'state', s); /* EC17-230: скрытое в трей окно не получает state */ if (widgetWin && !widgetWin.isDestroyed() && widgetWin.isVisible()) sendPush(widgetWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget')); /* MAXF E2/E3: виджет — только свой срез */ if (widgetSettingsWin && !widgetSettingsWin.isDestroyed() && widgetSettingsWin.isVisible()) sendPush(widgetSettingsWin, 'state', StateSlice230.sliceStateForWindow(s, 'widget-settings')); toastSettingsSigPush230(); /* ПDH0426D16-VB02 */ /* П23AB-BR03: язык попапа без перезапуска */ soundCueToHiddenMain(); refreshTrayMenu(); /* 2.2.7 (п.4): живое превью в окне настроек — блочный комментарий: broadcast() однострочная, // съел бы остаток строки */ try { updateDiscordPresence(); } catch (e) { noteSwallowedError(e);} try { checkQuestsAndNotify(); } catch (e) { noteSwallowedError(e);} }
 
-// 2.2.7 (пакет 5а): реализация — в net-fetch.js (чистый модуль, тесты локальным сервером). Общий дедлайн timeoutMs на всю цепочку
-// редиректов + обработчики res error/aborted/close: обрыв посреди тела, медленный drip и молчащий сервер теперь завершают промис ошибкой, а
-// не вешают apiInFlight/trackingInFlight навсегда. let, а не const: perf-selftest подменяет fetchJson стабом.
+// 2.2.7 (пакет 5а): реализация — в net-fetch.js (чистый модуль, тесты локальным сервером). Общий дедлайн timeoutMs на всю цепочку редиректов + обработчики res error/aborted/close: обрыв посреди тела, медленный drip и молчащий сервер теперь завершают промис ошибкой, а не вешают apiInFlight/trackingInFlight навсегда. let, а не const: perf-selftest подменяет fetchJson стабом.
 const __netFetch = NetFetch.createNetFetch({ http, https, userAgent: 'BlitzStats/' + APP_VERSION, rateGate: (_u, gateDeadlineAt, signal) => wgRateGate(gateDeadlineAt, () => autoRefreshPausedUntil, signal) /* П26DO-SK01 */, /* DH1619-KF03: пауза лимита в самом гейте */ isRateLimited: (u) => isWgUrl(u) });
-// ПНЕИЗВ1-230: ВСЕ main-сети — primary Node, но системный прокси/PAC и корпоративный CA из Windows store Node не видит: при заданном прокси
-// первый — Electron net (Chromium stack), при сетевой/ сертификатной ошибке primary — один повтор системным путём, но только безопасный
-// (GET, POST с идемпотентным ключом, pre-send ошибка); неидемпотентный POST после обрыва не дублируется, HTTP-статус вторым стеком не
-// ретраится (system-net230.js).
+// ПНЕИЗВ1-230: ВСЕ main-сети — primary Node, но системный прокси/PAC и корпоративный CA из Windows store Node не видит: при заданном прокси первый — Electron net (Chromium stack), при сетевой/ сертификатной ошибке primary — один повтор системным путём, но только безопасный (GET, POST с идемпотентным ключом, pre-send ошибка); неидемпотентный POST после обрыва не дублируется, HTTP-статус вторым стеком не ретраится (system-net230.js).
 let fetchJson = SystemNet230.createSystemFetchJson({ primary: __netFetch.fetchJson, ...__systemNetDeps, rateGate: (deadlineAt, signal) => wgRateGate(deadlineAt, () => autoRefreshPausedUntil, signal) /* П26DO-SK01 */ }); // DH1619-KF03
 // POST application/x-www-form-urlencoded (WG auth/logout, prolongate).
 let postForm = SystemNet230.createSystemPostForm({ primary: __netFetch.postForm, ...__systemNetDeps, rateGate: (deadlineAt, signal) => wgRateGate(deadlineAt, () => autoRefreshPausedUntil, signal) /* П26DO-SK01 */ }); // DH1619-KF03
 
-// ---------- Wargaming search: players, clans, account stats ----------
+// ------ Wargaming search: players, clans, account stats ------
 function requireApiKey() {
   const rawKey = store?.settings ? store.settings.apiKey : '';
   const k = typeof rawKey === 'string' ? rawKey.trim() : ''; // DH1709-LJ07: не-строка в store — честный no-key, не TypeError
   if (!k) return { ok: false, reason: 'no-key', message: 'Введите ключ Wargaming API — без него поиск и статистика недоступны. Поле ключа — выше на экране входа, в «Варианте 2», инструкция получения там же; ключ хранится только на этом ПК.' }; // DH1406-IA06
   return { ok: true, key: k };
 }
-// DH0804-BI12: INVALID_SEARCH/SEARCH_NOT_SPECIFIED переводит wgApiErrorMessage (main-core230.js).
-// DH0844-CK09: catch поиска — переведённое сообщение и честный reason,
-// не сырой HTTP-токен.
+// DH0804-BI12: INVALID_SEARCH/SEARCH_NOT_SPECIFIED переводит wgApiErrorMessage (main-core230.js). DH0844-CK09: catch поиска — переведённое сообщение и честный reason, не сырой HTTP-токен.
 function searchCatchError(e, what) {
   const kind = classifyApiError(e, null);
-  // FH05-230: лимит WG любого поиска ставит ту же паузу автообновления,
-  // что refreshStats (максимум 30 с / Retry-After, потолок 5 мин, без укорачивания).
+  // FH05-230: лимит WG любого поиска ставит ту же паузу автообновления, что refreshStats (максимум 30 с / Retry-After, потолок 5 мин, без укорачивания).
   if (kind === 'rate-limit' && !(e && e.code === 'WG_RATE_LIMIT_LOCAL')) { // DH1619-KF03: локальный отказ гейта паузу не продлевает
     const raMs = (() => { try { const v = e ? e.retryAfterMs : null; return Number.isFinite(v) ? Math.min(Math.max(v, 0), NetFetch.RETRY_AFTER_CAP_MS) : 30000; } catch { return 30000; } })(); // П27HP-ZE07 явный Retry-After: 0 — без паузы, пол только без заголовка
     autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, Date.now() + raMs);
@@ -7121,8 +6289,7 @@ function searchCatchError(e, what) {
     : (API_ERROR_KIND_TEXT[kind] || 'Не удалось выполнить поиск — попробуйте ещё раз.');
   return { ok: false, reason, message, autoRefreshPausedUntil: reason === 'rate-limit' ? autoRefreshPausedUntil : null };
 }
-// DH1709-LJ05: ошибка WG телом (status:error) классифицируется тем же
-// классификатором, что брошенная: reason rate-limit/bad-key и пауза лимита.
+// DH1709-LJ05: ошибка WG телом (status:error) классифицируется тем же классификатором, что брошенная: reason rate-limit/bad-key и пауза лимита.
 function searchBodyError(d, what) {
   const rawErr = d?.error;
   const token = rawErr && typeof rawErr === 'object' && typeof rawErr.message === 'string' ? rawErr.message : (typeof rawErr === 'string' ? rawErr : '');
@@ -7145,12 +6312,7 @@ function apiKeyHash230(keyOpt) { // DH0824D16-ZJ02 поколение именн
   return 'g' + apiKeyGenSeqNM + ':' + k.length;
 }
 async function searchPlayersOnce(nickname, region, signal) {
-  // FH09-230: локальная валидация запроса раньше ключа (паритет web).
-  // FH07-230: запрос в NFC до проверки алфавита (разложенная «ё»).
-  // П23BV-GN07 (остаток GC10): fullwidth/омоглифная вставка нормализуется
-  // ДО проверки алфавита, как web: fixNickname('ｐｌａｙｅｒ１')='player1',
-  // а не отказ «допустимы только латинские». Кириллица прежним путём ниже:
-  // fixNickname её не трогает без раскладки, проверка алфавита её пропускает.
+  // FH09-230: локальная валидация запроса раньше ключа (паритет web). FH07-230: запрос в NFC до проверки алфавита (разложенная «ё»). П23BV-GN07 (остаток GC10): fullwidth/омоглифная вставка нормализуется ДО проверки алфавита, как web: fixNickname('ｐｌａｙｅｒ１')='player1', а не отказ «допустимы только латинские». Кириллица прежним путём ниже: fixNickname её не трогает без раскладки, проверка алфавита её пропускает.
   if (typeof nickname !== 'string') return { ok: false, reason: 'bad-query', message: 'Введите минимум 3 символа ника.' }; /* DH2106D16-ZIQ02 */
   const qInput = String(nickname).trim(); /* П27EV-VN07 исходный ввод до нормализации */
   const qRaw = String(nickname).normalize('NFC').replace(/[\t\n\r\v\f]+/g, ' ').replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '') /* П28KR28-KW02/KW03 */.replace(/ß/g, 'ss').replace(/[æÆ]/g, (c) => (c === 'Æ' ? 'AE' : 'ae')).replace(/[œŒ]/g, (c) => (c === 'Œ' ? 'OE' : 'oe')).replace(/[øØ]/g, (c) => (c === 'Ø' ? 'O' : 'o')).replace(/[łŁ]/g, (c) => (c === 'Ł' ? 'L' : 'l')).replace(/[đĐ]/g, (c) => (c === 'Đ' ? 'D' : 'd')).replace(/[þÞ]/g,(c)=>c==='Þ'?'TH':'th').replace(/[ðÐ]/g,(c)=>c==='Ð'?'D':'d').replace(/[ħĦ]/g,(c)=>c==='Ħ'?'H':'h').replace(/[ŋŊ]/g,(c)=>c==='Ŋ'?'N':'n').replace(/ı/g,'i').normalize('NFD').replace(/([A-Za-z0-9_])[\u0300-\u036f]+/g, '$1').replace(/([А-Яа-яЁёІіЇїЄєҐґ])[\u0300\u0301]+/g, '$1') /* П28KR28-KW03 ударение после цифры/кириллицы, ё/й целы */.normalize('NFC').trim(); // П26EB-230 (TY07-0359): латинская диакритика ника складывается, кириллица цела
@@ -7169,13 +6331,11 @@ async function searchPlayersOnce(nickname, region, signal) {
     const body = await fetchJson(wgBase(playerRegion) + '/wotb/account/list/?application_id=' + encodeURIComponent(k.key) + '&search=' + encodeURIComponent(query) + '&type=' + (typeZB === 'exact' ? 'exact' : 'startswith') + '&limit=100', 10000, signal); // DH1504-IZ06 DH1634-KQ09: как кланы
     const d = parseJsonSafe(body);
     if (d?.status !== 'ok') return searchBodyError(d, 'поиск игрока'); // DH1709-LJ05 // ППЕРФ230: не-JSON WG — api-error, не SyntaxError
-    // ПDX7-wgapi: валидатор accountList подключён к живому ответу (диагностика дрейфа; битые строки ниже отбрасываются, а не роняют весь
-    // поиск).
+    // ПDX7-wgapi: валидатор accountList подключён к живому ответу (диагностика дрейфа; битые строки ниже отбрасываются, а не роняют весь поиск).
     if (SectionA4?.validateWgResponse) {
       try { SectionA4.validateWgResponse('accountList', d); } catch (e) { noteSwallowedError(e); }
     }
-    // ПDX21-wgapi: null-строки, дубли account_id и нечисловые id не
-    // попадают в результат (и дальше в data-атрибуты рендерера).
+    // ПDX21-wgapi: null-строки, дубли account_id и нечисловые id не попадают в результат (и дальше в data-атрибуты рендерера).
     if (!Array.isArray(d.data)) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло повреждённые данные поиска игрока — попробуйте ещё раз.' }; // DH0804-BI04
     const seenPlayers = new Set(); let dupPlayersFS = 0; let mismatchNM = 0; // П27FS-WG06 + П28NM28-NM02 чужие строки помечаются, не прячутся
     // П26EA-TV04: фильтр и дедуп по всему ответу, срез 100 — после сортировки.
@@ -7192,9 +6352,7 @@ async function searchPlayersOnce(nickname, region, signal) {
     if (d.data.length && !players.length) return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло повреждённые данные поиска игрока — попробуйте ещё раз.' }; // DH0804-BI04
     const metaCountNM = d.meta && typeof d.meta.count === 'string' && /^\+?\d+$/.test(d.meta.count.trim()) ? Number(d.meta.count.trim()) : d.meta ? d.meta.count : null; const coverageP = d.data.length - dupPlayersFS; const total = Number.isSafeInteger(metaCountNM) && metaCountNM >= coverageP && metaCountNM <= 10000000 ? metaCountNM : null; // дубли строк не ломают итог
     const metaMismatchP = !!(d.meta && typeof d.meta === 'object' && 'count' in d.meta && total == null); // П28LP28-LP05 противоречие meta.count названо, не молчание
-    // П25DB-RF02/RF03: пустой ответ при count>0 — противоречивая
-    // частичная выдача, не «первые 0»; ровно лимит без meta — честно
-    // о возможной обрезке.
+    // П25DB-RF02/RF03: пустой ответ при count>0 — противоречивая частичная выдача, не «первые 0»; ровно лимит без meta — честно о возможной обрезке.
     const emptyCountedP = d.data.length === 0 && total != null && total > 0;
     const cappedPlayers = players.length > 100; // П26EA-TV04
     const truncatedP = !emptyCountedP && (cappedPlayers || (total != null && total > coverageP) || (total == null && d.data.length >= 100)); // П26DN-SI04: усечение — total больше полученных строк сервера; отброшенные локально названы dropped, а не обрезкой лимита
@@ -7202,9 +6360,7 @@ async function searchPlayersOnce(nickname, region, signal) {
     const shownPlayers = Pr228.sortPlayersByExact(players, query).slice(0, 100); /* П26EH-UQ09 подпись называет отданное число, как web */
     return { ok: true, players: shownPlayers, total, emptyCounted: emptyCountedP, truncated: truncatedP, countMismatch: metaMismatchP, dropped, duplicates: dupPlayersFS, queryMismatch: mismatchNM, message: (metaMismatchP ? 'Метаданные выдачи повреждены: заявленное число результатов противоречит полученным строкам — список может быть неполным. ' : '') + (emptyCountedP ? 'Сервер вернул пустой список при заявленных ' + (total).toLocaleString('ru-RU') + ' — повторите поиск.' /* ПDH0544D16-VY06 группировка тысяч итога поиска */ : truncatedP ? 'Показано: ' + shownPlayers.length /* П29TH29-TH03 */ + (total != null ? ' из ' + (total).toLocaleString('ru-RU') : '') /* ПDH0544D16-VY06 */ + ' — уточните запрос.' : '') + (dropped ? (truncatedP || emptyCountedP ? ' ' : '') + 'Отброшено повреждённых строк: ' + dropped + '.' : '') + (dupPlayersFS ? ' Дублирующихся строк: ' + dupPlayersFS + '.' : '') + (mismatchNM ? ' Выдача не соответствует запросу: строк, чей ник не начинается с «' + query + '»: ' + mismatchNM + ' — проверьте ник перед выбором.' : '') }; // П27FS-WG06 + П28NM28-NM02
   };
-  // DH1554-JQ01: подсказка нормализации вставки (fullwidth/омоглифы)
-  // доходит до ответа, а не теряется между qFixed и UI (pasteNote и
-  // withPasteNote определены выше, до локальной валидации: ZDR05).
+  // DH1554-JQ01: подсказка нормализации вставки (fullwidth/омоглифы) доходит до ответа, а не теряется между qFixed и UI (pasteNote и withPasteNote определены выше, до локальной валидации: ZDR05).
   /* П26EH-UQ10: пустая выдача после исправления названа пустой. */
   const mergeExactZB = async (resZB, queryZB) => { /* DH1206D16-ZCH04/ZCH05 точный запрос общий для исходного ника и кандидата раскладки */
     if (!resZB.truncated || resZB.players.some((p) => p.exact)) return resZB;
@@ -7235,12 +6391,9 @@ async function searchPlayersOnce(nickname, region, signal) {
       await mergeExactZB(first, q); /* DH1144D16-ZBZ01 усечённая выдача без точного ника — отдельный type=exact */
       return withPasteNote(first);
     }
-    // Противоречивая пустая выдача (total>0) — не повод для проб
-    // раскладки: совет повторить поиск и total не теряются.
+    // Противоречивая пустая выдача (total>0) — не повод для проб раскладки: совет повторить поиск и total не теряются.
     if (first.emptyCounted) return withPasteNote(first);
-    // П28NM28-NM01: пусто по исходному вводу — пробуем обоих кандидатов
-    // (раскладка и омоглифы) из исходного ввода, второй запрос только
-    // при пустой выдаче предыдущего; ошибка не маскируется (DH0804-BI05).
+    // П28NM28-NM01: пусто по исходному вводу — пробуем обоих кандидатов (раскладка и омоглифы) из исходного ввода, второй запрос только при пустой выдаче предыдущего; ошибка не маскируется (DH0804-BI05).
     const candidatesNM = KeyLayout.layoutVariants(qRaw).filter((c, i, a) => c !== q && a.indexOf(c) === i && /^[A-Za-z0-9][A-Za-z0-9_]{1,63}$/.test(c));
     let contradictoryNM = null; /* DH1749D16-ZGD09 */
     for (const candNM of candidatesNM) {
@@ -7323,8 +6476,7 @@ async function searchClans(query, region, signal) {
 }
 const clanMembersInFlight = new Map(); // FH04-230
 async function clanMembers(clanId, region) {
-  // FH04-230: локальная валидация clan_id до запроса (ведущие нули
-  // канонизируются, мусор не уходит в WG) + coalesce одинаковых запросов.
+  // FH04-230: локальная валидация clan_id до запроса (ведущие нули канонизируются, мусор не уходит в WG) + coalesce одинаковых запросов.
   const idNum = typeof clanId === 'string' && /^\+?\d+$/.test(clanId.trim()) ? Number(clanId.trim()) : clanId;
   if (!Number.isSafeInteger(idNum) || idNum <= 0) return { ok: false, reason: 'bad-query', message: 'Некорректный ID клана.' };
   return coalesceSearch(clanMembersInFlight, clanMembersOnce, String(idNum), (region == null || region === '' ? store.settings.region || 'eu' : region) /* DH2106D16-ZIQ01 falsy-регион не тихий EU */, apiKeyHash230(), 'members'); // П23BV-GN02
@@ -7337,8 +6489,7 @@ async function clanMembersOnce(clanId, region, signal) {
   const k = requireApiKey(); if (!k.ok) return k;
   const roleRank = (r) => { const i = ['commander', 'executive_officer', 'combat_officer', 'personnel_officer', 'intelligence_officer', 'quartermaster', 'junior_officer', 'private', 'reservist', 'recruit'].indexOf(String(r || '').normalize('NFKC').replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').trim().toLowerCase()) /* DH1749D16-ZGD10 роль NFKC+невидимки до ранга */; return i < 0 ? 99 : i; }; // П23AP-DH14
   try {
-    // 2.1.8: `members` is an EXTRA field of clans/info — it is returned only with extra=members. 2.1.7 asked fields=members without the
-    // extra, so WG returned no members at all and the «Игроки» button showed an empty list. No `fields` here: one clan is a small payload.
+    // 2.1.8: `members` is an EXTRA field of clans/info — it is returned only with extra=members. 2.1.7 asked fields=members without the extra, so WG returned no members at all and the «Игроки» button showed an empty list. No `fields` here: one clan is a small payload.
     const body = await fetchJson(wgBase(clanRegion) + '/wotb/clans/info/?application_id=' + encodeURIComponent(k.key) + '&clan_id=' + encodeURIComponent(clanId) + '&extra=members', 10000, signal); // DH1504-IZ06
     const d = parseJsonSafe(body); // DH2304-AP12
     if (d?.status !== 'ok') return searchBodyError(d, 'состав клана'); // DH1709-LJ05
@@ -7351,11 +6502,9 @@ async function clanMembersOnce(clanId, region, signal) {
     // П27GM-WS03: явный members_count=0 — честный пустой клан; пустой ответ при заявленных участниках — ошибка.
     if (arr.length === 0 && !(d.data[clanId].members_count === 0 || (typeof d.data[clanId].members_count === 'string' && /^\+?\d+$/.test(d.data[clanId].members_count.trim()) && Number(d.data[clanId].members_count.trim()) === 0)) /* П28LV28-LY08 */) return { ok: false, reason: 'api-error', message: 'Клан вернул пустой состав — попробуйте ещё раз.' }; // П26EI-UU04
     const MAX_CLAN_MEMBERS = 200; // FQ07-230: реальный клан — десятки игроков; 100k в ответе = повреждённые данные, не тысяча батчей
-    // ПDH0024D16-SH07: сырой потолок на порядок выше против битого ответа;
-    // кап 200 судится по валидным после дедупа/фильтра ниже.
+    // ПDH0024D16-SH07: сырой потолок на порядок выше против битого ответа; кап 200 судится по валидным после дедупа/фильтра ниже.
     if (arr.length > MAX_CLAN_MEMBERS * 50) return { ok: false, reason: 'api-error', message: 'Клан вернул неправдоподобно большой состав — данные повреждены, попробуйте ещё раз.' };
-    // ПDX24-wgapi: null-участник пропускается, а не роняет состав;
-    // bidi-управляющие символы в нике вырезаются.
+    // ПDX24-wgapi: null-участник пропускается, а не роняет состав; bidi-управляющие символы в нике вырезаются.
     const seenMembers = new Set(); let dupMembersFS = 0; // П27FS-WG06
     const list = arr.slice().sort((a, b) => roleRank(a?.role) - roleRank(b?.role)) // ПDH2104D15-QA02 старшая роль дубля ID первой
       .filter((m) => {
@@ -7375,8 +6524,7 @@ async function clanMembersOnce(clanId, region, signal) {
     if (list.length > MAX_CLAN_MEMBERS) return { ok: false, reason: 'api-error', message: 'Клан вернул неправдоподобно большой состав — данные повреждены, попробуйте ещё раз.' }; // ПDH0024D16-SH07 кап по валидным
     if (arr.length && !list.length) return { ok: false, reason: 'api-error', message: 'Клан вернул состав, но все участники клана отфильтрованы как повреждённые — состав клана повреждён, попробуйте ещё раз.' }; // П23AB-BS08
     const dropped = arr.length - list.length - dupMembersFS; // П27FS-WG06
-    // П28OH28DH-OH01 ci уже сверен выше по внутреннему clan_id.
-    // П27EX-VP04: длина состава сверяется с members_count — частичный назван.
+    // П28OH28DH-OH01 ci уже сверен выше по внутреннему clan_id. П27EX-VP04: длина состава сверяется с members_count — частичный назван.
     const expectedMembers = (() => { const mc = typeof ci.members_count === 'string' && /^\+?\d+$/.test(ci.members_count.trim()) ? Number(ci.members_count.trim()) : ci.members_count; return Number.isSafeInteger(mc) && mc >= 0 && mc <= 10000 ? mc : null; })(); // П28LV28-LY08 members_count строкой
     const truncated = expectedMembers != null && list.length < expectedMembers; // ПDH0954D15-YF11 усечение только вниз
     const countMismatch = expectedMembers != null && list.length > expectedMembers; // ПDH0954D15-YF11 расхождение вверх — противоречие счётчика
@@ -7384,15 +6532,11 @@ async function clanMembersOnce(clanId, region, signal) {
     return { ok: true, members: list, dropped, duplicates: dupMembersFS, truncated, countMismatch, expectedMembers, message: clanMsg, clan: { tag: typeof ci.tag === 'string' ? [...ci.tag.replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').normalize('NFC').trim()].slice(0, 32).join('') : '', name: typeof ci.name === 'string' ? [...ci.name.replace(/(?:[\p{Cc}\p{Cf}\p{Co}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\u2028\u2029\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').normalize('NFC').trim()].slice(0, 128).join('') : '' } }; // FQ04/IE08-230: капы по кодовым точкам // ПКЛ1
   } catch (e) { const r = searchCatchError(e, 'состав клана'); if (r.reason === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, r.autoRefreshPausedUntil || 0); return r; } // FH03/FH05-230
 }
-// ---------- 2.2.7 (K+D2): пол карьеры — high-water mark ----------
-// Свежая карьера из API пропускается через пол: счётчики не падают ниже максимума за всё время (сброс рейтингового сезона, турниры из
-// серверного снимка). Пол персистентен (store.careerFloor) и переживает перезапуск и офлайн. buildCareer при этом не меняется — его сырые
-// значения нужны селф-тестам.
+// ------ 2.2.7 (K+D2): пол карьеры — high-water mark ------ Свежая карьера из API пропускается через пол: счётчики не падают ниже максимума за всё время (сброс рейтингового сезона, турниры из серверного снимка). Пол персистентен (store.careerFloor) и переживает перезапуск и офлайн. buildCareer при этом не меняется — его сырые значения нужны селф-тестам.
 function guardCareer(career, opts) {
   try {
     if (!career || typeof career !== 'object') return career;
-    // ПAL-CW05: пол ищется по аккаунту самой карьеры, а не по старому
-    // store.account (select зовёт guard до смены аккаунта).
+    // ПAL-CW05: пол ищется по аккаунту самой карьеры, а не по старому store.account (select зовёт guard до смены аккаунта).
     const careerId =
       career.accountId != null
         ? String(career.accountId)
@@ -7400,8 +6544,7 @@ function guardCareer(career, opts) {
           ? String(store.account.account_id)
           : null;
     const myId = careerId;
-    // П25CV-QO01: пол карьеры — пара ID+регион; регион из opts
-    // (select/link/scout до смены store.account) или текущего аккаунта.
+    // П25CV-QO01: пол карьеры — пара ID+регион; регион из opts (select/link/scout до смены store.account) или текущего аккаунта.
     const myRegionRaw =
       (opts?.region) ||
       career.region ||
@@ -7414,17 +6557,14 @@ function guardCareer(career, opts) {
         ? myRegionRaw.trim().toLowerCase().replace(/^com$/, 'na')
         : null;
     const own = (o, id) => (o && id != null && myId != null && String(id) === myId ? Object.assign({}, o, { accountId: id }) : null); // ПКФ229: неизвестный владелец != свой
-    // ПАГ4-230: полы хранятся по аккаунтам: чужой пол не блокирует
-    // собственный пол нового аккаунта и не теряется при возврате.
+    // ПАГ4-230: полы хранятся по аккаунтам: чужой пол не блокирует собственный пол нового аккаунта и не теряется при возврате.
     if (!store.careerFloorByAccount || typeof store.careerFloorByAccount !== 'object') setStoreField('careerFloorByAccount', {});
     const storedFloor =
       (myId != null && myRegion && store.careerFloorByAccount[myId + ':' + myRegion]) ||
-      // П21LEG: legacy пол по голому ID без региона — исторический eu:
-      // na/asia не читают/не удаляют; явный регион — только своему.
+      // П21LEG: legacy пол по голому ID без региона — исторический eu: na/asia не читают/не удаляют; явный регион — только своему.
       (myId != null && store.careerFloorByAccount[myId] && (store.careerFloorByAccount[myId].region ? store.careerFloorByAccount[myId].region === myRegion : myRegion === 'eu' || !myRegion) ? store.careerFloorByAccount[myId] : null) ||
       (store.careerFloor && String(store.careerFloor.accountId) === myId && (store.careerFloor.region ? store.careerFloor.region === myRegion : myRegion === 'eu' || !myRegion) ? store.careerFloor : null);
-    // П29TQ29-TQ01: prev/serverCareer — только своего региона (legacy без
-    // региона усыновляется); applyCareerFloor проверяет то же сам.
+    // П29TQ29-TQ01: prev/serverCareer — только своего региона (legacy без региона усыновляется); applyCareerFloor проверяет то же сам.
     const regionOwn = (o, id, region) => (!region || !myRegion || String(region).trim().toLowerCase().replace(/^com$/, 'na') === myRegion ? own(o, id) : null);
     const r = CareerFloor.applyCareerFloor(career, {
       prev: regionOwn(store.career, store.career?.accountId, store.career?.region),
@@ -7440,8 +6580,7 @@ function guardCareer(career, opts) {
       accountId: career.accountId != null ? career.accountId : store.account ? store.account.account_id : null,
       region: myRegion, // PZ01 пара ID+регион пола карьеры
     });
-    // ПAL-CW05: до финальной проверки поколения выбора пол в store не
-    // пишется (opts.persist === false) — проигравшая гонка не мутирует.
+    // ПAL-CW05: до финальной проверки поколения выбора пол в store не пишется (opts.persist === false) — проигравшая гонка не мутирует.
     if (opts && opts.persist === false) return r.career;
     if (r.foreignFloor && r.foreignFloor.accountId != null)
       store.careerFloorByAccount[
@@ -7458,19 +6597,12 @@ function guardCareer(career, opts) {
       if (myId != null && myRegion === 'eu' && store.careerFloorByAccount[myId])
         delete store.careerFloorByAccount[myId]; // П21LEG legacy ключ мигрировал в пару eu, чужой регион голый ключ не удаляет
     }
-    // П25DA-RG04: регион владельца штампуется в карьеру, чтобы страж
-    // пары ID+регион было с чем сравнивать (как web buildCareer).
+    // П25DA-RG04: регион владельца штампуется в карьеру, чтобы страж пары ID+регион было с чем сравнивать (как web buildCareer).
     if (r.career && typeof r.career === 'object' && myRegion) r.career.region = myRegion;
     return r.career;
   } catch (e) { return career; }
 }
-// ---------- 2.2.4: рекорды за бой — из истории боёв ----------
-// API Wargaming рекорды за бой НЕ публикует (recordDamage/recordFrags/ recordXp в buildCareer всегда null), а maxBattleDamage обновлялся
-// только при ровно 1 бое за цикл опроса. Теперь рекорды считаются из battleHistory: берутся только записи об ОДНОМ бое (battles === 1 — у
-// агрегата «k боёв» урон/фраги/опыт одного боя неизвестны, и приписывать ему суммарные цифры — враньё). Фраги/опыт одиночного боя
-// refreshStats теперь пишет в запись истории из дельт карьеры; ручные записи дают null — честно. maxBattleDamage — максимум урона
-// одиночного боя из той же истории (авто + вручную записанные). Агрегат k > 1 рекорд дать не может: максимум, что из него известно, —
-// средний урон, а не рекорд.
+// ------ 2.2.4: рекорды за бой — из истории боёв ------ API Wargaming рекорды за бой НЕ публикует (recordDamage/recordFrags/ recordXp в buildCareer всегда null), а maxBattleDamage обновлялся только при ровно 1 бое за цикл опроса. Теперь рекорды считаются из battleHistory: берутся только записи об ОДНОМ бое (battles === 1 — у агрегата «k боёв» урон/фраги/опыт одного боя неизвестны, и приписывать ему суммарные цифры — враньё). Фраги/опыт одиночного боя refreshStats теперь пишет в запись истории из дельт карьеры; ручные записи дают null — честно. maxBattleDamage — максимум урона одиночного боя из той же истории (авто + вручную записанные). Агрегат k > 1 рекорд дать не может: максимум, что из него известно, — средний урон, а не рекорд.
 function computeBattleRecords() {
   let dmg = null, frags = null, xp = null;
   const capped = (v, max) => (Number.isSafeInteger(v) && v >= 0 && v <= max ? v : null); // BV06
@@ -7486,9 +6618,7 @@ function computeBattleRecords() {
   return { recordDamage: dmg, recordFrags: frags, recordXp: xp };
 }
 
-// ---------- Конфетти (canvas-confetti 1.9.3, ISC, вендорный renderer/confetti.js) ----------
-// Main-процесс: дедупликация по ключу в store.celebrated (переживает перезапуск), залп — в рендерере по IPC 'blitz-celebrate' (там DOM +
-// библиотека). reduced-motion проверяет рендерер перед залпом (у main нет DOM). Канон: github-ops13/animations/shared/celebrate.js.
+// ------ Конфетти (canvas-confetti 1.9.3, ISC, вендорный renderer/confetti.js) ------ Main-процесс: дедупликация по ключу в store.celebrated (переживает перезапуск), залп — в рендерере по IPC 'blitz-celebrate' (там DOM + библиотека). reduced-motion проверяет рендерер перед залпом (у main нет DOM). Канон: github-ops13/animations/shared/celebrate.js.
 let pendingCelebrations = []; // ПDH1439IQ02: празднования скрытого окна ждут показа, claim — после доставки
 function sendCelebrationToRenderer(detail) {
   try {
@@ -7888,7 +7018,7 @@ async function selectAccount(accountId, nickname, region) {
     return { ok: true, account: acc };
   } catch (e) { if (gen !== accountGen) return { ok: true, stale: true }; /* П31E-FW03 устаревший отказ не затирает успешный выбор */ return { ok: false, reason: 'api-error', message: 'Не удалось загрузить статистику: ' + scrubErrorText(e) }; }
 }
-// ---------- Achievements / medals (2.1.9) ----------
+// ------ Achievements / medals (2.1.9) ------
 // WG API check (official reference, 2026-12-09): - wotb/account/achievements EXISTS: {achievements: {id: count}, max_series: {id: value}} —
 // earned medals + best series. - wotb/encyclopedia/achievements EXISTS: {achievement_id, name, description, condition, image, image_big,
 // section, order}. - wotb/encyclopedia/info fields=achievement_sections gives names. - Statistics for 30/90/365 days do NOT exist in the
@@ -8325,7 +7455,7 @@ async function refreshStats(force) {
     }
     setStoreField('career', guardCareer(buildCareer(acc.account_id, data.data[acc.account_id])));
     recordSnapshot(true); // ПС: свежий снимок дня + heal базы из кэша
-    // ---------- Post-battle detection (2.1.7, идеи 1/3/6) ----------
+    // ------ Post-battle detection (2.1.7, идеи 1/3/6) ------
     // The API only returns lifetime totals, so a finished battle is detected by diffing totals against the previous fetch: regular battles
     // went up by k, wins by w, damage by d. When k === 1 the numbers ARE that one battle (damage + win/loss known exactly); when k > 1 it
     // is an aggregate entry ("k боёв"). No data is invented: the tank is unknown for auto-detected battles ('—'); manual records
@@ -8396,7 +7526,7 @@ async function refreshStats(force) {
         if (!lateBattle && k === 1) maybeWidgetAdvice(store.lastBattle).catch((e) => { noteSwallowedError(e); }); // пакет 3 (п.6) + П25CY-QZ01
       }
     }
-    // ---------- Daily goals base (2.1.7, идея 4) ----------
+    // ------ Daily goals base (2.1.7, идея 4) ------
     // First fetch of the day snapshots lifetime totals; progress today = current totals minus that snapshot. The base is reset when the
     // calendar day changes.
     ensureDailyBase(true); // ПС: база дня + heal вчерашних боёв из «сегодня»
@@ -8432,7 +7562,7 @@ async function refreshStats(force) {
   } finally { if (myGen === refreshGen) { apiInFlight = false; if (statsPendingForce) { const __qpGen = statsPendingForceGen; statsPendingForce = false; if (__qpGen === accountGen) refreshStats(true).catch((e) => { noteSwallowedError(e); }); } } } // СВЕЖЕСТЬ230 + П25CV-QP01 отложенный force сразу после полёта, смена аккаунта очередь гасит
 }
 
-// ---------- Tracking (как на BlitzStars) ----------
+// ------ Tracking (как на BlitzStars) ------
 // "Начать отслеживание" делает снапшот статистики танков и карьеры из живых данных Wargaming API; дальше показывается разница с этого
 // момента: таблица по танкам (бои, победы, % побед, урон) + строка "Всего" сверху. Если боёв после старта нет — пустая таблица с
 // пояснением, а не голые нули.
@@ -9298,7 +8428,7 @@ async function refreshTracking(force) {
   finally { trackingInFlight = false; if (trackingPendingForce) { const __pfGen = trackingPendingForceGen; trackingPendingForce = false; if (__pfGen === accountGen) refreshTracking(true).catch((e) => { noteSwallowedError(e); }); } } // DH1714-LM01: отложенный повтор после полёта
 }
 
-// ---------- Vehicles tab (Техника, 2.1.7) ----------
+// ------ Vehicles tab (Техника, 2.1.7) ------
 // Full per-tank table: battles, wins, winrate, damage, accuracy, survival,
 // XP — from tanks/stats + encyclopedia meta (name/tier/nation/class/icon).
 // Cached in memory (45s) and refreshed on demand when the tab opens.
@@ -9362,7 +8492,7 @@ async function fetchVehicles(force) {
   finally { vehiclesInFlight = false; if (typeof vehiclesPendingForce !== 'undefined' && vehiclesPendingForce) { const __pfGen = vehiclesPendingForceGen; vehiclesPendingForce = false; if (__pfGen === accountGen) fetchVehicles(true).catch((e) => { noteSwallowedError(e); }); } } // ПDH0506D16-VM04 отложенный force после полёта
 }
 
-// ---------- п.304: «средний игрок на этом танке» (BlitzKit averages) ----------
+// ------ п.304: «средний игрок на этом танке» (BlitzKit averages) ------
 // Источник — копия averages.pb BlitzKit на нашем сайте
 // (blitz-stats.pages.dev/assets/averages.pb; данные — BlitzKit, с атрибуцией).
 // Логика/формулы — p1-features.js (общий модуль с сайтом, зеркало
@@ -9527,11 +8657,11 @@ function computePercentileView(coreStats) {
     note: 'Процентиль — приближение: публикуется среднее и разброс, но не само распределение. Минимум 10 боёв на танке.' };
 }
 
-// ---------- P1 «Прогресс» (2.2.5, п.59–60, 65–69, 71–83, 89, 176–178, 262–269, 272–277, 284–288, 302–308, 314–321) ----------
+// ------ P1 «Прогресс» (2.2.5, п.59–60, 65–69, 71–83, 89, 176–178, 262–269, 272–277, 284–288, 302–308, 314–321) ------
 // Зеркало веба (web-blitz.js), адаптированное под хранилище .exe:
 // snapshots — массив {date, regularBattles, wins, damageDealt}, а не объект;
 // экспорт — через диалог сохранения, а не скачивание; AI — через postJson.
-// ---------- Потанковые снимки и снимки знаков (п.72) ----------
+// ------ Потанковые снимки и снимки знаков (п.72) ------
 function recordTankSnapshots() {
   try {
     const d = gameDayStr();
@@ -9686,7 +8816,7 @@ function snapshotsAsWebObject() {
 function computeWn8View(coreStats) { // П8 п.155: WN8 только по собственной таблице expected (чужие expected не используются)
   try { const rows0 = coreStats?.vehicles && Array.isArray(coreStats.vehicles.rows) && coreStats.vehicles.rows.length ? coreStats.vehicles.rows : (coreStats && Array.isArray(coreStats.topTanks) ? coreStats.topTanks : ((vehiclesView && Array.isArray(vehiclesView.rows) && vehiclesView.rows.length) ? vehiclesView.rows : (Array.isArray(store.topTanks) ? store.topTanks : []))); return a13svc().wn8View(rows0); } catch (e) { console.log('[a13] wn8: ' + (e?.message)); return { available: false, overall: { wn8: null }, perTank: [], reason: 'WN8 не посчитался: ' + (e?.message) }; }
 }
-// ---------- Прогресс: один объект для вкладки «Прогресс» (п.65–83) ----------
+// ------ Прогресс: один объект для вкладки «Прогресс» (п.65–83) ------
 let __histChartCache = null; // П26DJ-SC01
 function computeProgressView(coreStats, histIn, percentileIn) {
   if (!P1Features) return null;
@@ -9761,7 +8891,7 @@ function computeProgressView(coreStats, histIn, percentileIn) {
     periodKey
   };
 }
-// ---------- Клан: средние, топ (п.66) ----------
+// ------ Клан: средние, топ (п.66) ------
 let clanStatsInFlight = null;
 let clanStatsSeq = 0;
 async function fetchClanStats(clanId, region) {
@@ -9865,7 +8995,7 @@ async function fetchClanStatsOnce(clanId, region, seq) {
     return { ok: true, stats: store.clanStats };
   } catch (e) { const r = searchCatchError(e, 'статистика клана'); if (r.reason === 'rate-limit') autoRefreshPausedUntil = Math.max(autoRefreshPausedUntil || 0, r.autoRefreshPausedUntil || 0); return r; } // FQ06-230: reason/пауза 429, не сырой английский текст
 }
-// ---------- Полная коллекция медалей (п.265) ----------
+// ------ Полная коллекция медалей (п.265) ------
 let medalsInFlight = null; // ПDH1059D15-YU07 замок по владельцу, как loadAchievements
 let medalsInFlightAccount = null;
 async function fetchMedalsFull() {
@@ -9945,7 +9075,7 @@ async function fetchMedalsFullInner() {
     return { ok: true, medals: store.medalsFull };
   } catch (e) { return { ok: false, reason: 'api-error', message: 'Не удалось загрузить коллекцию медалей: ' + scrubErrorText(e) }; }
 }
-// ---------- Watchlist: друзья/клан (п.74) ----------
+// ------ Watchlist: друзья/клан (п.74) ------
 let watchlistView = null;
 let watchlistInFlight = false;
 let watchlistGen = 0; // П23AT-DU02: поколение — гонка смены аккаунта
@@ -10049,7 +9179,7 @@ async function fetchWatchlistStats() {
   } catch (e) { return { ok: false, reason: 'api-error', message: 'Не удалось загрузить watchlist: ' + scrubErrorText(e) }; }
   finally { watchlistInFlight = false; }
 }
-// ---------- Импорт/экспорт данных (п.89) ----------
+// ------ Импорт/экспорт данных (п.89) ------
 function buildExportBundleDoc() {
   const __acc = store.account ? store : null; // AC: без аккаунта чужая история не экспортируется
   return P1Features.buildExportBundle({ appVersion: APP_VERSION, liveSecretSource: store.settings, /* П28OG28DH-OG01 живые секреты store вырезаются дословно из всего пакета, в пакет не попадают */ account: store.account, career: __acc ? store.career : null,
@@ -10362,7 +9492,7 @@ function importStatsText(text) {
     skippedSettings: skippedNames,
     message: [legacySkippedOut?.length ? 'Пропущено из старого формата: ' + legacySkippedOut.join(', ') + '.' : '', skippedNames.length ? 'Пропущено из настроек пакета: ' + skippedNames.join(', ') + '.' : '', importNotesEE.length ? importNotesEE.join('. ') + '.' : ''].filter(Boolean).join(' ') }; /* П26EE-UG14 */
 }
-// ---------- AI-коуч (п.68): Gemini → DeepSeek → Pollinations → Ollama → локально ----------
+// ------ AI-коуч (п.68): Gemini → DeepSeek → Pollinations → Ollama → локально ------
 async function askGeminiCoach(prompt, key, timeoutMs) {
   // DH2249-AK9: все parts склеиваются, finishReason проверяется,
   // статусы различаются причинами как у OpenAI-совместимых шагов.
@@ -10587,7 +9717,7 @@ async function getAiCoach(force) {
     return { ok: true, plan, ai, provider };
   } finally { aiInFlight = false; }
 }
-// ---------- Реплеи .wotbreplay (п.59–60, ТОЛЬКО .exe) ----------
+// ------ Реплеи .wotbreplay (п.59–60, ТОЛЬКО .exe) ------
 // Карты, режимы, взвод и кредиты — только из реплеев: API их не отдаёт.
 // Парсер — чистый порт wotbreplay-parser (MIT, строгий pickle-whitelist:
 // GLOBAL/REDUCE/BUILD запрещены — чужой реплей не исполняет код).
@@ -10905,7 +10035,7 @@ function replayView() {
   const sig = feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session?.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career?.avgDamage) || 0) + '|' + ((store.career?.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + ((store.snapshots || []).at(-1)?.date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
   if (replayViewCache && replayViewCache.feed === feed && replayViewCache.sig === sig) return replayViewCache.view;
   const ownFeed = TankFilter229.ownAccountFeed(feed, store.account ? store.account.account_id : null, store.account ? store.account.region : null); // П21REG пара: чужие реплеи не отравляют цифры владельца
-  const economy = Pek228.economyModel({ replays: ownFeed, journal: (store.ocrEconomy || []).filter((e) => e && store.account && String(e.accountId) === String(store.account.account_id) && (!e.region || e.region === store.account.region)), /* П25CV-QO05 журнал только своего аккаунта */ sessionStartedAt: store.session?.startedAt ? Date.parse(store.session.startedAt) : null, today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК: сессия/день/танк/режим/фарм-рейт, баланс честно не выдумывается
+  const economy = Pek228.economyModel({ replays: ownFeed, journal: (store.ocrEconomy || []).filter((e) => e && store.account && String(e.accountId) === String(store.account.account_id) && (!e.region || e.region === store.account.region)), /* П25CV-QO05 журнал только своего аккаунта */ sessionStartedAt: require('./strict-num230.js').strictIsoMs(store.session?.startedAt), /* QC1605-1222 */ today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК
   let game = null;
   if (GameFeatures) {
     try {
@@ -10924,7 +10054,7 @@ function replayView() {
   replayViewCache = { feed, sig, view };
   return view;
 }
-// ---------- Бета-канал (п.178) и подпись latest.yml Ed25519 (п.288) ----------
+// ------ Бета-канал (п.178) и подпись latest.yml Ed25519 (п.288) ------
 // Бета-канал: autoUpdater.channel = 'beta', и electron-updater 6.8.11
 // читает beta.yml вместо latest.yml (GenericProvider.getLatestVersion ->
 // util.getChannelFilename(channel) = `${channel}.yml`; суффикс платформы
@@ -11112,7 +10242,7 @@ async function askGatewayLong(prompt, type, timeoutMs) {
 // career, session, session tanks, best/worst tank, 30/90/365 dynamics,
 // last battles, medals. The prompts demand that every conclusion and
 // every piece of advice name a concrete number from this text.
-// ---------- «Сессия vs карьера» (2.1.10) ----------
+// ------ «Сессия vs карьера» (2.1.10) ------
 // What the session ADDED to the career, from real numbers only: the
 // session base (store.session.base*) IS the career before the session,
 // the current career is after it. Winrate was X% → became Y% (delta in
@@ -11429,7 +10559,7 @@ function maybeAiAnalyze(lastBattle, queuedAt) { // П24AT-LI07 queuedAt сохр
   } catch (e) { noteSwallowedError(e); /* never break the refresh path */ }
 }
 
-// ---------- Пакет 3 (6): ИИ-совет одной строкой под цифрами виджета ----------
+// ------ Пакет 3 (6): ИИ-совет одной строкой под цифрами виджета ------
 // События: после боя, тильт (серия поражений), рекорд сессии —
 // WidgetAdvice.adviceEvent по реальным результатам сессии. Сначала
 // локальный совет по правилам (мгновенно, без сети), затем — если ИИ
@@ -11702,7 +10832,7 @@ async function maybeProlongateToken() {
   } catch (e) { noteSwallowedError(e); /* keep the old token until it expires */ }
 }
 
-// ---------- Wargaming OpenID login (2.1.7, дополнительный вариант) ----------
+// ------ Wargaming OpenID login (2.1.7, дополнительный вариант) ------
 // "Войти через Wargaming" — вход через WG ID (OpenID): окно браузера с
 // сайтом Wargaming, после входа WG перенаправляет на локальный адрес
 // приложения с access_token, и аккаунт привязывается сам — без поиска
@@ -12080,12 +11210,12 @@ async function wgLogout() {
   setStoreField('snapshots', []); setStoreField('snapshotsByAccount', {}); setStoreField('tankSnapshots', {}); setStoreField('masterySnapshots', {});
   setStoreField('watchlist', []); resetWatchlistView(); /* П23AT-DU02 */ setStoreField('replayFeed', []); setStoreField('replayStreamSources', {}); setStoreField('replayArchive', []); setStoreField('replayQuarantine', []); setStoreField('replayMasteryByTank', {}); setStoreField('replayMasteryMeta', null); /* П23AB-BT05 */ setStoreField('sessionArchive', []); setStoreField('seasonArchive', []); /* П23AQ-DM04 */ setStoreField('goals', []); setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('dailyBase', null); setStoreField('ocrEconomy', []); setStoreField('masteryContradictions', []); setStoreField('playlist', null); setStoreField('tournaments', null); /* ПDH0846-BX01 + П25CV-QO05/QO06 выход чистит scoped */
   setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); // BN07 + П23BH-FF03 выход чистит все AI
-  setStoreField('preliminaryBattles', []); setStoreField('customPeriod', null); setStoreField('period', 'all'); /* П28KC28-KN02 scoped-поля целиком, как web resetAccountState */
+  setStoreField('preliminaryBattles', []); setStoreField('expectedSamples', []); setStoreField('customPeriod', null); setStoreField('period', 'all'); /* П28KC28-KN02 scoped-поля, как web resetAccountState */
   /* ПAL-CW03: тот же набор scoped-полей, что в clear-account */
   setStoreField('tournaments', null); /* П25CJ-PI01 */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null);
   setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); // ID05-230
   setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null);
-  setStoreField('maxBattleXp', null); setStoreField('lastBattleTime', null); setStoreField('sessionTanksBase', null); setStoreField('sessionSnapshot', null); /* П29RC29-RC01 */ setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); /* DH1829D16-ZGP10 logout как clear-account */
+  setStoreField('maxBattleXp', null); setStoreField('lastBattleTime', null); setStoreField('lastBattleTimeCheckedAt', null); /* П22LBT232 */ setStoreField('sessionTanksBase', null); setStoreField('sessionSnapshot', null); /* П29RC29-RC01 */ setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); /* DH1829D16-ZGP10 logout как clear-account */
   store.settings.nickname = '';
   store.settings.accountId = null;
   store.settings.questsUnlocked = {}; store.settings.questsByAccount = {}; setStoreField('careerFloorByAccount', {}); CareerFloor.clearLoadedCareerMaps232(); // П22ISO232
@@ -12175,7 +11305,7 @@ async function previewPlayer(accountId, nickname, region) {
   return r.ok && store.account ? p6svc().enrichCompare(r, k.key) : r;
 }
 
-// ---------- Duo session (парная сессия / взвод) ----------
+// ------ Duo session (парная сессия / взвод) ------
 // Tracks TWO players at once since the start: me + a partner picked by
 // nickname. Same delta idea as the solo session — career totals minus the
 // snapshot taken at start — computed live for both sides, plus a platoon
@@ -12257,7 +11387,7 @@ async function resetDuoSession() {
 }
 function stopDuoSession() { setStoreField('duo', null); duoView = null; saveStore(); broadcast(); return { ok: true }; }
 
-// ---------- OTA ----------
+// ------ OTA ------
 // Единственный канал обновлений — GitHub (DIRECT_UPDATE_BASE, см. также
 // app-update.yml, запечённый electron-builder). Muse-discovery удалён
 // полностью (dev-security P0): никакого URL страницы канала, никакого
@@ -12301,7 +11431,7 @@ async function isKeyRevoked(key) {
   return null;
 }
 
-// ---------- OTA via electron-updater (generic provider, latest.yml) ----------
+// ------ OTA via electron-updater (generic provider, latest.yml) ------
 // The feed is the DIRECT raw-file base URL (DIRECT_UPDATE_BASE, also baked
 // into resources/app-update.yml by electron-builder). electron-updater
 // appends /latest.yml and parses it as YAML. The channel page is never
@@ -12430,7 +11560,7 @@ setTimeout(() => { adoptPendingInstallerCache().catch((e) => { noteSwallowedErro
 // неподписанному integrity.json (2.2.3) на подписанный манифест ВСЕХ
 // поставляемых файлов — см. integrity.js и блок «Целостность файлов +
 // целевой ремонт» выше (startIntegrityChecks при запуске).
-// ---------- Quiet update notification (2.1.7) ----------
+// ------ Quiet update notification (2.1.7) ------
 // Automatic checks run on launch and every 6 hours (see app-ready). When
 // one finds a NEWER version, the banner appears (as before) plus ONE quiet
 // OS notification — once per version, never again until a newer version
@@ -12490,7 +11620,7 @@ function notifyUpdateAvailable(upd) {
   if (testOverride('BLITZ_TEST_AUTOUPDATE')) console.log('[TEST] notifyUpdateAvailable version=', upd.version);
   return shownZIX;
 }
-// ---------- Post-battle OS notification (2.2.3) ----------
+// ------ Post-battle OS notification (2.2.3) ------
 // After a battle is detected (auto, by API diff) or recorded manually,
 // show ONE quiet OS notification with the result — the in-app «После
 // боя» card + sound already exist; the OS notification reaches the user
@@ -12579,7 +11709,8 @@ autoUpdater.on('download-progress', (p) => {
   if (otaProgressGenYD !== otaOpState.active) { otaProgressGenYD = otaOpState.active; otaProgressTransferredYD = -1; }
   if (p && typeof p.transferred === 'number' && p.transferred < otaProgressTransferredYD) return; // ПDH0759D16-YD04 регресс байтов внутри поколения — зомби прежней загрузки
   if (p && typeof p.transferred === 'number') otaProgressTransferredYD = p.transferred;
-  const pct = OtaMax230.clampProgressPercent(p?.percent);
+  // QC 22 Dec 14:51: знаменатель ноль — процент неизвестен, не цифра апдейтера.
+  const pct = p && p.total === 0 ? null : OtaMax230.clampProgressPercent(p?.percent);
   const upd = store.updateAvailable;
   // Честный прогресс полной загрузки: байты из процента и размера канала.
   const detail = upd?.size && pct != null
@@ -12938,7 +12069,7 @@ async function checkForUpdates(manual, internal) {
   runCheck.then(clearCheckRun, clearCheckRun);
   return updateCheckInFlight;
 }
-// ---------- Explicit installer launch (2.1.11) ----------
+// ------ Explicit installer launch (2.1.11) ------
 // Why the old path failed on real Windows (2.1.9 -> 2.1.10, proven by the
 // user, not by a mock): the app showed the download, closed, and NOTHING
 // happened — no installer window, no error, relaunch still 2.1.9.
@@ -13391,7 +12522,7 @@ async function verifyChannelSignature() {
   }
 }
 
-// ---------- Собственная дельта-загрузка (2.2.7, пакет 7) ----------
+// ------ Собственная дельта-загрузка (2.2.7, пакет 7) ------
 // Кэш: userData/update-cache — один установщик + blockmap + метаданные
 // (delta-update.js). Наполняется после каждой проверенной загрузки
 // обновления, поэтому первая ручная установка качает обновление полностью,
@@ -13450,12 +12581,16 @@ async function tryDeltaDownload(upd, signed) {
     const bm = await DeltaUpdate.fetchBlockMap(DeltaUpdate.blockMapUrlFor(url), { expectedSize: blockMapSize, allowHttp: deltaAllowHttp(), fetchBuffer: systemDeltaBuffer });
     const plan = DeltaUpdate.computePlan(cache.blockMap, bm.blockMap);
     logUpdater('delta plan: ' + cache.meta.version + ' -> ' + upd.version + ', скачать ' + plan.downloadBytes + ' ' + DeltaUpdate.bytesWord(plan.downloadBytes) + ' из ' + plan.newSize + ', диапазонов ' /* П28OH28 */ + plan.downloadOps + ', изменено блоков ' + plan.changedBlocks + '/' + plan.totalBlocks);
-    recordUpdateAttempt({ phase: 'downloading', mode: 'delta', deltaAvailable: true, fallbackFull: true, resumeAvailable: fs.existsSync(path.join(deltaCacheDir(), 'pending', 'BlitzStats-Setup-' + upd.version + '.exe.delta-tmp.part.json')), bytesDownloaded: 0, bytesTotal: plan.downloadBytes, percent: 0, detail: 'Частичная загрузка (delta): скачиваются только изменившиеся блоки.' });
+    // QC 22 Dec 14:51: план на 0 байт — скачивания нет, идёт сборка
+    // из кэша: процент неизвестен (null), подпись называет сборку.
+    if (plan.downloadBytes === 0) { setUpdateStep('assembling', 'Сборка обновления ' + upd.version + ' из кэша: скачивать ничего не нужно…'); broadcast(); }
+    recordUpdateAttempt({ phase: 'downloading', mode: 'delta', deltaAvailable: true, fallbackFull: true, resumeAvailable: fs.existsSync(path.join(deltaCacheDir(), 'pending', 'BlitzStats-Setup-' + upd.version + '.exe.delta-tmp.part.json')), bytesDownloaded: 0, bytesTotal: plan.downloadBytes, percent: plan.downloadBytes === 0 ? null : 0, detail: plan.downloadBytes === 0 ? 'Частичная загрузка (delta): скачивать ничего не нужно, установщик собирается из кэша.' : 'Частичная загрузка (delta): скачиваются только изменившиеся блоки.' });
     const pendingDir = path.join(deltaCacheDir(), 'pending');
     const dest = path.join(pendingDir, 'BlitzStats-Setup-' + upd.version + '.exe');
     const tmpDest = dest + '.delta-tmp';
     let lastDetailAt = 0;
     let lastPercent = -1;
+    let lastPhase = '';
     const result = await DeltaUpdate.downloadDelta({
       oldInstallerPath: cache.installerPath,
       oldBlockMap: cache.blockMapBuffer,
@@ -13467,20 +12602,29 @@ async function tryDeltaDownload(upd, signed) {
       allowHttp: deltaAllowHttp(),
       fetchRange: systemDeltaRange, // ПНЕИЗВ1: дельта за системным прокси/CA
       onProgress: (pr) => {
-        const detail = 'Скачивание обновления ' + upd.version + ': ' + DeltaUpdate.formatBytes(pr.downloadedBytes) + ' из ' + DeltaUpdate.formatBytes(pr.downloadTotal) + ' (остальное уже на компьютере)';
+        // QC 22 Dec 14:51: подпись по факту этапа — сборка из кэша и
+        // проверка не называются скачиванием; при 0 из 0 процент
+        // приходит null (неизвестный) и так и публикуется.
+        const detail = pr.phase === 'copy'
+          ? 'Сборка обновления ' + upd.version + ' из кэша: ' + DeltaUpdate.formatBytes(pr.copiedBytes) + ' из ' + DeltaUpdate.formatBytes(pr.copyTotal) + (pr.downloadTotal === 0 ? ' (скачивать ничего не нужно)' : '')
+          : pr.phase === 'verify'
+            ? 'Проверка собранного обновления ' + upd.version + '…'
+            : pr.phase === 'done'
+              ? 'Обновление ' + upd.version + ' собрано и проверено'
+              : 'Скачивание обновления ' + upd.version + ': ' + DeltaUpdate.formatBytes(pr.downloadedBytes) + ' из ' + DeltaUpdate.formatBytes(pr.downloadTotal) + ' (остальное уже на компьютере)';
         sendUpdateProgress(pr.percent, detail);
         const now = Date.now();
-        if (now - lastDetailAt >= 1000 || Math.abs(pr.percent - lastPercent) >= 5) {
-          lastDetailAt = now; lastPercent = pr.percent;
-          setUpdateStep('downloading', detail); broadcast();
-          recordUpdateAttempt({ phase: 'downloading', mode: 'delta', deltaAvailable: true, fallbackFull: true, percent: pr.percent, bytesDownloaded: pr.downloadedBytes, bytesTotal: pr.downloadTotal, downloadAttempt: 1, detail: 'Частичная загрузка (delta) идёт.' });
+        if (pr.phase !== lastPhase || now - lastDetailAt >= 1000 || (typeof pr.percent === 'number' && Math.abs(pr.percent - lastPercent) >= 5)) {
+          lastDetailAt = now; lastPercent = typeof pr.percent === 'number' ? pr.percent : -1; lastPhase = pr.phase;
+          setUpdateStep(pr.phase === 'copy' ? 'assembling' : pr.phase === 'verify' || pr.phase === 'done' ? 'verifying' : 'downloading', detail); broadcast();
+          recordUpdateAttempt({ phase: pr.phase === 'verify' || pr.phase === 'done' ? 'verifying' : 'downloading', mode: 'delta', deltaAvailable: true, fallbackFull: true, percent: pr.percent, bytesDownloaded: pr.downloadedBytes, bytesTotal: pr.downloadTotal, downloadAttempt: 1, detail: pr.phase === 'copy' ? 'Частичная загрузка (delta): установщик собирается из кэша.' : pr.phase === 'verify' ? 'Частичная загрузка (delta): собранный установщик проверяется.' : pr.phase === 'done' ? 'Delta собрана и сверена по sha512.' : 'Частичная загрузка (delta) идёт.' });
         }
       },
     });
     await DeltaUpdate.renameDeltaInstaller(fs, tmpDest, dest, noteSwallowedError); // П23S-BE04: ретраи EPERM/EBUSY, dest не сносится до замены
     deltaInstallerPath = dest; deltaInstallerVersion = upd.version;
     logUpdater('delta download OK: ' + result.downloadBytes + ' ' + DeltaUpdate.bytesWord(result.downloadBytes) + ' по сети /* П28OH28 */ (диапазонов ' + result.ranges + '), установщик собран и сверен по sha512: ' + dest);
-    recordUpdateAttempt({ phase: 'verifying', mode: 'delta', deltaAvailable: true, percent: 100, bytesDownloaded: result.downloadBytes, detail: 'Delta собрана и сверена по sha512.' });
+    recordUpdateAttempt({ phase: 'verifying', mode: 'delta', deltaAvailable: true, percent: result.downloadBytes === 0 ? null : 100, bytesDownloaded: result.downloadBytes, bytesTotal: result.downloadBytes, detail: 'Delta собрана и сверена по sha512.' });
     return { ok: true, installerPath: dest, blockMapBuffer: bm.buffer, downloadBytes: result.downloadBytes };
   } catch (e) {
     logUpdater('delta download FAILED (' + (e.code || 'error') + '): ' + (e.message || e) + ' — откат на полную загрузку');
@@ -13764,7 +12908,7 @@ async function downloadAndInstallUpdateInner() {
   return { ok: false, message: 'Не удалось скачать обновление: ' + msg + ' (' + (attemptsMade === 1 ? '1 попытка' : attemptsMade + ' попытки') + ')' };
 }
 
-// ---------- Windows ----------
+// ------ Windows ------
 // П26DP-SM02: фон окна до paint — по эффективной схеме рендерера
 // (DH1644-KU08): тёмные темы military/neon/emerald/ice не светлеют от
 // colorScheme, светлая тема светлая, premium следует colorScheme/системе.
@@ -14026,7 +13170,7 @@ function defaultWidgetPos() {
     return { x: Math.max(wa.x, wa.x + wa.width - phys.width - 12), y: wa.y + 12 };
   } catch (e) { noteSwallowedError(e); return { x: 100, y: 100 }; }
 }
-// ---------- 2.2.7 (пакет 1): стабильность виджета ----------
+// ------ 2.2.7 (пакет 1): стабильность виджета ------
 const widgetDisplacedState = { id: '' }; // id монитора, с которого виджет вытеснило (П23S-BC01)
 let widgetProgrammaticMoveUntil = 0; let widgetProgrammaticPos = null; // П23AQ-DK05: программная позиция для отличия ручного drag
 let widgetManualDrag = null; // П24X-230: {win, startScreen, startPos, moved} ручного перетаскивания плашки
@@ -14610,7 +13754,7 @@ function createWidgetSettingsWindow() {
   win.on('closed', () => { if (widgetSettingsWin === win) { widgetSettingsWin = null; saveSettingsBoundsOnQuit = null; } }); /* ПDH0509D16-VQ02 */ // HY01
   return widgetSettingsWin;
 }
-// ---------- Battle toast (2.2.3) ----------
+// ------ Battle toast (2.2.3) ------
 // Всплывающее окно после боя: компактное, поверх всего (включая
 // полноэкранную игру — уровень 'screen-saver', как у виджета), в
 // правом нижнем углу, само закрывается через ~6 с (таймер живёт в
@@ -18641,7 +17785,7 @@ app.whenReady().then(() => {
         };
         const listButtons = async (rootExpr) => testJson(await js(`JSON.stringify([...(${rootExpr}).querySelectorAll('button')].map(function(b){ return { id: b.id || null, text: (b.textContent||'').trim().slice(0,40), disabled: !!b.disabled, hasOnclick: typeof b.onclick === 'function', settab: b.getAttribute('data-settab') || null }; }))`));
         const goTab = async (tabId) => { await js(`(function(){var b=document.getElementById('${tabId}'); if(b) b.click();})()`); await sleep(800); };
-        // ---------- Вкладка «Сессия» ----------
+        // ------ Вкладка «Сессия» ------
         await goTab('tabSession');
         const sesList = await listButtons('document');
         console.log('[TEST] allbuttons session=', JSON.stringify(sesList));
@@ -18704,7 +17848,7 @@ app.whenReady().then(() => {
           let backOk = false; for (let i = 0; i < 20 && !backOk; i++) { await sleep(300); backOk = await js(`!!document.getElementById('tabSession') && !document.getElementById('btnResumeAccount')`); } if (backOk) { await goTab('tabSession'); backOk = await js(`!!document.getElementById('btnResetSession')`); } // buyer-audit229: возврат на вкладку, где были
           if (!backOk) suspects.push('btnResumeAccount: did not return to main view');
         }
-        // ---------- Вкладка «Статистика» (через «Главную») ----------
+        // ------ Вкладка «Статистика» (через «Главную») ------
         await clickId('tabMain', 'goes to stats tab'); // ПЧ: «Главная» убрана, домой — вкладка/логотип
         await sleep(800);
         const statsList = await listButtons('document');
@@ -18717,7 +17861,7 @@ app.whenReady().then(() => {
           if (b.id === 'btnSearchNickMain' || b.id === 'btnSearchClanMain' || b.id === 'btnCmpSearch') { await clickId(b.id, 'empty input shows a message'); continue; }
           await clickId(b.id);
         }
-        // ---------- Вкладка «Техника» ----------
+        // ------ Вкладка «Техника» ------
         await goTab('tabVehicles');
         const vehList = await listButtons('document');
         console.log('[TEST] allbuttons vehicles=', JSON.stringify(vehList));
@@ -18738,7 +17882,7 @@ app.whenReady().then(() => {
           if (after > before) errors.push('vehicles th#' + i + ': ' + JSON.stringify((await errs()).slice(before)));
         }
         await goTab('tabSession');
-        // ---------- Модалка «Что нового» ----------
+        // ------ Модалка «Что нового» ------
         await js(`(function(){var b=document.getElementById('btnWhatsNewMain'); if(b) b.click(); return !!b;})()`); await sleep(800);
         const wnOpen = await js(`!!document.querySelector('.wn-overlay')`);
         const wnDiagOpen = await js(`JSON.stringify([...document.querySelectorAll('.wn-overlay')].map(function(o){ return o.id || '(no-id)'; }))`);
@@ -18752,7 +17896,7 @@ app.whenReady().then(() => {
         const wnClosed = await js(`!document.querySelector('.wn-overlay')`);
         const wnDiagClosed = await js(`JSON.stringify([...document.querySelectorAll('.wn-overlay')].map(function(o){ return o.id || '(no-id)'; }))`);
         console.log('[TEST] allbuttons whatsnew-diag=', JSON.stringify({ open: wnDiagOpen, closed: wnDiagClosed }));
-        // ---------- Модалка настроек ----------
+        // ------ Модалка настроек ------
         await js(`(function(){var b=document.getElementById('btnSettings'); if(b) b.click(); return !!b;})()`); await sleep(900);
         const settingsOpen = await js(`!!document.querySelector('#setModal .wn-modal')`);
         clicked.push('btnSettings [opens settings]');
@@ -18812,7 +17956,7 @@ app.whenReady().then(() => {
         }
         const settingsClosed = await js(`!document.querySelector('#setModal .wn-modal')`);
         console.log('[TEST] allbuttons modals=', JSON.stringify({ wnOpen, wnClosed, settingsOpen, settingsClosed }));
-        // ---------- Виджет ----------
+        // ------ Виджет ------
         const widgetBtnOk = await js(`typeof (document.getElementById('btnWidget')||{}).onclick === 'function'`);
         setWidgetMode(true); await sleep(900);
         await wjs(AUDIT_ERRS_JS);
@@ -21193,7 +20337,7 @@ app.on('window-all-closed', () => {
   app.quit();
 });
 
-// ---------- Проверка отправителя IPC + валидация аргументов (п.116) ----------
+// ------ Проверка отправителя IPC + валидация аргументов (п.116) ------
 // AC1: авторизация по окну, а не только file://. Один preload стоит в
 // главном окне, виджете, настройках виджета и тосте, но каналы у них
 // разные: тост — только свои кнопки, виджет/настройки — виджетные и
@@ -21489,7 +20633,7 @@ ipcMain.handle('search-clans', async (_e, q, region) => searchClansCoalesced(typ
 });
 ipcMain.handle('clan-members', async (_e, clanId, region) => clanMembers(clanId, (region == null || region === '' ? store.settings.region || 'eu' : region) /* DH2319D16-ZKJ02 falsy-регион не тихий EU */));
 ipcMain.handle('select-account', async (_e, id, nickname, region) => selectAccount(id, nickname, region));
-ipcMain.handle('clear-account', () => { setReplayImportCancelRequested(); Resilience230.resetCopyRegistry230(); /* DH0949D16-ZAI06 cancelRequested до очистки ленты */ hideBattleToast(); closeAllAccountToastsZAK(); /* ПDH0959D16-ZAK08 clear-account закрывает живые тосты прежнего */ /* DH0944D16-ZAC03 */ pendingCelebrations = []; toastPreliminaryShown = null; /* П26EC-UA05 */ setStoreField('tournaments', null); setStoreField('playlist', null); /* П25CJ-PI01 + П25CV-QO06 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('sessionSnapshot', null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); /* DH1829D16-ZGP10 clear-account чистит все account-bound секции и метку владельца */ accountGen++; sessionGen++; topTanksGen++; /* П24AS-LF01: выбор в полёте не воскрешает сброшенный аккаунт */ /* ПAL-CW03: scoped-поля прежнего аккаунта целиком */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null); setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); setStoreField('dailyBase', null); /* ID05-230 */ setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null); setStoreField('maxBattleXp', null); setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); setStoreField('lastBattleTime', null); /* П23BH-FF02/FF03 как logout/reset-session */ setStoreField('sessionTanksBase', null); setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ store.settings.nickname = ''; store.settings.accountId = null; for (const __f of ['battleHistory', 'snapshots', 'tankSnapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'achievements', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles']) /* П28KC28-KN02 */ /* П25CV-QO05/QO06 */ /* П23AQ-DM04 */ setStoreField(__f, __f === 'tankSnapshots' ? {} : __f === 'achievements' ? null : []); setStoreField('replayStreamSources', {}); /* DH0904-DB03: пути и ник прежнего владельца не остаются, как в logout */ setStoreField('snapshotsByAccount', {}); setStoreField('masterySnapshots', {}); setStoreField('replayMasteryByTank', {}); setStoreField('replayMasteryMeta', null); /* П23AB-BT05 */ setStoreField('lastBattle', null); setStoreField('account', null); /* AC: как wgLogout */ setStoreField('career', null); setStoreField('topTanks', []); topTanksAttempted = false; topTanksError = null; setStoreField('tracking', null); trackingView = null; setStoreField('duo', null); duoView = null; setStoreField('period', 'all'); setStoreField('customPeriod', null); /* П28KC28-KN02 */ setStoreField('session', { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: null, baseDamage: null, baseWins: null, ...sessionMetricBase(null), battles: 0, damage: 0, wins: 0 }); setStoreField('sessionBattles', []); resetWatchlistView(); /* П23AT-DU02 */ store.settings.questsUnlocked = {}; store.settings.questsByAccount = {}; setStoreField('careerFloorByAccount', {}); vehiclesView = null; vehiclesError = null; lastVehiclesFetch = 0; CareerFloor.clearLoadedCareerMaps232(); pendingCelebrations = []; /* П22ISO232 */ saveStore(); flushSaveStoreSync(); broadcast(); return !storePrimarySaveError(); });
+ipcMain.handle('clear-account', () => { setReplayImportCancelRequested(); Resilience230.resetCopyRegistry230(); /* DH0949D16-ZAI06 cancelRequested до очистки ленты */ hideBattleToast(); closeAllAccountToastsZAK(); /* ПDH0959D16-ZAK08 clear-account закрывает живые тосты прежнего */ /* DH0944D16-ZAC03 */ pendingCelebrations = []; toastPreliminaryShown = null; /* П26EC-UA05 */ setStoreField('tournaments', null); setStoreField('playlist', null); /* П25CJ-PI01 + П25CV-QO06 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('sessionSnapshot', null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); /* DH1829D16-ZGP10 clear-account чистит все account-bound секции и метку владельца */ accountGen++; sessionGen++; topTanksGen++; /* П24AS-LF01: выбор в полёте не воскрешает сброшенный аккаунт */ /* ПAL-CW03: scoped-поля прежнего аккаунта целиком */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null); setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); setStoreField('dailyBase', null); /* ID05-230 */ setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null); setStoreField('maxBattleXp', null); setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); setStoreField('lastBattleTime', null); setStoreField('lastBattleTimeCheckedAt', null); /* П23BH-FF02/FF03 как logout/reset-session; П22LBT232 метка проверки — канон аккаунта */ setStoreField('sessionTanksBase', null); setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ store.settings.nickname = ''; store.settings.accountId = null; for (const __f of ['battleHistory', 'snapshots', 'tankSnapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'achievements', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles', 'expectedSamples']) /* П28KC28-KN02 */ /* П25CV-QO05/QO06 */ /* П23AQ-DM04 */ setStoreField(__f, __f === 'tankSnapshots' ? {} : __f === 'achievements' ? null : []); setStoreField('replayStreamSources', {}); /* DH0904-DB03: пути и ник прежнего владельца не остаются, как в logout */ setStoreField('snapshotsByAccount', {}); setStoreField('masterySnapshots', {}); setStoreField('replayMasteryByTank', {}); setStoreField('replayMasteryMeta', null); /* П23AB-BT05 */ setStoreField('lastBattle', null); setStoreField('account', null); /* AC: как wgLogout */ setStoreField('career', null); setStoreField('topTanks', []); topTanksAttempted = false; topTanksError = null; setStoreField('tracking', null); trackingView = null; setStoreField('duo', null); duoView = null; setStoreField('period', 'all'); setStoreField('customPeriod', null); /* П28KC28-KN02 */ setStoreField('session', { startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: null, baseDamage: null, baseWins: null, ...sessionMetricBase(null), battles: 0, damage: 0, wins: 0 }); setStoreField('sessionBattles', []); resetWatchlistView(); /* П23AT-DU02 */ store.settings.questsUnlocked = {}; store.settings.questsByAccount = {}; setStoreField('careerFloorByAccount', {}); vehiclesView = null; vehiclesError = null; lastVehiclesFetch = 0; CareerFloor.clearLoadedCareerMaps232(); pendingCelebrations = []; /* П22ISO232 */ saveStore(); flushSaveStoreSync(); broadcast(); return !storePrimarySaveError(); });
 ipcMain.handle('set-mode', (_e, m) => { if (m !== 'regular' && m !== 'rated') return false; setStoreField('mode', m); setStoreField('period', 'all'); saveStore(); broadcast(); return true; });
 ipcMain.handle('set-period', (_e, p) => { if (!['session', 'today', 'week', 'month', 'days60', 'days90', 'year', 'custom', 'all'].includes(p)) return false; setStoreField('period', p); saveStore(); broadcast(); return true; }); // MAXB1-230: паритет периодов с сайтом
 // 2.2.5 (п.70/56/14/191): произвольный период, Recent N, карточка танка, энциклопедия.
@@ -22028,11 +21172,11 @@ ipcMain.handle('save-settings', async (_e, s) => {
       store.settings.nickname = ''; setStoreField('wgAuth', null);
       // П29RC29-RC02: смена ключа — полный сброс прежнего аккаунта, как clear-account.
       accountGen++; sessionGen++; topTanksGen++; hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); store.settings.accountId = null; /* ПDH0959D16-ZAK08 смена ключа закрывает живые тосты прежнего */ store.settings.questsUnlocked = {}; store.settings.questsByAccount = {}; setStoreField('careerFloorByAccount', {}); CareerFloor.clearLoadedCareerMaps232(); setStoreField('accountScopedOwnerId', null); /* П22ISO232 */ setStoreField('accountScopedOwnerRegion', null);
-      for (const __f of ['battleHistory', 'snapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles']) setStoreField(__f, []);
+      for (const __f of ['battleHistory', 'snapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles', 'expectedSamples']) setStoreField(__f, []);
       for (const __f of ['tankSnapshots', 'masterySnapshots', 'masteryByTank', 'replayMasteryByTank', 'replayStreamSources', 'celebrated']) setStoreField(__f, {});
       for (const __f of ['achievements', 'achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil', 'medalsFull', 'clanStats', 'careerFloor', 'serverSnapshots', 'cmpSnapshots', 'tournaments', 'playlist', 'replayMasteryMeta', 'sessionSnapshot', 'sessionTanksBase', 'lastMasteryDiag', 'lastMasteryDiagCache', 'customPeriod', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp']) setStoreField(__f, null); /* DH1829D16-ZGP10 смена ключа как clear-account */
       setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('period', 'all'); resetWatchlistView();
-      setStoreField('lastFetchAt', null); setStoreField('lastApiError', null); setStoreField('refreshRetryAt', null);
+      setStoreField('lastFetchAt', null); setStoreField('lastApiError', null); setStoreField('refreshRetryAt', null); setStoreField('lastBattleTimeCheckedAt', null); /* П22LBT232 смена ключа чистит метку проверки, как clear/logout */
     }
   }
   if (typeof s.gpuSafeMode === 'boolean' && s.gpuSafeMode !== !!store.settings.gpuSafeMode) {
@@ -22553,7 +21697,7 @@ ipcMain.handle('export-png', async (_e, dataUrl, nick, region, account_id) => { 
   try { AtomicWrite.writeAtomicSync(fs, r.filePath, pngBuf); return { ok: true, path: r.filePath }; } // DY14
   catch (err) { return { ok: false, reason: 'write-failed', message: exportWriteErrorMessage(err) }; }
 });
-// ---------- P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF ----------
+// ------ P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF ------
 // П23S-BD03/BD04/BD05: импорт по путям — replay-import230.createPathImporter.
 let replayPathImporterCache = null; const replayPathImporter = () => { if (!replayPathImporterCache) replayPathImporterCache = ReplayImport230.createPathImporter({ fs, path, collectAsync: ReplaySource230.collectReplayPathsAsync, importReplays, note: noteSwallowedError }); return replayPathImporterCache; };
 const importReplayFilesList = (filePaths) => replayPathImporter().importReplayFilesList(filePaths); const importReplayPathsList = (paths) => replayPathImporter().importReplayPathsList(paths);
@@ -22818,7 +21962,7 @@ ipcMain.handle('test-battle-popup', (e) => {
   });
   return { ok: shown === true };
 });
-// ---------- 2.2.8 (П4): настройки/карточка/обратная связь ----------
+// ------ 2.2.8 (П4): настройки/карточка/обратная связь ------
 ipcMain.handle('export-settings', async () => {
   const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
   const accountSnapshot = exportAccountSnapshot(); // DH2219-PU04: снимок до диалога, как экспорт статистики/пакета

@@ -45,6 +45,36 @@ test('истёкший стоп и протухшее сохранённое с�
   );
 });
 
+test('P3 QC 15:17: несуществующие даты flags не сдвигаются поименно', () => {
+  // expiresAt 30 февраля раньше сдвигался в 2 марта и продлевал стоп.
+  assert.equal(
+    A.rolloutDecisionForTarget(
+      {
+        currentPct: 0,
+        version: '2.3.2',
+        expiresAt: '2026-02-30T00:00:00Z',
+        fetchedAt: '2026-03-01T00:00:00Z',
+      },
+      '2.3.2',
+      Date.parse('2026-03-01T12:00:00Z'),
+    ),
+    null,
+    'несуществующий expiresAt сдвинулся и продлил стоп',
+  );
+  // fetchedAt с часом 24:00 — битый, а не полночь следующего дня.
+  assert.equal(
+    A.rolloutDecisionForTarget(
+      { currentPct: 0, version: '2.3.2', fetchedAt: '2026-12-21T24:00:00Z' },
+      '2.3.2',
+      NOW,
+    ),
+    null,
+    'несуществующий fetchedAt сдвинулся',
+  );
+  // Настоящие даты срока и штампа стоп по-прежнему держат.
+  assert.equal(A.rolloutDecisionForTarget(STOP231, '2.3.1', NOW).action, 'stop');
+});
+
 test('свежий legacy-стоп без версии ещё гейтит (сброс — публикацией)', () => {
   const legacy = { currentPct: 0, fetchedAt: '2026-12-22T00:00:00Z' };
   assert.equal(A.rolloutDecisionForTarget(legacy, '2.3.2', NOW).action, 'stop');

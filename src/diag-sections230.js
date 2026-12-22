@@ -1,5 +1,5 @@
-// diag-sections230.js — 2.3.0 интеграция самодиагностики: честные секции каждой подсистемы поверх существующих 19 проверок (health-checks230/diagnostics.js). Чистые функции без Electron и сети: состояние инжектом от main, только allowlist-поля; значения ключей, сырой HWID, email и пути в detail не попадают никогда, свободный текст режется clean().
-// Каждая секция: {status, detail, action}; status null — мнения нет (detail честно «не доказано»). mergeVerdict только ухудшает базовый статус. Распил: хелперы/clean/mergeVerdict — diag-sections-core230.js дословно; здесь секции, API прежний (===).
+// biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
+// diag-sections230.js — секции самодиагностики поверх 19 проверок: чистые функции, allowlist-поля, секреты/пути в detail не попадают, clean() режет текст. {status, detail, action}; mergeVerdict только ухудшает.
 const {
   isObj,
   snap,
@@ -12,8 +12,7 @@ const {
   updateSection,
   integritySection,
 } = require('./diag-sections-core230.js');
-// JH15/JH16-230: «в будущем» судим по сырому значению, а не по dateOrNull: тот капит диапазон <2100 и 2999 год превращал в null, из-за чего будущий ack/захват выглядел просто отсутствующим и секция оставалась ok/подтверждённой. Допуск 5 мин на расхождение
-// часов; непарсящееся — не будущее (его честно назовёт fmtDate=null).
+// JH15/JH16-230: «в будущем» судим по сырому значению, а не по dateOrNull: тот капит диапазон <2100 и 2999 год превращал в null, из-за чего будущий ack/захват выглядел просто отсутствующим и секция оставалась ok/подтверждённой. Допуск 5 мин на расхождение часов; непарсящееся — не будущее (его честно назовёт fmtDate=null).
 function isFutureAt(v) {
   let t = null;
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) t = v < 4102444800 ? v * 1000 : v;
@@ -229,8 +228,7 @@ function licenceSection(lic) {
       action = 'Продлите ключ у продавца и активируйте заново.';
     } else if (days != null && days <= 3660) parts.push('Срок ключа: осталось ' + days + ' дн.');
     else if (
-      // CG06-230: бессрочный ключ (licenseRemaining.kind='perpetual')
-      // называется бессрочным, а не «срок не доказан».
+      // CG06-230: бессрочный ключ (licenseRemaining.kind='perpetual') называется бессрочным, а не «срок не доказан».
       (() => {
         try {
           return lic.licenseRemaining && lic.licenseRemaining.kind === 'perpetual';
@@ -277,8 +275,7 @@ function licenceSection(lic) {
     } else if (resets != null) parts.push('Сбросов привязки осталось: ' + resets + '.');
     const seatUsed = countOrNull(lic.seatUsed);
     const seatLimit = countOrNull(lic.seatLimit);
-    // DH1634-KP01: сервер seat по контракту не сообщает — строки нет,
-    // а не вечное «не доказано»/warn у здорового PRO.
+    // DH1634-KP01: сервер seat по контракту не сообщает — строки нет, а не вечное «не доказано»/warn у здорового PRO.
     if (seatUsed != null && seatLimit != null)
       parts.push('Seat: занято ' + seatUsed + ' из ' + seatLimit + '.');
     if (seatLimit === 0) {
@@ -317,8 +314,7 @@ function licenceSection(lic) {
     );
     action = 'Откройте вкладку «Лицензия»: проверьте сохранённый ключ или деактивируйте его.';
   } else if (lic.trialState === 'NO_TRIAL') {
-    // П29RL29-RL01 штатная пара свежего store, не warn
-    // CG05-230: не начатый триал — не fail «закончился»: он доступен.
+    // П29RL29-RL01 штатная пара свежего store, не warn CG05-230: не начатый триал — не fail «закончился»: он доступен.
     parts.push('План: пробный период ещё не начат и доступен бесплатно.');
     action = 'Начните пробный период или активируйте ключ на вкладке «Лицензия».';
   } else if (lic.trialState === 'TRIAL_REVOKED') {
@@ -478,8 +474,7 @@ function licenceSection(lic) {
   } // DH1709-LL06
   return { status, detail: parts.join(' '), action };
 }
-// 4. Качество живых данных Wargaming и снапшотов: официальный
-// источник, дата снапшота, невозможные числа, чужой игрок в кэше, соблюдение интервала.
+// 4. Качество живых данных Wargaming и снапшотов: официальный источник, дата снапшота, невозможные числа, чужой игрок в кэше, соблюдение интервала.
 function dataSection(s, nowMs) {
   if (!isObj(s)) {
     return {
@@ -492,6 +487,8 @@ function dataSection(s, nowMs) {
     'sourceOfficial',
     'snapshotAt',
     'impossibleCount',
+    'impossibleNames',
+    'lastApiError',
     'foreignCache',
     'refreshIntervalMs',
     'lastRefreshAt',
@@ -528,15 +525,14 @@ function dataSection(s, nowMs) {
     parts.push(
       impossible === 0
         ? 'Невозможных чисел не найдено.'
-        : 'Невозможных чисел найдено: ' + impossible + ' (скрыты, не показаны как верные).',
+        : 'Невозможных чисел найдено: ' + impossible + (Array.isArray(s.impossibleNames) && s.impossibleNames.length ? ' — ' + s.impossibleNames.join('; ') : '') + ' (значение скрыто и показано как «—», не как верное).', /* П22DATA232 имя поля поименно */
     );
     if (impossible > 0) {
       status = 'fail';
       action = 'Обновите статистику; если числа не сойдутся снова — пришлите отчёт из диагностики.';
     }
   } else if (s.impossibleCount != null) {
-    // LJ07-230: impossibleCount строкой ('5') не исчезает молча, как
-    // badCount в integrity (JH16): значение неправдоподобно.
+    // LJ07-230: impossibleCount строкой ('5') не исчезает молча, как badCount в integrity (JH16): значение неправдоподобно.
     if (status == null) status = 'warn';
     parts.push('Невозможных чисел: значение неправдоподобно — качество данных не доказано.');
     if (!action) action = 'Обновите статистику; если числа не сойдутся снова — пришлите отчёт.';
@@ -551,8 +547,7 @@ function dataSection(s, nowMs) {
   } else if (s.foreignCache === false) {
     parts.push('Чужого игрока в кэше нет.');
   } else parts.push('Проверка чужого игрока в кэше не доказана.');
-  // LJ09-230: интервал — не счётчик с капом 1e6: час (3600000 мс)
-  // валиден; подпись честная и для <1 с (400 мс, не «0 с»).
+  // LJ09-230: интервал — не счётчик с капом 1e6: час (3600000 мс) валиден; подпись честная и для <1 с (400 мс, не «0 с»).
   const interval =
     Number.isInteger(s.refreshIntervalMs) &&
     s.refreshIntervalMs > 0 &&
@@ -576,12 +571,14 @@ function dataSection(s, nowMs) {
     } else if (ageMs > limit) {
       if (status == null) status = 'warn';
       parts.push(
-        'Обновление отстаёт от интервала ' +
-          intervalLabel +
-          ': последнее ' +
+        'Последнее успешное обновление ' +
           fmtDate(s.lastRefreshAt) +
+          ' при интервале ' +
+          intervalLabel +
+          ' (порог тревоги 60 с)' +
+          (s.lastApiError ? '; причина: ' + String(s.lastApiError).slice(0, 160) : '') +
           '.',
-      );
+      ); /* П22DATA232 подпись называет порог и причину */
       if (!action) action = 'Проверьте интернет и ключ; обновление повторится само.';
     } else {
       // IX08: refresh из будущего — не соблюдение интервала.
@@ -627,8 +624,7 @@ function reportSection(s) {
       losses.push('Число отброшенных отчётов ' + label + ' неправдоподобно — потери не доказаны.');
   }
   if (s.dirty === true) losses.push('Очередь отчётов не сохранена на диск — возможна потеря.');
-  // IF05-230: skip — только явный false без потерь; отсутствие enabled
-  // не «выключено тумблером» и не прячет ack/очередь/потери.
+  // IF05-230: skip — только явный false без потерь; отсутствие enabled не «выключено тумблером» и не прячет ack/очередь/потери.
   if (s.enabled === false && !losses.length) {
     return {
       status: 'skip',

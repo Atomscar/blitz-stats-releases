@@ -28,6 +28,18 @@ test('hasWindowsBadSegment: зарезервированные имена и х�
   assert.equal(P.hasWindowsBadSegment('dir./x.js'), true);
   assert.equal(P.hasWindowsBadSegment('renderer/index.html'), false);
   assert.equal(P.hasWindowsBadSegment('console.js'), false);
+  // QC 22 Dec 2026 14:30 CET: управляющие символы 0-31 отклоняет сам
+  // валидатор сегмента, поименно каждый код; пробел внутри имени и
+  // обычный символ после диапазона — не управляющие.
+  for (let code = 0; code <= 31; code++) {
+    assert.equal(
+      P.hasWindowsBadSegment(`dir/a${String.fromCharCode(code)}b.js`),
+      true,
+      `управляющий код ${code} не отклонён`,
+    );
+  }
+  assert.equal(P.hasWindowsBadSegment('my dir/index.html'), false);
+  assert.equal(P.hasWindowsBadSegment('dir/!x.js'), false);
 });
 
 test('isUnsafeRelPath: абсолютные, диск и .. небезопасны', () => {
