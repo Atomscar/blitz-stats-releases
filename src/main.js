@@ -6827,11 +6827,15 @@ async function reloadTopTanks() {
   if (!store.account) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт.' };
   const k = requireApiKey(); if (!k.ok) return k;
   try {
+    const acc = store.account; const accGen = accountGen; /* П22TOP232 владелец захвачен до ожидания сети */
     const gen = ++topTanksGen;
-    const next = await fetchTopTanks(store.account, k.key, gen);
+    const next = await fetchTopTanks(acc, k.key, gen);
     // 2.2.6 RACE: пока этот вызов ждал ответа, стартовала более новая загрузка — её результат новее; этот отбрасываем молча (ok:true,
     // stale:true — рендерер не показывает ложную ошибку, а новая загрузка сама доложит свой результат).
-    if (gen !== topTanksGen) return { ok: true, stale: true };
+    // П22TOP232: после ожидания сверяем поколение и личность аккаунта (ID+регион, com=na) — выход/смена владельца во время
+    // загрузки не даёт запоздалому ответу записать танки прежнего аккаунта поверх очистки.
+    const canonRegTOP = (r) => String(r || '').trim().toLowerCase().replace(/^com$/, 'na');
+    if (gen !== topTanksGen || accGen !== accountGen || !store.account || Number(store.account.account_id) !== Number(acc.account_id) || (canonRegTOP(store.account.region) && canonRegTOP(acc.region) && canonRegTOP(store.account.region) !== canonRegTOP(acc.region))) return { ok: true, stale: true };
     // 2.2.6: при ошибке загрузки ХРАНИМ старый список и показываем честную ошибку (раньше store.topTanks = [] затирал хороший топ-6, а
     // topTanksError оставался null — UI врал «боёв на танках нет»).
     if (topTanksLastError) { topTanksError = topTanksLastError; saveStore(); broadcast(); return { ok: false, message: 'Не удалось загрузить топ танков: ' + topTanksError }; }
@@ -11187,6 +11191,7 @@ async function wgLogout() {
   // вход во время медленного выхода не стирается завершением выхода.
   const a = store.wgAuth;
   const logoutGen = ++accountGen;
+  sessionGen++; topTanksGen++; /* П22TOP232 выход гасит поколения сессии и топа, как очистка и смена ключа: запоздалый ответ прежнего владельца топ не воскрешает */
   hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); /* ПDH0959D16-ZAK08 живые OS-тосты закрыты при выходе */
   setStoreField('wgAuth', null);
   setStoreField('account', null);

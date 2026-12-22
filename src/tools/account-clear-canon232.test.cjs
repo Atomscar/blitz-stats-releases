@@ -8,7 +8,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const SRC = path.join(__dirname, '..');
-const WEB = path.join(SRC, '..', '..', 'blitz-stats-web');
+const WEB =
+  [
+    path.join(SRC, '..', '..', 'blitz-stats-web'),
+    path.join(SRC, '..', '..', '..', 'blitz-stats-web'),
+  ].find((d) => fs.existsSync(path.join(d, 'web-blitz.js'))) ||
+  path.join(SRC, '..', '..', 'blitz-stats-web'); // П22TOP232 зеркало на уровень глубже
 const main = fs.readFileSync(path.join(SRC, 'main.js'), 'utf8');
 const core = require(path.join(SRC, 'career-floor-core.js'));
 const floor = require(path.join(SRC, 'career-floor.js'));
@@ -329,4 +334,72 @@ test('П22LBT232 метка лёгкой проверки: канон, смен�
       'seeded список',
     );
   }
+});
+
+test('П22TOP232 выход гасит поколения топа и сессии, перезагрузка сверяет владельца', (t) => {
+  const logout = seg('async function wgLogout()', 'function wgAuthState()');
+  const reload = seg('async function reloadTopTanks()', '// 2.1.9: account/info');
+  const clear = seg("ipcMain.handle('clear-account'", "ipcMain.handle('set-mode'");
+  const key = seg('keyChanged = true;', 'if (typeof s.gpuSafeMode');
+  // выход тем же правилом, что очистка и смена ключа: все три поколения
+  for (const [name, s] of [
+    ['clear', clear],
+    ['logout', logout],
+    ['key', key],
+  ]) {
+    for (const g of ['accountGen', 'sessionGen', 'topTanksGen']) {
+      const hit = s.includes(g + '++') || s.includes('++' + g);
+      assert.ok(hit, name + ': поколение ' + g + ' не гасится');
+    }
+  }
+  // seeded: удаление гашения топа/сессии из выхода краснит проверку поименно
+  const gensOf = (s) => ['sessionGen++', 'topTanksGen++'].every((g) => s.includes(g));
+  assert.ok(gensOf(logout), 'logout: нет гашения сессии и топа');
+  for (const g of ['sessionGen++', 'topTanksGen++'])
+    assert.strictEqual(gensOf(logout.replace(g, '')), false, 'logout seeded ' + g);
+  // перезагрузка: владелец захвачен до ожидания, после — поколение и личность
+  const need = [
+    'const acc = store.account; const accGen = accountGen;',
+    'await fetchTopTanks(acc, k.key, gen)',
+    'accGen !== accountGen',
+    'Number(store.account.account_id) !== Number(acc.account_id)',
+    "replace(/^com$/, 'na')",
+    'gen !== topTanksGen',
+  ];
+  for (const x of need) {
+    assert.ok(reload.includes(x), 'reload без ' + x);
+    assert.strictEqual(reload.replace(x, '').includes(x), false, 'reload seeded ' + x);
+  }
+  // страж стоит до записи топа, обычная перезагрузка без выхода пишет как раньше
+  assert.ok(
+    reload.indexOf('accGen !== accountGen') < reload.indexOf("setStoreField('topTanks', next)"),
+  );
+  assert.ok(reload.includes("setStoreField('topTanks', next)"));
+  if (!fs.existsSync(path.join(WEB, 'web-blitz.js'))) {
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    return;
+  }
+  const web = fs.readFileSync(path.join(WEB, 'web-blitz.js'), 'utf8');
+  const wReload = web.slice(
+    web.indexOf('async function reloadTopTanks()'),
+    web.indexOf('// 2.1.8.7: резервная база имён танков'),
+  );
+  const wReset = web.slice(
+    web.indexOf('function resetAccountState()'),
+    web.indexOf('// ---------- Публичный интерфейс'),
+  );
+  // выход web идёт через resetAccountState: accountGen и topTanksGen гасятся
+  assert.ok(
+    wReset.includes('accountGen++') && wReset.includes('topTanksGen++'),
+    'web reset поколения',
+  );
+  for (const x of [
+    'const acc = store.account; const accGen = accountGen;',
+    'accGen !== accountGen',
+    'Number(store.account.account_id) !== Number(acc.account_id)',
+  ]) {
+    assert.ok(wReload.includes(x), 'web reload без ' + x);
+    assert.strictEqual(wReload.replace(x, '').includes(x), false, 'web reload seeded ' + x);
+  }
+  assert.ok(wReload.indexOf('accGen !== accountGen') < wReload.indexOf('store.topTanks = next'));
 });
