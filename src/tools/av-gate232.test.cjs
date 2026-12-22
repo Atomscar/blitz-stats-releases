@@ -452,3 +452,73 @@ test('П22AV232: workflow собирает evidence инструментом, п
   assert.match(wf, /MICROSOFT_RESULT_SETUP/);
   assert.match(wf, /MICROSOFT_RESULT_PORTABLE/);
 });
+
+// Ремонт 22 Dec 2026 10:36 CET: инструмент гейта исполняется из
+// главной ветки с ремонтами, а не из тега выпущенной версии (тег
+// стоит до ремонтов: сборка evidence и результат Microsoft
+// доремонтному инструменту неизвестны). Checkout тега допустим
+// только отдельным путём release-src для SBOM, инструмент оттуда
+// не запускается. Файлы релиза скачиваются из релиза тега.
+function gateCheckoutProblems(wf) {
+  const problems = [];
+  const blocks = wf.split(/(?=^\s*- (?:name:|uses:))/m);
+  const checkouts = blocks.filter((b) => b.includes('actions/checkout@'));
+  const toolCheckouts = checkouts.filter((b) => /ref:\s*main\s*$/m.test(b));
+  if (toolCheckouts.length < 2) {
+    problems.push(
+      'инструмент гейта: checkout из главной ветки (ref: main) нужен в обеих задачах, найдено ' +
+        toolCheckouts.length,
+    );
+  }
+  for (const block of checkouts) {
+    if (
+      /ref:\s*v\$\{\{\s*inputs\.version\s*\}\}/.test(block) &&
+      !/path:\s*release-src\s*$/m.test(block)
+    ) {
+      problems.push(
+        'checkout тега версии без отдельного пути release-src: инструмент взялся бы из тега до ремонта',
+      );
+    }
+  }
+  if (/release-src\/[^\s]*av-gate232\.cjs/.test(wf)) {
+    problems.push('инструмент гейта запускается из release-src (тег), а не из главной ветки');
+  }
+  if (!/gh release download "v/.test(wf)) {
+    problems.push('файлы релиза не скачиваются из релиза тега поименно');
+  }
+  return problems;
+}
+
+test('10:36 CET: инструмент гейта из главной ветки, тег только для SBOM и файлов релиза', () => {
+  const wf = fs.readFileSync(
+    path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+    'utf8',
+  );
+  assert.deepEqual(gateCheckoutProblems(wf), []);
+  // Seeded: вернуть checkout инструмента на тег версии — красный поименно.
+  const seededTag = wf.replace(
+    '\n          ref: main\n',
+    '\n          ref: v$' + '{{ inputs.version }}\n',
+  );
+  assert.match(
+    gateCheckoutProblems(seededTag).join(' '),
+    /checkout тега версии без отдельного пути release-src/,
+  );
+  // Seeded: убрать отдельный путь у checkout тега — красный поименно.
+  const seededPath = wf.replace('          path: release-src\n', '');
+  assert.match(
+    gateCheckoutProblems(seededPath).join(' '),
+    /checkout тега версии без отдельного пути release-src/,
+  );
+  // Seeded: запустить инструмент из тега — красный поименно.
+  const seededTool = wf
+    .replace(
+      'node src/tools/av-gate232.cjs evidence',
+      'node release-src/src/tools/av-gate232.cjs evidence',
+    )
+    .replace(
+      'node src-build/tools/av-gate232.cjs evidence',
+      'node release-src/src-build/tools/av-gate232.cjs evidence',
+    );
+  assert.match(gateCheckoutProblems(seededTool).join(' '), /запускается из release-src/);
+});

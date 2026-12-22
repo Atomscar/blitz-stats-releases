@@ -21,6 +21,9 @@ WDSI (Windows Defender Security Intelligence) процесс в чеклист �
    microsoft_result_portable (закрытый список clean/detect/pending) и
    секретом VT_API_KEY; Defender сканирует три файла MpCmdRun на
    Windows или пропуск только поименным кодом в evidence.
+   Инструмент гейта берётся из главной ветки с ремонтами, не из
+   тега выпущенной версии; файлы релиза — из релиза тега с SHA-256
+   поименно, SBOM — из исходников тега отдельным checkout.
 5. Evidence гейта несёт результат Microsoft рядом с ID и привязкой к
    SHA-256 файла; publish-channel и beta-channel без зелёного evidence
    той же версии и тех же хэшей канал не переключают.

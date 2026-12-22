@@ -24,6 +24,12 @@
 # списком clean|detect|pending и несётся в evidence рядом с ID
 # и привязкой к SHA-256; pending — ожидание ответа, не провал
 # владельца, канал до чистого результата не переключается.
+# Ремонт 22 Dec 2026 10:36 CET: инструмент гейта берётся из
+# главной ветки (ref: main), а не из тега версии — тег выпущенной
+# версии стоит на коммите до ремонтов гейта, и доремонтный
+# инструмент сборку evidence и результат Microsoft не знает.
+# Файлы релиза по-прежнему скачиваются из релиза тега с SHA-256
+# поименно, SBOM — отдельным checkout тега в release-src.
 name: AV release gate (VirusTotal + Defender submission)
 
 on:
@@ -97,14 +103,24 @@ jobs:
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
-      # ПDT1-230: checkout обязателен — SBOM(path: src) и evidence
-      # берутся из репозитория; без него на runner'е src нет и
-      # гейт был зелёным без доказательства (warn маскировал пустоту).
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # ПDT1-230: checkout обязателен — SBOM и evidence берутся из
+      # репозитория; без него на runner'е исходников нет и гейт был
+      # зелёным без доказательства (warn маскировал пустоту).
+      # 10:36 CET: инструмент гейта — из главной ветки с ремонтами,
+      # НЕ из тега версии: тег выпущенной версии до ремонтов гейта.
+      - name: "Checkout инструмента гейта из главной ветки"
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          # NM2238-C F9: SBOM по исходникам тега релиза, не дерева диспатча.
+          ref: main
+      # NM2238-C F9: SBOM по исходникам тега релиза отдельным
+      # checkout в подпапку; инструмент оттуда не исполняется.
+      - name: "Checkout исходников тега только для SBOM"
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
           ref: v${{ inputs.version }}
+          path: release-src
       - name: "Валидация версии (BV13: semver до тега/паттерна)"
         env:
           VERSION: ${{ inputs.version }}
@@ -246,7 +262,7 @@ jobs:
       - name: "SBOM (Syft/CycloneDX)"
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
-          path: src
+          path: release-src/src
           format: cyclonedx-json
           output-file: sbom.cdx.json
           upload-artifact: true
@@ -376,10 +392,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # 10:36 CET: сборка evidence — инструментом из главной ветки,
+      # не доремонтным из тега выпущенной версии.
+      - name: "Checkout инструмента гейта из главной ветки"
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          ref: v${{ inputs.version }}
+          ref: main
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: av-gate-evidence
