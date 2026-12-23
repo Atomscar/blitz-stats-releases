@@ -17,14 +17,16 @@ const WEB =
   ].find((p) => fs.existsSync(path.join(p, 'cmdk-palette-web232.js'))) ||
   path.join(SRC, '..', '..', 'blitz-stats-web');
 const read = (p) => fs.readFileSync(p, 'utf8');
+const HAS_WEB = fs.existsSync(path.join(WEB, 'cmdk-palette-web232.js'));
 
-test('запрос только из пунктуации честно пуст, пустой — все команды', () => {
+test('запрос только из пунктуации честно пуст, пустой — все команды', (t) => {
   const PL = require(path.join(SRC, 'renderer', 'premium-look.js'));
   assert.equal(PL.filterCommands('!!!', true).length, 0, '!!! дал все команды');
   assert.equal(PL.filterCommands('...', false).length, 0, '... дал все команды');
   assert.ok(PL.filterCommands('', true).length >= 14, 'пустой запрос потерял команды');
   assert.ok(PL.filterCommands('   ', false).length >= 5, 'пробелы потеряли команды');
   assert.ok(PL.filterCommands('настройки', false).length >= 1, 'обычный запрос сломан');
+  if (!HAS_WEB) return t.skip('web-дерево рядом отсутствует (CI)');
   const web = read(path.join(WEB, 'cmdk-palette-web232.js'));
   assert.ok(
     /if \(query && !tokensFb\.length\) return \[\];/.test(web),
@@ -85,7 +87,8 @@ for (const [name, code] of [
   ['exe', () => extractRun(read(path.join(SRC, 'renderer', 'cmdk-palette232.js')))],
   ['web', () => extractRun(read(path.join(WEB, 'cmdk-palette-web232.js')))],
 ]) {
-  test(name + ': «Найти игрока» с чужой вкладки переходит и фокусирует поле', () => {
+  test(name + ': «Найти игрока» с чужой вкладки переходит и фокусирует поле', (t) => {
+    if (name === 'web' && !HAS_WEB) return t.skip('web-дерево рядом отсутствует (CI)');
     const field = el();
     const els = {};
     els.tabMain = el({
@@ -98,7 +101,8 @@ for (const [name, code] of [
     assert.equal(field.focused, 1, 'поле поиска не получило фокус после перехода');
   });
 
-  test(name + ': экспорт PNG без кнопки называет исход тостом', async () => {
+  test(name + ': экспорт PNG без кнопки называет исход тостом', async (t) => {
+    if (name === 'web' && !HAS_WEB) return t.skip('web-дерево рядом отсутствует (CI)');
     const toasts = [];
     runCmd(
       code(),
@@ -134,7 +138,8 @@ for (const [name, code] of [
   });
 }
 
-test('web: «Новая сессия» с чужой вкладки не мертва поименно', () => {
+test('web: «Новая сессия» с чужой вкладки не мертва поименно', (t) => {
+  if (!HAS_WEB) return t.skip('web-дерево рядом отсутствует (CI)');
   const code = extractRun(read(path.join(WEB, 'cmdk-palette-web232.js')));
   const btn = el();
   const els = {};

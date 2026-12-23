@@ -80,7 +80,9 @@ test('П23CR232 окна поименно сверяются с main перед 
   );
 });
 
-test('П23CR232 сайт: сброс ставит межвкладочную reset-метку, локальный реестр unknown', () => {
+test('П23CR232 сайт: сброс ставит межвкладочную reset-метку, локальный реестр unknown', (t) => {
+  if (!fs.existsSync(path.join(WEB, 'web-blitz.js')))
+    return t.skip('web-дерево рядом отсутствует (CI)');
   const web = read(path.join(WEB, 'web-blitz.js'));
   const a = web.indexOf('function clearAccountScopedWeb');
   assert.ok(a >= 0, 'clearAccountScopedWeb не найдена');
