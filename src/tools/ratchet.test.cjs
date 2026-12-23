@@ -33,7 +33,26 @@ function countLines(filePath) {
 // ПIC9-230: прод-модули рекурсивно (подкаталоги корня и renderer),
 // .js/.cjs/.mjs; не прод: node_modules, tools, tests, assets, docs.
 function prodModules() {
-  const skipDirs = new Set(['node_modules', 'tools', 'tests', 'assets', 'docs', 'docs-stream8']);
+  // П22УП232: служебные каталоги поименно — песочница мутаций не прод.
+  const skipDirs = new Set([
+    'node_modules',
+    'tools',
+    'tests',
+    'assets',
+    'docs',
+    'docs-stream8',
+    '.stryker-tmp',
+    '.git',
+    '.wrangler',
+    '.tools',
+    '.github',
+    '.cache',
+    'coverage',
+    '.nyc_output',
+    'jscpd-report',
+    'dist',
+    'renderer-dev',
+  ]);
   const files = [];
   const walk = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

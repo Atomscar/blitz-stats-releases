@@ -23,7 +23,23 @@ function note(m) {
 function walk(dir, exts, out) {
   if (!fs.existsSync(dir)) return out;
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (['node_modules', '.git', '.wrangler', 'dist', '.tools'].includes(e.name)) continue;
+    // П22УП232: служебные каталоги поименно, песочница мутаций вне обхода.
+    if (
+      [
+        'node_modules',
+        '.git',
+        '.stryker-tmp',
+        '.wrangler',
+        'dist',
+        '.tools',
+        '.github',
+        '.cache',
+        'coverage',
+        '.nyc_output',
+        'jscpd-report',
+      ].includes(e.name)
+    )
+      continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, exts, out);
     else if (!exts || exts.some((x) => e.name.endsWith(x))) out.push(p);

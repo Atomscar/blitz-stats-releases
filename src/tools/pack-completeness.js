@@ -47,6 +47,25 @@ const {
   entryKind,
 } = require('./pack-refs.js');
 
+// П22УП232: служебные каталоги дерева — не поставка. Песочница
+// мутаций (.stryker-tmp, тысячи копий) топила обход: проверка не
+// завершалась за 90 с без итога. Пропуск поименно на любой глубине
+// для однозначных имён; неоднозначные (reports/tmp) — только сверху
+// в SKIP_DIRS collectJs, вложенный код поставки не прячется.
+const SERVICE_DIRS = new Set([
+  'node_modules',
+  '.git',
+  '.stryker-tmp',
+  '.wrangler',
+  '.tools',
+  '.github',
+  '.cache',
+  'coverage',
+  '.nyc_output',
+  'jscpd-report',
+  'dist',
+]);
+
 function walkRelFiles(rootDir) {
   const out = [];
   const walk = (dir, rel) => {
@@ -57,7 +76,7 @@ function walkRelFiles(rootDir) {
       return;
     }
     for (const e of entries) {
-      if (e.name === 'node_modules' || e.name === '.git') continue;
+      if (SERVICE_DIRS.has(e.name)) continue;
       const r = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
       else out.push(r);
@@ -220,7 +239,7 @@ function checkUnpackClosure(rootDir, pkg, errors) {
         return;
       }
       for (const e of entries) {
-        if (e.name === 'node_modules' || e.name === '.git') continue;
+        if (SERVICE_DIRS.has(e.name)) continue;
         const r = rel ? rel + '/' + e.name : e.name;
         const full = path.join(dir, e.name);
         const kind = entryKind(e, full);
@@ -406,6 +425,12 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
     'renderer-dev',
     '.git',
     'dist',
+    // П22УП232: служебное верхнего уровня поименно (отчёты мутаций,
+    // временное, сессии аудита, вывод формальной проверки).
+    'reports',
+    'tmp',
+    'buyer-audit-session-ai',
+    '_apalache-out',
   ]);
   const entryFiles = [];
   // HE13-230: SKIP_DIRS — только верхний уровень: вложенный
@@ -433,7 +458,8 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
       if (!kind) continue;
       const { isDir, isFile } = kind;
       if (isDir) {
-        if (!(depth === 0 && SKIP_DIRS.has(e.name))) collectJs(full, depth + 1);
+        if (!SERVICE_DIRS.has(e.name) && !(depth === 0 && SKIP_DIRS.has(e.name)))
+          collectJs(full, depth + 1);
       } else if (
         isFile &&
         (e.name.endsWith('.js') || e.name.endsWith('.cjs') || e.name.endsWith('.mjs'))

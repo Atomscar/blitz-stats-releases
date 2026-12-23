@@ -58,7 +58,26 @@ function countCatches(text) {
 // .cjs/.mjs и подкаталоги renderer/корня; не прод: node_modules, tools
 // (гейты/тесты), tests, assets, docs — там пустой catch не поставляется.
 function prodFiles() {
-  const skipDirs = new Set(['node_modules', 'tools', 'tests', 'assets', 'docs', 'docs-stream8']);
+  // П22УП232: служебные каталоги поименно — песочница мутаций не прод.
+  const skipDirs = new Set([
+    'node_modules',
+    'tools',
+    'tests',
+    'assets',
+    'docs',
+    'docs-stream8',
+    '.stryker-tmp',
+    '.git',
+    '.wrangler',
+    '.tools',
+    '.github',
+    '.cache',
+    'coverage',
+    '.nyc_output',
+    'jscpd-report',
+    'dist',
+    'renderer-dev',
+  ]);
   const files = [];
   const walk = (dir, rel) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {

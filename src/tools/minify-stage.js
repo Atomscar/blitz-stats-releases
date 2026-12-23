@@ -187,9 +187,31 @@ function stageJsFiles(stage) {
   const files = [];
   const walk = (dir, rel) => {
     for (const name of fs.readdirSync(dir)) {
-      if (name === 'node_modules' || name === '.git') continue;
+      if (name === 'node_modules' || name === '.git' || name === '.stryker-tmp') continue; // П22УП232
       // Не-staged каталоги исходного дерева не минифицируем как приложение.
-      if (!rel && ['tools', 'tests', 'docs', 'docs-stream8', 'dist'].includes(name)) continue;
+      if (
+        !rel &&
+        [
+          'tools',
+          'tests',
+          'docs',
+          'docs-stream8',
+          'dist',
+          '.wrangler',
+          '.tools',
+          '.github',
+          '.cache',
+          'coverage',
+          '.nyc_output',
+          'jscpd-report',
+          'reports',
+          'tmp',
+          'buyer-audit-session-ai',
+          '_apalache-out',
+          'renderer-dev',
+        ].includes(name)
+      )
+        continue;
       const p = path.join(dir, name);
       const r = rel ? rel + '/' + name : name;
       if (fs.lstatSync(p).isSymbolicLink()) {

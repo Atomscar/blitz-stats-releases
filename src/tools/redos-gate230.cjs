@@ -102,7 +102,25 @@ function collectFiles(root) {
   const files = [];
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name === 'assets') continue;
+      // П22УП232: служебные каталоги поименно, песочница мутаций вне скана.
+      if (
+        [
+          'node_modules',
+          'assets',
+          '.stryker-tmp',
+          '.git',
+          '.wrangler',
+          '.tools',
+          '.github',
+          '.cache',
+          'coverage',
+          '.nyc_output',
+          'jscpd-report',
+          'dist',
+          'renderer-dev',
+        ].includes(entry.name)
+      )
+        continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(full);
       else if (entry.name.endsWith('.js') && !entry.name.endsWith('.min.js')) files.push(full);

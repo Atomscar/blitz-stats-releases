@@ -526,22 +526,17 @@
       "empty": 0,
       "promiseEmpty": 0
     },
-    "system-root232.js": {
-      "commentOnly": 0,
-      "empty": 0,
-      "promiseEmpty": 0
-    },
     "ota-launch231.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
     },
-    "ota-monotonic232.js": {
+    "ota-max230.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
     },
-    "ota-max230.js": {
+    "ota-monotonic232.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
@@ -662,6 +657,11 @@
       "promiseEmpty": 0
     },
     "renderer/charts228.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
+    "renderer/cmdk-palette232.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
@@ -941,6 +941,11 @@
       "empty": 0,
       "promiseEmpty": 0
     },
+    "renderer/widget-menu232.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
     "renderer/widget-panel230.js": {
       "commentOnly": 0,
       "empty": 0,
@@ -1091,6 +1096,11 @@
       "empty": 0,
       "promiseEmpty": 0
     },
+    "section-a13-reconcile232.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
     "section-a13-wn8-core230.js": {
       "commentOnly": 0,
       "empty": 0,
@@ -1102,11 +1112,6 @@
       "promiseEmpty": 0
     },
     "section-a13.js": {
-      "commentOnly": 0,
-      "empty": 0,
-      "promiseEmpty": 0
-    },
-    "section-a13-reconcile232.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0
@@ -1317,6 +1322,11 @@
       "promiseEmpty": 0
     },
     "system-net230.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
+    "system-root232.js": {
       "commentOnly": 0,
       "empty": 0,
       "promiseEmpty": 0

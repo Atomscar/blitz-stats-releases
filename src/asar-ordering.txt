@@ -256,6 +256,8 @@ renderer/specs-diff230.js
 renderer/own-meta230.js
 renderer/stats230-view.js
 renderer/drop-import230.js
+renderer/cmdk-palette232.js
+renderer/widget-menu232.js
 renderer/toast.html
 analytics-core229.js
 analytics229.js

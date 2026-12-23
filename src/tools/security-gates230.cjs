@@ -35,7 +35,14 @@ function walk(dir, exts, out) {
     if (
       e.name === 'node_modules' ||
       e.name === '.git' ||
+      e.name === '.stryker-tmp' ||
       e.name === '.wrangler' ||
+      e.name === '.tools' ||
+      e.name === '.github' ||
+      e.name === '.cache' ||
+      e.name === 'coverage' ||
+      e.name === '.nyc_output' ||
+      e.name === 'jscpd-report' ||
       e.name === 'dist'
     )
       continue;
