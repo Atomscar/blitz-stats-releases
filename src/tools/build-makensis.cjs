@@ -344,12 +344,17 @@ function checkBackupKnownList(rootDir) {
   return { known: [...known], shipped, knownUnpacked: [...knownUnpacked] };
 }
 
-// FH05 + DH1519-JD05: AddSize обязан соответствовать реальному dist
-// (пик upgrade), отклонение >5% — стоп с понятной причиной, а не
-// завышенное требование свободного места у покупателя.
+// П23FS232: File /r дистрибутива уже даёт секции размер
+// распакованной копии, AddSize прибавляется поверх размера файлов
+// секции — это только небольшой запас (<=5% dist), а не вторая
+// копия: страница папки требовала вдвое больше свободного места,
+// чем нужно промежуточной копии. Порог свободного места portable
+// назван одной распакованной копией и сверяется с реальным dist
+// (>5% — стоп), текст сообщения — по порогу.
 function checkAddSize(rootDir) {
   const distKB = distSizeKB(path.join(rootDir, 'dist', 'win-unpacked'));
   let addSize = null;
+  let unpackedKB = null;
   for (const name of ['installer.nsi', 'portable.nsi']) {
     /* DH1946D16-ZHS01 оба .nsi сверяются с dist при обоих target */
     const nsi = fs.readFileSync(path.join(rootDir, name), 'utf8');
@@ -362,35 +367,48 @@ function checkAddSize(rootDir) {
           addSize +
           ' KB и portable.nsi ' +
           size +
-          ' KB расходятся: один dist — одно число',
+          ' KB расходятся: один запас — одно число',
       );
     addSize = size;
-    if (Math.abs(size - distKB) > distKB * 0.05) {
+    if (size > distKB * 0.05) {
       throw new Error(
         'AddSize ' +
           size +
           ' KB в ' +
           name +
-          ' расходится с dist ' +
+          ' больше 5% dist ' +
           distKB +
-          ' KB (>5%): обнови AddSize в installer.nsi и portable.nsi по измеренному dist',
+          ' KB: AddSize прибавляется поверх File-копии, вторая копия в требовании свободного места запрещена',
       );
     }
     if (name === 'portable.nsi') {
       const threshold = /\$0 < (\d+)/.exec(nsi);
-      if (!threshold || Number(threshold[1]) !== size)
-        throw new Error('порог свободного места portable.nsi не равен его AddSize ' + size + ' KB');
-      const mb = Math.round(size / 1000);
+      if (!threshold)
+        throw new Error('в portable.nsi нет порога свободного места одной распакованной копии');
+      unpackedKB = Number(threshold[1]);
+      if (Math.abs(unpackedKB - distKB) > distKB * 0.05)
+        throw new Error(
+          'порог свободного места portable.nsi ' +
+            unpackedKB +
+            ' KB расходится с dist ' +
+            distKB +
+            ' KB (>5%): обнови порог по измеренному dist',
+        );
+      const mb = Math.round(unpackedKB / 1000);
       const texts = [...nsi.matchAll(/MsgPortableNoSpace[^\n]*?(\d+)\s*(?:MB|МБ)/g)].map((x) =>
         Number(x[1]),
       );
       if (!texts.length || texts.some((v) => v !== mb))
         throw new Error(
-          'текст MsgPortableNoSpace portable.nsi не равен ' + mb + ' МБ по AddSize ' + size + ' KB',
+          'текст MsgPortableNoSpace portable.nsi не равен ' +
+            mb +
+            ' МБ по порогу ' +
+            unpackedKB +
+            ' KB',
         );
     }
   }
-  return { addSize, distKB };
+  return { addSize, distKB, unpackedKB };
 }
 
 // ПME11-230: ожидаемый артефакт по target+версии (OutFile в .nsi).
@@ -556,7 +574,13 @@ function main(argv) {
   try {
     /* DH1946D16-ZHS01 гейт размера при обоих target, не только installer */
     const { addSize, distKB } = checkAddSize(rootDir);
-    console.log('[makensis] AddSize ' + addSize + ' KB, dist ' + distKB + ' KB — в допуске');
+    console.log(
+      '[makensis] AddSize запас ' +
+        addSize +
+        ' KB поверх File-копии, dist ' +
+        distKB +
+        ' KB — в допуске',
+    );
   } catch (e) {
     console.error('[makensis] ' + e.message);
     process.exit(1);

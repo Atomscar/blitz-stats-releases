@@ -15,6 +15,10 @@
 // neededBytes никогда не меньше downloadBytes и никогда не Infinity.
 
 const DEFAULT_RESERVE_BYTES = 300 * 1024 * 1024;
+// П23FS232: резерв под промежуточную распакованную копию назван тем
+// же числом, что порог установщика и переносной сборки (362351 КБ):
+// свободное место считается один раз поименно на всех поверхностях.
+const UNPACKED_RESERVE_BYTES = 362351 * 1024;
 
 function strictNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -127,8 +131,8 @@ function updateDownloadPlan(input) {
   // сверх скачанного; явный reserveBytes вызывающего не трогаем.
   const peakReserve =
     downloadBytes != null
-      ? Math.max(DEFAULT_RESERVE_BYTES, downloadBytes * 2)
-      : DEFAULT_RESERVE_BYTES;
+      ? Math.max(DEFAULT_RESERVE_BYTES, UNPACKED_RESERVE_BYTES, downloadBytes * 2)
+      : Math.max(DEFAULT_RESERVE_BYTES, UNPACKED_RESERVE_BYTES);
   /* DH1829D16-ZGO04: явный резерв ниже пикового минимума (0, 0.5, 1
      байт) запас диска не отменяет — neededBytes не ниже
      downloadBytes + пиковый резерв; больший явный резерв цел. */
@@ -353,4 +357,9 @@ function updateCheckPlan(input) {
   };
 }
 
-module.exports = Object.freeze({ updateDownloadPlan, updateCheckPlan, strictNum }); // GK37-230
+module.exports = Object.freeze({
+  updateDownloadPlan,
+  updateCheckPlan,
+  strictNum,
+  UNPACKED_RESERVE_BYTES,
+}); // GK37-230

@@ -24,7 +24,7 @@ const Trend = require('../trend.js');
 
 test('ПМУТ2: free == needed — скачивание разрешено, на байт меньше — blocked', () => {
   const base = { downloadBytes: 1000, reserveBytes: 500 };
-  const need = 314573800; // Ф31: пиковый резерв
+  const need = 371048424; // П23FS232: 1000 + резерв распакованной копии 362351 КБ
   const exact = Upd.updateDownloadPlan(Object.assign({}, base, { freeDiskBytes: need }));
   assert.equal(exact.action, 'download');
   assert.equal(exact.neededBytes, need);
@@ -39,9 +39,9 @@ test('ПМУТ2: reserve 0 не подменяется дефолтом; downloa
   const noReserve = Upd.updateDownloadPlan({
     downloadBytes: 1000,
     reserveBytes: 0,
-    freeDiskBytes: 314573800,
+    freeDiskBytes: 371048424,
   });
-  assert.equal(noReserve.neededBytes, 314573800, 'Ф31: явный 0 не отменяет пиковый резерв');
+  assert.equal(noReserve.neededBytes, 371048424, 'Ф31: явный 0 не отменяет пиковый резерв');
   assert.equal(noReserve.action, 'download');
   const zeroDownload = Upd.updateDownloadPlan({ downloadBytes: 0, freeDiskBytes: 0 });
   assert.equal(zeroDownload.neededBytes, null, 'установщик 0 байт не бывает — неизвестно');

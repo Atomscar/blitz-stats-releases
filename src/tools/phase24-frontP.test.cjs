@@ -93,8 +93,20 @@ test('JD05/JD06: AddSize 5% и PE только version-resource', () => {
     const big = path.join(dir, 'dist/win-unpacked/app.bin');
     fs.writeFileSync(big, '');
     fs.truncateSync(big, 100000 * 1024);
+    // П23FS232: AddSize — запас поверх File-копии, вторая копия
+    // (106000 при dist 100000) запрещена поименно.
     fs.writeFileSync(path.join(dir, 'installer.nsi'), 'AddSize 106000\n');
-    assert.throws(() => makensis.checkAddSize(dir));
+    fs.writeFileSync(
+      path.join(dir, 'portable.nsi'),
+      'AddSize 106000\n$0 < 100000\nMsgPortableNoSpace 100 MB\n',
+    );
+    assert.throws(() => makensis.checkAddSize(dir), /вторая копия/);
+    fs.writeFileSync(path.join(dir, 'installer.nsi'), 'AddSize 1024\n');
+    fs.writeFileSync(
+      path.join(dir, 'portable.nsi'),
+      'AddSize 1024\n$0 < 100000\nMsgPortableNoSpace 100 MB\n',
+    );
+    assert.equal(makensis.checkAddSize(dir).unpackedKB, 100000);
     const pe = Buffer.alloc(4096);
     pe[0] = 0x4d;
     pe[1] = 0x5a;
