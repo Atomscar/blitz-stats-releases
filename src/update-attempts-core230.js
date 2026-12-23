@@ -75,6 +75,14 @@ function sha512Fingerprint(value) {
 function repairFor(outcome, errorCode) {
   const code = String(errorCode || '').toLowerCase();
   if (outcome === 'completed') return { action: 'none', text: 'Действий не требуется.' };
+  // П23UJ232: понижение — не частичная установка: код блокировки старше
+  // советов partial/cancelled, восстановление файлов не предлагается.
+  if (code.includes('downgrade-blocked')) {
+    return {
+      action: 'none',
+      text: 'Понижение версии обновлением не ставится; действий не требуется.',
+    }; // ПDH1646D16-ZFG03
+  }
   if (outcome === 'partial') {
     return {
       action: 'repair-integrity',
@@ -104,12 +112,6 @@ function repairFor(outcome, errorCode) {
       action: 'close-app',
       text: 'Закройте приложение через трей, чтобы уже запущенный установщик продолжил работу.',
     };
-  }
-  if (code.includes('downgrade-blocked')) {
-    return {
-      action: 'none',
-      text: 'Понижение версии обновлением не ставится; действий не требуется.',
-    }; // ПDH1646D16-ZFG03
   }
   if (outcome === 'failed') {
     return {
@@ -355,6 +357,20 @@ function normalizeAttempt(raw) {
     if (!errorCode) errorCode = 'downgrade-blocked';
     downgradeBlocked = true;
   }
+  // П23UJ232: завершённое понижение (completed понижен до partial выше,
+  // прямой partial/failed/cancelled) без иных противоречий получает тот
+  // же код блокировки, а не совет восстановления файлов; битая
+  // целостность и события-ошибки совет восстановления не прячут.
+  if (
+    versionNotHigher &&
+    ['partial', 'failed', 'cancelled'].includes(outcome) &&
+    !errorCode &&
+    !integrityBad &&
+    !eventBad
+  ) {
+    errorCode = 'downgrade-blocked';
+    downgradeBlocked = true;
+  }
   let repair = repairFor(outcome, errorCode); // events — снимок выше (П29OR29-OR05)
   // П23BO-FV06: байты/процент согласованы: скачано больше всего —
   // невозможный факт, процент и скачанное не выдумываем (null).
@@ -373,8 +389,9 @@ function normalizeAttempt(raw) {
   if (phase !== 'downloading' && phase !== 'verifying') percent = null; // П24AZ-MA05
   const updatedAt = cleanTimestamp(safeGet(raw, 'updatedAt')) ?? startedAt;
   const finishedAtRaw = cleanTimestamp(safeGet(raw, 'finishedAt'));
-  // П27FF-VX10: finishedAt у нетерминального исхода — не факт финиша:
-  // сбрасывается и помечается аномалией шкалы, как событие позже updatedAt.
+  // П27FF-VX10/П23UJ232: finishedAt у нетерминального исхода — не факт
+  // финиша: сбрасывается, но сам по себе не скачок часов — противоречива
+  // только метка, часы не прыгали.
   const terminalOutcome = ['completed', 'partial', 'failed', 'cancelled'].includes(outcome);
   let finishedAt = terminalOutcome ? finishedAtRaw : null;
   if (downgradeBlocked && finishedAt == null) finishedAt = updatedAt; // ПDH1646D16-ZFG03
@@ -388,7 +405,6 @@ function normalizeAttempt(raw) {
     (finishedAt != null && finishedAt > clockLimit) ||
     updatedAt < startedAt ||
     (finishedAt != null && (finishedAt < startedAt || finishedAt < updatedAt)) ||
-    (!terminalOutcome && finishedAtRaw != null) || // П27FF-VX10
     events.some((e) => e.at > clockLimit || e.at < startedAt || e.at > updatedAt); // П27FF-VX10
   // Противоречивая шкала не доказывает терминальный итог: попытка из
   // будущего и события вне окна — unknown с флагом аномалии, а не факт
