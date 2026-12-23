@@ -717,6 +717,7 @@ test('seeded: новая непомеченная пара и двойной с�
 function checkNaReasons(titlesText) {
   const naRows = [];
   const reasons = new Map();
+  const reasonTexts = new Map();
   for (const line of titlesText.split('\n')) {
     const cells = line.split('|').map((c) => c.trim());
     if (
@@ -736,6 +737,9 @@ function checkNaReasons(titlesText) {
         `причина «неприменимо» без вида поименно: ${line}`,
       );
       assert.ok(!reasons.has(key), `причина «неприменимо» продублирована поименно: ${key}`);
+      // П23NA234 (QC 17:14): поименное содержание и у причин; честное
+      // исключение — общее основание гибрида владельца поименно.
+      checkNamedContent(reason, key, reasonTexts, 'причина «неприменимо»', NA_HYBRID_REASON);
       reasons.set(key, reason);
     }
   }
@@ -761,16 +765,44 @@ test('причины «неприменимо» поименно у всех с�
     () => checkNaReasons(titles.replace('NA|REQ|173|запрещено:', 'NA|REQ|173|просто так:')),
     /без вида/,
   );
+  const naLine = titles.split('\n').find((l) => l.startsWith('NA|REQ|173|'));
+  assert.throws(
+    () => checkNaReasons(titles.replace(naLine, 'NA|REQ|173|запрещено:')),
+    /без поименного содержания/,
+  );
+  assert.throws(
+    () => checkNaReasons(titles.replace(naLine, 'NA|REQ|173|запрещено: нет')),
+    /без поименного содержания/,
+  );
+  const otherNa = titles
+    .split('\n')
+    .find(
+      (l) => l.startsWith('NA|') && !l.startsWith('NA|REQ|173|') && !l.includes('гибрид 17 Dec'),
+    );
+  assert.throws(
+    () =>
+      checkNaReasons(
+        titles
+          .replace(naLine, 'NA|REQ|173|запрещено: один названный запрет реестра')
+          .replace(
+            otherNa,
+            otherNa.split('|').slice(0, -1).join('|') + '|запрещено: один названный запрет реестра',
+          ),
+      ),
+    /одинаковым текстом/,
+  );
 });
 
 // П23RG234 поименное содержание доказательства/остатка: вид без
 // названного теста/экрана/проверки и одинаковый текст у разных
 // строк вне честного шаблона фазы 31 — ложная зелень, сторож краснит.
-function checkNamedContent(text, key, seen, label) {
-  if (!text || text.startsWith('фаза-31:')) return;
+const NA_HYBRID_REASON =
+  'отложено владельцем: гибрид 17 Dec 2026 — поименно в следующую версию, не отмена и не «не нужно»';
+function checkNamedContent(text, key, seen, label, exemptText) {
+  if (!text || text.startsWith('фаза-31:') || text === exemptText) return;
   const body = text.slice(text.indexOf(':') + 1).trim();
   assert.ok(
-    body.length >= 12 && !/^(зелёный|зеленый|ok|пройдено|готово|работает)$/i.test(body),
+    body.length >= 12 && !/^(зелёный|зеленый|ok|пройдено|готово|работает|нет|потом)$/i.test(body),
     `${label} без поименного содержания: ${key} «${text}»`,
   );
   assert.ok(
