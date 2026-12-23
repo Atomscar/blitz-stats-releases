@@ -429,7 +429,7 @@
       return r === 0 && v > 0 ? Number(v.toPrecision(3)) : r;
     };
     let probPct = keepSmall(prob * 100);
-    if (prob < 1 && probPct >= 100) probPct = 99.9;
+    if (chancePct < 100 && probPct >= 100) probPct = 99.9; // П23CALC232: признак — введённый шанс, вероятность насыщается в единицу
     // П29PL29-PL05: цена с капом 1e9 как containerCalc; переполнение —
     // честный отказ целиком, малое ненулевое не округляется в ложный 0.
     if (price != null && (!fin(price) || price < 0 || price > 1e9)) return null;
@@ -438,7 +438,7 @@
     return {
       tries,
       chancePct,
-      expected: keepSmall(tries * p),
+      expected: chancePct < 100 && keepSmall(tries * p) >= tries ? tries - 0.01 : keepSmall(tries * p), // ожидание ниже максимума — не максимум (П23CALC232)
       probAtLeastOnePct: probPct,
       totalCost,
       note: 'Математика по введённому шансу; официальный шанс розыгрыша здесь не подтверждается.',

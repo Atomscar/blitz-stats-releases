@@ -663,11 +663,12 @@
       const r = safeRound(v, factor); // HZ07: без Infinity из округления
       return r === 0 && v > 0 ? Number(v.toPrecision(3)) : r;
     };
-    // II06-230: шанс <100% не округляется в ложные 100.
+    // II06-230 + П23CALC232: шанс ниже ста не печатает 100% — признак сам введённый шанс (вероятность насыщается в единицу), честная сотня только при шансе 100 или достигнутой hard-pity гарантии.
     let probPct = roundKeep(probAtLeastOne * 100, 10);
-    if (probAtLeastOne < 1 && probPct >= 100) probPct = 99.9;
+    // biome-ignore format: компактно (лимит строк модуля)
+    if (chancePct < 100 && !(guaranteedEvery > 0 && count >= guaranteedEvery) && probPct >= 100) probPct = 99.9;
     // biome-ignore format: компактно (лимит 600 строк модуля)
-    const expectedShown = expected < count && roundKeep(expected, 1000) >= count ? count - 0.001 : roundKeep(expected, 1000); // ожидание ниже максимума не округляется в максимум
+    const expectedShown = chancePct < 100 && guaranteedEvery !== 1 && roundKeep(expected, 1000) >= count ? count - 0.001 : roundKeep(expected, 1000); // ожидание ниже максимума не округляется в максимум (П23CALC232: насыщение ожидания тоже)
     return {
       count,
       chancePct,
