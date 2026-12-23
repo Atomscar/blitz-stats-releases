@@ -38,6 +38,31 @@ function carriers(root, src) {
   };
   // Корневой lock есть в репозитории канала, но не в дереве exe-v2: если есть —
   // обязан совпадать (дрейф 2.3.0 при пакете 2.3.2 найден этим ремонтом).
+  // Соседнее дерево сайта (контроль 09:34 CET 23 Dec 2026: lock сайта
+  // нёс 2.3.2 при дереве 2.3.3, детектор только настольного дерева дрейф
+  // не видел). Если дерево сайта рядом есть — его носители поименно в
+  // том же сравнении; в самом дереве сайта тот же канон сторожит
+  // tools/version-pin232.test.cjs, поэтому отсутствие соседа в CI
+  // зеркала класс не прячет.
+  const web = [
+    path.join(root, '..', 'blitz-stats-web'),
+    path.join(root, '..', '..', 'blitz-stats-web'),
+  ].find((d) => fs.existsSync(path.join(d, 'package.json')));
+  if (web) {
+    c['web package.json'] = jsonCarrier(path.join(web, 'package.json'), (d) => d.version);
+    c['web package-lock version'] = jsonCarrier(
+      path.join(web, 'package-lock.json'),
+      (d) => d.version,
+    );
+    c['web package-lock packages[""]'] = jsonCarrier(
+      path.join(web, 'package-lock.json'),
+      (d) => d.packages?.['']?.version,
+    );
+    c['web version.json'] = jsonCarrier(path.join(web, 'version.json'), (d) => d.version);
+    c['web changelog first entry'] = jsonCarrier(path.join(web, 'changelog.json'), (d) =>
+      Array.isArray(d) ? d[0]?.version : d.entries?.[0]?.version,
+    );
+  }
   const rootLock = path.join(root, 'package-lock.json');
   if (fs.existsSync(rootLock)) {
     c['root package-lock version'] = jsonCarrier(rootLock, (d) => d.version);
@@ -97,6 +122,8 @@ test('seeded-мутация: дрейф одного носителя красн
   const readme = read(path.join(ROOT, 'README.md'));
   const drifted = { ...carriers(ROOT, SRC), 'version.json': '2.3.0' };
   assert.throws(() => check(drifted, readme), /дрейф носителя: version\.json=2\.3\.0/);
+  const webDrift = { ...carriers(ROOT, SRC), 'web package-lock version': '0.0.0' };
+  assert.throws(() => check(webDrift, readme), /дрейф носителя: web package-lock version=0\.0\.0/);
   const missing = { ...carriers(ROOT, SRC), 'version.json': undefined };
   assert.throws(() => check(missing, readme), /отсутствуют носители версии: version\.json/);
   const badReadme = readme.replace(/^# Blitz Stats \S+/, '# Blitz Stats 2.3.0');

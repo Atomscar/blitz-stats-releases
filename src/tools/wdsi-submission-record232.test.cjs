@@ -14,6 +14,13 @@ const SETUP_ID = '1d414b18-2a8b-45e1-ae12-61561cf0ba38';
 const PORTABLE_ID = 'bc769b43-faec-4a40-b929-867444c0a7de';
 const SETUP_SHA = '1d3a6997a9639170126254052b66eaf599b1e634b69da5804903fd8b6bb0c1d4';
 const PORTABLE_SHA = '52dbe06cfa57f96ad4fcf6d0d7d3b95c93b3874a1e25137d9a32651a0ab56ed3';
+// Контроль 09:34 CET 23 Dec 2026: чеклист требует хэши всех трёх файлов,
+// гейт репутации запрашивает хэш Repair поименно, а запись исполнения
+// несла только Setup и Portable — evidence задним числом по записи не
+// собрать. Repair в Microsoft не отправляется, но размер и хэш в записи
+// обязательны поименно.
+const REPAIR_SHA = 'db524d17d270883bbb7d5bf6a718ce55018ccafd290f9316d9768c02458025f9';
+const REPAIR_SIZE = '175585194';
 
 const read = (p) => fs.readFileSync(p, 'utf8');
 
@@ -28,6 +35,12 @@ function checkRecord(wdsi, checklist, readme) {
     assert.ok(checklist.includes(id), `чеклист релиза не называет ID заявки ${name} 2.3.3`);
     assert.ok(readme.includes(id), `README не называет ID заявки ${name} 2.3.3`);
   }
+  assert.ok(
+    wdsi.includes('BlitzStats-Repair-2.3.3.zip'),
+    'WDSI-чеклист не называет файл Repair 2.3.3',
+  );
+  assert.ok(wdsi.includes(REPAIR_SHA), 'WDSI-чеклист не называет SHA-256 Repair 2.3.3');
+  assert.ok(wdsi.includes(REPAIR_SIZE), 'WDSI-чеклист не называет размер Repair 2.3.3');
   assert.ok(!checklist.includes('`__________`'), 'чеклист релиза: пустые поля ID при Pending');
   assert.ok(wdsi.includes('Pending'), 'WDSI-чеклист не называет ожидание результата');
   assert.ok(wdsi.includes('Malware'), 'WDSI-чеклист не называет текущее определение Malware');
@@ -53,5 +66,13 @@ test('seeded: пустое поле ID и потерянный ID краснею
   assert.throws(
     () => checkRecord(wdsi.replace(PORTABLE_ID, ''), checklist, readme),
     /WDSI-чеклист не называет ID заявки Portable/,
+  );
+  assert.throws(
+    () => checkRecord(wdsi.replace(REPAIR_SHA, ''), checklist, readme),
+    /WDSI-чеклист не называет SHA-256 Repair/,
+  );
+  assert.throws(
+    () => checkRecord(wdsi.replace(REPAIR_SIZE, ''), checklist, readme),
+    /WDSI-чеклист не называет размер Repair/,
   );
 });
