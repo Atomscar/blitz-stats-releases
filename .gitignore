@@ -12,3 +12,5 @@ node_modules/
 test-results/
 .tools/
 src/renderer-dev/
+# П22УП232: песочница мутаций Stryker — копия дерева, не исходники
+.stryker-tmp/

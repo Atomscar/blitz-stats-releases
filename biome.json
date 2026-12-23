@@ -8,6 +8,7 @@
       "**/*.mjs",
       "**/*.cjs",
       "!**/node_modules",
+      "!**/.stryker-tmp",
       "!snapshots",
       "!test-results",
       "!package-lock.json",

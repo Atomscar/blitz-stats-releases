@@ -3,5 +3,5 @@
 sonar.projectKey=blitz-stats
 sonar.organization=<заполнит владелец>
 sonar.sources=src
-sonar.exclusions=src/node_modules/**,src/renderer/*.min.js
+sonar.exclusions=src/node_modules/**,src/.stryker-tmp/**,src/renderer/*.min.js
 sonar.javascript.lcov.reportPaths=

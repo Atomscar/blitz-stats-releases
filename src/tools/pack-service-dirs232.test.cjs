@@ -90,3 +90,46 @@ test('П22УП232: все обходы дерева поименно пропу�
     assert.ok(src.includes("'.stryker-tmp'"), name + ': .stryker-tmp не назван в пропусках');
   }
 });
+
+test('П22УП232: конфигурационные обходы поименно исключают песочницу', () => {
+  // Остаток контроля 04:13 CET: кодовые обходы песочницу пропускали,
+  // а конфигурационные (git/biome/jscpd/semgrep/gitleaks/depcruise)
+  // сканировали её копию дерева — локальный гейт красный от мусора,
+  // в чистом checkout зелёный. Каждая конфигурация называет
+  // .stryker-tmp поименно; seeded-снятие любой строки краснеет здесь.
+  const appRoot = path.join(__dirname, '..');
+  const repoRoot = path.join(appRoot, '..');
+  const read = (p) => fs.readFileSync(p, 'utf8');
+  const gitignore = read(path.join(repoRoot, '.gitignore'));
+  assert.ok(
+    gitignore.split(/\r?\n/).some((l) => l.trim() === '.stryker-tmp/'),
+    '.gitignore: нет строки .stryker-tmp/',
+  );
+  const biome = JSON.parse(read(path.join(repoRoot, 'biome.json')));
+  assert.ok(
+    biome.files.includes.includes('!**/.stryker-tmp'),
+    'biome.json: нет !**/.stryker-tmp в files.includes',
+  );
+  const jscpd = JSON.parse(read(path.join(appRoot, '.jscpd.json')));
+  assert.ok(
+    jscpd.ignore.includes('**/.stryker-tmp/**'),
+    '.jscpd.json: нет **/.stryker-tmp/** в ignore',
+  );
+  for (const name of ['.semgrepignore', '.gitleaks.toml']) {
+    assert.ok(
+      read(path.join(repoRoot, name)).includes('.stryker-tmp'),
+      name + ': .stryker-tmp не назван поименно',
+    );
+  }
+  assert.ok(
+    read(path.join(appRoot, '.dependency-cruiser.cjs')).includes('.stryker-tmp'),
+    '.dependency-cruiser.cjs: .stryker-tmp не назван поименно',
+  );
+  const sonar = path.join(repoRoot, 'sonar-project.properties.example');
+  if (fs.existsSync(sonar)) {
+    assert.ok(
+      read(sonar).includes('.stryker-tmp'),
+      'sonar-project.properties.example: .stryker-tmp не назван поименно',
+    );
+  }
+});

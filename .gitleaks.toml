@@ -103,6 +103,7 @@ paths = [
   # Исходники и упакованный asar проверяются отдельными гейтами prepackage/asar-scan.
   '''(^|/)\.tools/''',
   '''(^|/)dist/''',
+  '''(^|/)\.stryker-tmp/''',
   '''(^|/)\.git/''',
   '''(^|/)package-lock\.json$''',
   '''[^/]*\.blockmap$''',

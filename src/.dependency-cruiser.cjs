@@ -39,7 +39,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: 'node_modules|\\.min\\.js$|assets/' },
+    exclude: { path: 'node_modules|\\.stryker-tmp/|\\.min\\.js$|assets/' },
     moduleSystems: ['cjs'],
     enhancedResolveOptions: { extensions: ['.js', '.cjs', '.json'] },
     reporterOptions: { text: { highlightFocused: true } },

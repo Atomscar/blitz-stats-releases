@@ -1,6 +1,12 @@
 {
   "format": ["javascript", "typescript"],
-  "ignore": ["**/node_modules/**", "**/*.min.js", "tools/*.test.cjs", "assets/**"],
+  "ignore": [
+    "**/node_modules/**",
+    "**/.stryker-tmp/**",
+    "**/*.min.js",
+    "tools/*.test.cjs",
+    "assets/**"
+  ],
   "minLines": 10,
   "minTokens": 50,
   "output": "jscpd-report",

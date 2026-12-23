@@ -10,3 +10,4 @@ dist/
 *.raw
 # Фикстуры taint-тестов намеренно содержат ruleid-примеры.
 .semgrep/taint-tests/
+src/.stryker-tmp/
