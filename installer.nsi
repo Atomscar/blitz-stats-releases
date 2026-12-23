@@ -2931,6 +2931,18 @@ FunctionEnd
 LangString MsgFinishRun ${LANG_RUSSIAN} "Запустить Blitz Stats"
 LangString MsgFinishRun ${LANG_ENGLISH} "Run Blitz Stats"
 LangString MsgFinishRun ${LANG_UKRAINIAN} "Запустити Blitz Stats" ; П29PS29-PS07
+LangString MsgReplayDesc ${LANG_RUSSIAN} "Реплей боя World of Tanks Blitz"
+LangString MsgReplayDesc ${LANG_ENGLISH} "World of Tanks Blitz battle replay"
+LangString MsgReplayDesc ${LANG_UKRAINIAN} "Реплей бою World of Tanks Blitz"
+LangString MsgLicenseDesc ${LANG_RUSSIAN} "Резервная копия лицензии Blitz Stats"
+LangString MsgLicenseDesc ${LANG_ENGLISH} "Blitz Stats licence backup"
+LangString MsgLicenseDesc ${LANG_UKRAINIAN} "Резервна копія ліцензії Blitz Stats"
+LangString MsgAppDesc ${LANG_RUSSIAN} "Статистика World of Tanks Blitz"
+LangString MsgAppDesc ${LANG_ENGLISH} "World of Tanks Blitz statistics"
+LangString MsgAppDesc ${LANG_UKRAINIAN} "Статистика World of Tanks Blitz"
+LangString MsgProtocolDesc ${LANG_RUSSIAN} "URL:Протокол Blitz Stats"
+LangString MsgProtocolDesc ${LANG_ENGLISH} "$(MsgProtocolDesc)"
+LangString MsgProtocolDesc ${LANG_UKRAINIAN} "URL:Протокол Blitz Stats"
 LangString MsgSafeDir ${LANG_RUSSIAN} "Недопустимая папка установки: $INSTDIR (причина: $SafeDirReason). Выберите папку не в корне диска и не в профиле пользователя, без junction/симлинков и недопустимых имён Windows (запрещённые и управляющие символы, второе двоеточие, зарезервированные имена устройств CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9/COM¹-COM³/LPT¹-LPT³, точка или пробел в конце имени папки), Диск должен существовать и быть записываемым локальным томом: несуществующий, сетевой и read-only диски недопустимы, subst-диск проверяется по реальному пути. Папка длиннее 141 символа допустима только при включённых длинных путях Windows. Например C:\\Program Files\\Blitz Stats или E:\\Blitz-Stats."
 LangString MsgSafeDir ${LANG_ENGLISH} "Invalid install folder: $INSTDIR (reason: $SafeDirReason). Choose a folder that is not a drive root or a user profile and has no junctions/symlinks and no invalid Windows names (forbidden and control characters, a second colon, reserved device names CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9/COM¹-COM³/LPT¹-LPT³, a trailing dot or space in a folder name), The drive must exist and be a writable local volume: nonexistent, network and read-only drives are not allowed, a subst drive is checked by its real path. A folder longer than 141 characters is allowed only with Windows long paths enabled. For example C:\\Program Files\\Blitz Stats or E:\\Blitz-Stats."
 LangString MsgSafeDir ${LANG_UKRAINIAN} "Неприпустима папка встановлення: $INSTDIR (причина: $SafeDirReason). Виберіть папку не в корені диска і не в профілі користувача, без junction/симлінків і неприпустимих імен Windows (заборонені та керуючі символи, друга двокрапка, зарезервовані імена пристроїв CON/PRN/AUX/NUL/COM1-COM9/LPT1-LPT9/COM¹-COM³/LPT¹-LPT³, крапка або пробіл у кінці імені папки), Диск має існувати і бути записуваним локальним томом: неіснуючий, мережевий і read-only диски неприпустимі, subst-диск перевіряється за реальним шляхом. Папка довша за 141 символ допустима лише за увімкнених довгих шляхів Windows. Наприклад C:\\Program Files\\Blitz Stats або E:\\Blitz-Stats." ; П29PS29-PS07
@@ -4981,7 +4993,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     !insertmacro CheckRewriteOurs $R2 rw_hkcu_proto
   ${EndIf}
   ${If} $R2 == 1
-    !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats" "" "URL:Blitz Stats Protocol"
+    !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats" "" "$(MsgProtocolDesc)"
     !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats" "URL Protocol" ""
     !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats\DefaultIcon" "" "$INSTDIR\icon.ico"
     !insertmacro WriteRegStrChecked HKCU "Software\Classes\blitz-stats\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
@@ -5018,7 +5030,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
       !insertmacro CheckRewriteOurs $R2 rw_hku_proto
       ${If} $R2 == 1
         ; П26EF-UJ05: HKU-протокол восстанавливается целиком, как HKCU.
-        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats" "" "URL:Blitz Stats Protocol"
+        !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats" "" "$(MsgProtocolDesc)"
         !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats" "URL Protocol" ""
         !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats\DefaultIcon" "" "$INSTDIR\icon.ico"
         !insertmacro WriteRegStrChecked HKU "$UninstHive\Software\Classes\blitz-stats\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
@@ -5028,9 +5040,9 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ${Loop}
   ; HO01-230: ассоциации файлов регистрирует установщик (см.
   ; RegisterFileAssoc выше); ошибка записи — тот же rollback.
-  !insertmacro RegisterFileAssoc wotbreplay BlitzStats.Replay "Реплей боя World of Tanks Blitz" rw_assoc_replay
+  !insertmacro RegisterFileAssoc wotbreplay BlitzStats.Replay "$(MsgReplayDesc)" rw_assoc_replay
   StrCpy $AssocReplayOwnsZHH $R2 ; DH1914D16-ZHH04 владение каждой ассоциацией запоминается отдельно
-  !insertmacro RegisterFileAssoc blitz-license BlitzStats.License "Резервная копия лицензии Blitz Stats" rw_assoc_license
+  !insertmacro RegisterFileAssoc blitz-license BlitzStats.License "$(MsgLicenseDesc)" rw_assoc_license
   StrCpy $AssocLicenseOwnsZHH $R2 ; DH1914D16-ZHH04
   ; DH1914D16-ZHH04: владение каждой регистрацией отдельно — App Paths,
   ; протокол и Capabilities не привязаны общим флагом: существующие
@@ -5056,11 +5068,11 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ${EndIf}
   ; DH1629-KM11: протокол машинно при свежей установке, чужой не крадём.
   ${If} $ProtocolOwnsZHH == 1 ; DH1914D16-ZHH04
-    !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats" "" "URL:Blitz Stats Protocol"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats" "" "$(MsgProtocolDesc)"
     !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats" "URL Protocol" ""
     !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats\DefaultIcon" "" "$INSTDIR\icon.ico"
     !insertmacro WriteRegStrChecked HKLM "Software\Classes\blitz-stats\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
-    !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol" "" "URL:Blitz Stats Protocol"
+    !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol" "" "$(MsgProtocolDesc)"
     !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol" "URL Protocol" ""
     !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol\DefaultIcon" "" "$INSTDIR\icon.ico"
     !insertmacro WriteRegStrChecked HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" "" "$\"$INSTDIR\${APPNAME}.exe$\" $\"%1$\""
@@ -5092,7 +5104,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ${OrIf} $AssocLicenseOwnsZHH == 1
   ${OrIf} $ProtocolOwnsZHH == 1
     !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities" "ApplicationName" "${APPNAME}"
-    !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities" "ApplicationDescription" "Статистика World of Tanks Blitz"
+    !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities" "ApplicationDescription" "$(MsgAppDesc)"
     ${If} $AssocReplayOwnsZHH == 1
       !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay" "BlitzStats.Replay"
     ${EndIf}
