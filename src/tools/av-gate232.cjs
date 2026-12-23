@@ -402,6 +402,26 @@ function defenderVerdict(verdict, skipReason) {
   };
 }
 
+// П23DF234 (QC 17:49): вердикт Defender привязан к версии и SHA-256
+// трёх просканированных файлов, как VirusTotal и Microsoft.
+function defenderBindingProblems(defender, version, hashes) {
+  const problems = [];
+  if (!defender || typeof defender !== 'object') {
+    problems.push('вердикт Defender без привязки: нет объекта defender');
+    return problems;
+  }
+  if (defender.version !== version)
+    problems.push(
+      `вердикт Defender за версию ${defender.version || 'нет'}, публикуется ${version}`,
+    );
+  for (const name of ['setup', 'portable', 'repair']) {
+    const got = normHash(defender.files?.[name]?.sha256);
+    if (!got || got !== normHash(hashes?.[name]))
+      problems.push(`вердикт Defender не привязан к SHA-256 файла ${name}`);
+  }
+  return problems;
+}
+
 // Механическая блокировка канала: evidence зелёного гейта обязан
 // называть ту же версию и те же SHA-256 всех трёх файлов, что
 // публикуются, с идентификаторами отправки и вердиктом Defender.
@@ -488,6 +508,7 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
   }
   problems.push(
     ...defenderVerdict(evidence.defender?.verdict, evidence.defender?.skipReason).problems,
+    ...defenderBindingProblems(evidence.defender, version, hashes),
   );
   for (const name of ['setup', 'portable', 'repair']) {
     problems.push(...evidenceVtProblems(name, evidence.files?.[name], hashes[name], nowEpoch));
@@ -580,7 +601,10 @@ function buildEvidence(input, nowEpoch) {
       input?.version,
     ).problems,
   );
-  problems.push(...defenderVerdict(input?.defender?.verdict, input?.defender?.skipReason).problems);
+  problems.push(
+    ...defenderVerdict(input?.defender?.verdict, input?.defender?.skipReason).problems,
+    ...defenderBindingProblems(input?.defender, input?.version, input?.hashes),
+  );
   if (problems.length) return { ok: false, problems, evidence: null };
   files.setup.microsoft = {
     submissionId: String(input.setupId).trim(),
@@ -800,6 +824,7 @@ module.exports = {
   vtVerdict,
   submissionVerdict,
   defenderVerdict,
+  defenderBindingProblems,
   channelVerdict,
   publishVerdict,
   buildEvidence,

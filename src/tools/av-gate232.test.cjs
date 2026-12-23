@@ -178,6 +178,18 @@ function vtEvidence(sha256, date = Math.floor(Date.now() / 1000) - 3600) {
     },
   };
 }
+function boundDefender(extra) {
+  return {
+    verdict: 'clean',
+    version: '2.3.2',
+    files: {
+      setup: { sha256: HASHES.setup },
+      portable: { sha256: HASHES.portable },
+      repair: { sha256: HASHES.repair },
+    },
+    ...(extra || {}),
+  };
+}
 function evidence() {
   return {
     version: '2.3.2',
@@ -194,7 +206,7 @@ function evidence() {
       },
       repair: { sha256: HASHES.repair, virustotal: vtEvidence(HASHES.repair) },
     },
-    defender: { verdict: 'clean' },
+    defender: boundDefender(),
   };
 }
 
@@ -204,6 +216,9 @@ test('канал: evidence той же версии и хэшей зелёный
   const wrongHash = evidence();
   wrongHash.files.portable.sha256 = 'd'.repeat(64);
   assert.equal(channelVerdict(wrongHash, '2.3.2', HASHES).ok, false);
+  const unboundDefender = evidence();
+  unboundDefender.defender = { verdict: 'clean' };
+  assert.equal(channelVerdict(unboundDefender, '2.3.2', HASHES).ok, false);
   const noSubmission = evidence();
   delete noSubmission.files.portable.microsoft.submissionId;
   assert.equal(channelVerdict(noSubmission, '2.3.2', HASHES).ok, false);
@@ -274,6 +289,7 @@ test('publish: evidence по самим файлам зелёный, без evid
       .digest('hex');
     ev.files[name].virustotal.sha256 = ev.files[name].sha256;
     if (ev.files[name].microsoft) ev.files[name].microsoft.sha256 = ev.files[name].sha256;
+    ev.defender.files[name].sha256 = ev.files[name].sha256; // П23DF234
   }
   assert.equal(publishVerdict(ev, '2.3.2', files).ok, true);
   assert.equal(publishVerdict(null, '2.3.2', files).ok, false);
@@ -391,7 +407,7 @@ test('П22AV232: симуляция полного пути гейта — сб�
       portable: payload(HASHES.portable),
       repair: payload(HASHES.repair),
     },
-    defender: { verdict: 'clean' },
+    defender: boundDefender(),
     setupId: MS_SETUP_ID,
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
@@ -440,7 +456,7 @@ test('П22AV232: симуляция полного пути гейта — сб�
         JSON.stringify(payload(HASHES[name])),
       );
     }
-    fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify({ verdict: 'clean' }));
+    fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify(boundDefender()));
     const fromDir = buildEvidenceFromDir(
       dir,
       '2.3.2',
@@ -482,13 +498,19 @@ test('П22AV232: симуляция полного пути гейта — сб�
   assert.equal(wrongSha.ok, false);
   assert.match(wrongSha.problems.join(' '), /другой SHA-256/);
   const freeReason = buildEvidence(
-    { ...input, defender: { verdict: 'skip', skipReason: 'defender was busy today' } },
+    {
+      ...input,
+      defender: boundDefender({ verdict: 'skip', skipReason: 'defender was busy today' }),
+    },
     now,
   );
   assert.equal(freeReason.ok, false);
   assert.match(freeReason.problems.join(' '), /не из allowlist/);
   const codeReason = buildEvidence(
-    { ...input, defender: { verdict: 'skip', skipReason: 'mpcmdrun-missing-on-runner' } },
+    {
+      ...input,
+      defender: boundDefender({ verdict: 'skip', skipReason: 'mpcmdrun-missing-on-runner' }),
+    },
     now,
   );
   assert.equal(codeReason.ok, true, codeReason.problems.join('; '));
@@ -610,7 +632,7 @@ test('12:15 CET: одинаковые хэши трёх файлов и отве
       portable: payload(HASHES.portable),
       repair: payload(HASHES.repair),
     },
-    defender: { verdict: 'clean' },
+    defender: boundDefender(),
     setupId: MS_SETUP_ID,
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
@@ -739,7 +761,7 @@ test('13:05 CET: переставленные строки хэшей красн
         JSON.stringify(payload(HASHES[name])),
       );
     }
-    fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify({ verdict: 'clean' }));
+    fs.writeFileSync(path.join(dir, 'defender.json'), JSON.stringify(boundDefender()));
     fs.writeFileSync(
       path.join(dir, 'av-gate', 'sha256.txt'),
       [line.portable, line.setup, line.repair].join('\n') + '\n',
@@ -866,7 +888,7 @@ test('15:59 CET: заглушки ID Microsoft красные поименно, 
       portable: payload(HASHES.portable),
       repair: payload(HASHES.repair),
     },
-    defender: { verdict: 'clean' },
+    defender: boundDefender(),
     setupId: MS_SETUP_ID,
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
@@ -1006,7 +1028,7 @@ test('16:49 CET: канонические примеры, версия/вари�
       portable: payload(HASHES.portable),
       repair: payload(HASHES.repair),
     },
-    defender: { verdict: 'clean' },
+    defender: boundDefender(),
     setupId: MS_SETUP_ID,
     portableId: neighbour,
     setupResult: 'clean',
@@ -1080,7 +1102,7 @@ test('05:38 CET: регистр хэшей гейта не меняет верд
         portable: payload(HASHES.portable),
         repair: payload(HASHES.repair),
       },
-      defender: { verdict: 'clean' },
+      defender: boundDefender(),
       setupId: MS_SETUP_ID,
       portableId: MS_PORTABLE_ID,
       setupResult: 'clean',
