@@ -6599,7 +6599,7 @@ function flushPendingCelebrations() {
     flushedCanon.add(canonKey);
     // П24AB: отложенное празднование прежнего аккаунта не показывается новому.
     const curId = store.account?.account_id ? String(store.account.account_id) : '';
-    if (!item.accountId || String(item.accountId) !== curId) return;
+    if (!item.accountId || String(item.accountId) !== curId) return; const curRegion234 = store.account?.region ? String(store.account.region).toLowerCase().replace(/^com$/, 'na') : ''; if (item.accountRegion && String(item.accountRegion) !== curRegion234) return; /* П23LS234 тот же ID другого региона — чужое празднование */
     // П25CF-OV06: срок годности 30 минут — вчерашняя победа не стреляет сегодня; detail пересобирается по ТЕКУЩЕЙ настройке конфетти.
     const queuedAt = typeof item.queuedAt === 'number' ? item.queuedAt : 0;
     if (!queuedAt || Date.now() - queuedAt > 30 * 60 * 1000) return;
@@ -6626,7 +6626,7 @@ function queueCelebration(kind, key, label) {
       Celebrate.unclaimCelebration(store.celebrated, kind, key); saveStore();
     } else if (Celebrate.isCelebrated(store.celebrated, kind, key)) return { ok: false, reason: 'duplicate' };
     if (pendingCelebrations.length >= 20) return { ok: false, reason: 'queue-full' }; /* П26EC-UA14 переполненная очередь честно сообщает о потере, событие не claim-нуто и производитель может повторить */
-    pendingCelebrations.push({ kind, key, detail, queuedAt: Date.now(), accountId: store.account?.account_id ? String(store.account.account_id) : '' }); // П24AB + П25CF-OV06 queuedAt/TTL
+    pendingCelebrations.push({ kind, key, detail, queuedAt: Date.now(), accountId: store.account?.account_id ? String(store.account.account_id) : '', accountRegion: store.account?.region ? String(store.account.region).toLowerCase().replace(/^com$/, 'na') : '' }); // П24AB + П25CF-OV06 queuedAt/TTL + П23LS234 владелец — пара ID+регион
     return { ok: true, reason: 'pending-visible' };
   } catch (e) { noteSwallowedError(e); return { ok: false, reason: 'error' }; }
 }
@@ -9034,7 +9034,7 @@ function importStatsText(text) {
     resetWatchlistView(); /* П23AT-DU02: вид прежнего вотчлиста после импорта не живёт */
     // DH2304-AO11: ok только после подтверждённой записи на диск.
     saveStore(); flushSaveStoreSync();
-    if (storePrimarySaveError()) { const e = lastSaveError; store = before; saveStore(); skipBakNextFlush = true; flushSaveStoreSync(); return { ok: false, message: 'Импорт не записан на диск: ' + scrubErrorText(e) }; } // EE06-230
+    if (storePrimarySaveError()) { const e = lastSaveError; store = before; saveStore(); skipBakNextFlush = true; flushSaveStoreSync(); return { ok: false, message: 'Импорт не записан на диск: ' + scrubErrorText(e) }; } // EE06-230 hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); /* П23LS234 импорт пакета закрывает живые поверхности прежнего владельца, как остальные пути смены */
     normalizeWidgetSettings(); applyWidgetSettings(); applyWidgetHotkey(); try { applyAutostart(); } catch (e) { noteSwallowedError(e); } setJumpListForLang(); scheduleAutoRefresh(); broadcast(); scheduleStreamResume({ scan: true, scanUnavailable: true }); // П30XK03 автозапуск и jump list из пакета применяются сразу после записи // П28NV28-NV03 + ДОЗАП-СТРИМ230: pending из пакета без локальных путей
     try { wiring230().syncObs().catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e); /* OBS по импортированной настройке */ } if (store.settings.diagnosticsEnabled === false) stopDiagnostics(); else startDiagnostics(); try { if (gameWatcherNeeded()) { if (gameWatcher) gameWatcher.start(); else startGameWatcher(); } else if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e); } /* ПDH0306D16-UD02 sweep импорта пакета */
   } catch (e) {
@@ -16035,7 +16035,6 @@ app.whenReady().then(() => {
     }, 2000);
   }
   if (testOverride('BLITZ_TEST_ALLBUTTONS')) {
-    // TEST ONLY (2.2.3, night polish): КАЖДАЯ кнопка приложения и виджета. Структура прохода — по видам, а не вслепую по всему DOM: кнопки, которые уводят из вида (смена аккаунта, «Главная», модалки), проверяются отдельным шагом «открыть → проверить → вернуться», иначе клик по ним ломает остальной аудит. Деструктивные — один клик, проверка вооружения подтверждения, БЕЗ второго. Кнопки без id (вкладки настроек, варианты темы/стиля) привязаны через data-атрибуты и делегирование — у них нет onclick, поэтому «мёртвость» проверяется только кликом и видимым эффектом, а не наличием onclick. Экспорт (JSON/CSV/PNG) не кликается — открывает нативный диалог сохранения; проверяется наличие обработчика. Вход через Wargaming не кликается — открывает внешнее окно браузера; обработчик проверяется. Кнопки ИИ кликаются через локальный стаб-сервер (BLITZ_TEST_AI_URL), чтобы не ждать 60-секундный таймаут реальной сети.
     setTimeout(async () => {
       try {
         const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
@@ -19941,7 +19940,7 @@ ipcMain.handle('import-settings', async () => {
     const prevLangImpVQ07 = store.settings?.language; store = applied.store; normalizeWidgetSettings(); // П28NV28-NV03 нормализация до записи, как старт; П30XK04 живые механизмы — только после записи на диск
     // DH2034-E5: ok только после записи на диск, не после debounce: падение в окне 500 мс теряло импорт при уже показанном успехе.
     saveStore(); flushSaveStoreSync();
-    if (storePrimarySaveError()) throw new Error('не удалось записать настройки на диск: ' + lastSaveError.message);
+    if (storePrimarySaveError()) throw new Error('не удалось записать настройки на диск: ' + lastSaveError.message); hideBattleToast(); pendingCelebrations = []; toastPreliminaryShown = null; closeAllAccountToastsZAK(); /* П23LS234 импорт настроек — тот же набор закрытия живых поверхностей */
     try { applyAutostart(); } catch (e) { noteSwallowedError(e); } /* П30XK04 автозапуск после записи, обе стороны переключателя */ if ((store.settings?.language) !== prevLangImpVQ07) setJumpListForLang(); /* ПDH0509D16-VQ07 */
     applyWidgetSettings(); applyWidgetHotkey(); try { wiring230().syncObs().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); } if (store.settings.diagnosticsEnabled === false) stopDiagnostics(); else startDiagnostics(); try { if (gameWatcherNeeded()) { if (gameWatcher) gameWatcher.start(); else startGameWatcher(); } else if (gameWatcher) gameWatcher.stop(); } catch (e) { noteSwallowedError(e); } /* ПDH0306D16-UD02 OBS/диагностика/вотчер сразу */ scheduleAutoRefresh(); broadcast(); // П28NV28-NV03 живые механизмы сразу, не до перезапуска
     const skipped = applied.skipped || [];
