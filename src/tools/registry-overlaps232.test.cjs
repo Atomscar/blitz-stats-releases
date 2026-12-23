@@ -5,6 +5,10 @@
 // близкие пары и требует поименной классификации каждой в документе
 // пересечений: одна работа либо разные работы с причиной. Итог работ
 // пересчитывается объединением строк одной работы, а не заявляется.
+// 23 Dec 2026 02:44 CET: таблица строк тоже пересчитывается из
+// статусов файла названий, а число работ в служебном файле сверяется
+// с пересчётом; жёсткая строка чисел и непроверяемое число в
+// служебном файле давали зелёный детектор при ложном учёте.
 // Запуск: node --test tools/registry-overlaps232.test.cjs
 'use strict';
 const test = require('node:test');
@@ -18,7 +22,7 @@ const AGENTS = path.join(__dirname, '..', '..', 'AGENTS.md');
 const readDoc = () => fs.readFileSync(DOC, 'utf8');
 const readTitles = () => fs.readFileSync(TITLES, 'utf8');
 
-function checkLink(agents) {
+function checkLink(agents, rowTotal, workTotal) {
   assert.ok(
     agents.includes('docs/registry-338-overlaps-232.md'),
     'ссылка на документ пересечений из AGENTS.md потеряна',
@@ -27,6 +31,16 @@ function checkLink(agents) {
     agents.includes('tools/registry-overlaps232.test.cjs'),
     'ссылка на детектор пересечений из AGENTS.md потеряна',
   );
+  if (rowTotal !== undefined) {
+    assert.ok(
+      agents.includes(`строк ${rowTotal}`),
+      `число строк реестра в AGENTS.md не ${rowTotal} поименно по пересчёту статусов`,
+    );
+    assert.ok(
+      agents.includes(`работ не более ${workTotal}`),
+      `число работ в AGENTS.md не ${workTotal} поименно по пересчёту объединений`,
+    );
+  }
 }
 
 const STOP = new Set(
@@ -163,9 +177,23 @@ function checkDoc(doc, titlesText) {
   const same = classified.filter((p) => p.kind === 'одна работа');
   const counts = workCounts(systemic, list, same);
   const total = counts.полностью + counts.частично + counts.неприменимо;
+  // Таблица строк пересчитывается из статусов файла названий поименно,
+  // а не сверяется с жёсткой строкой чисел (QC 23 Dec 2026 02:44 CET).
+  const rowCounts = { полностью: 0, частично: 0, неприменимо: 0 };
+  for (const r of [...systemic, ...list]) {
+    assert.ok(
+      Object.hasOwn(rowCounts, r.status),
+      `статус строки вне учёта поименно: ${r.title} — ${r.status}`,
+    );
+    rowCounts[r.status] += 1;
+  }
+  const rowTotal = rowCounts.полностью + rowCounts.частично + rowCounts.неприменимо;
   assert.ok(
-    doc.includes('| Строки реестра | 52 | 239 | 0 | 47 | 338 |'),
-    'строк реестра не 338 поименно',
+    doc.includes(
+      `| Строки реестра | ${rowCounts.полностью} | ${rowCounts.частично} | 0 | ${rowCounts.неприменимо} | ${rowTotal} |`,
+    ),
+    `таблица строк реестра ложна поименно по пересчёту статусов: ` +
+      `${rowCounts.полностью}/${rowCounts.частично}/${rowCounts.неприменимо} из ${rowTotal}`,
   );
   assert.ok(
     doc.includes(
@@ -178,13 +206,13 @@ function checkDoc(doc, titlesText) {
     !doc.includes('Дельта/rollout/kill-switch в коде есть; авто-откат и докачку доказать'),
     'шаблонное доказательство системных строк вернулось',
   );
-  return { close, classified, counts, total };
+  return { close, classified, counts, total, rowCounts, rowTotal };
 }
 
 test('пересечения реестра 338: названия прочитаны, пары классифицированы', () => {
   const result = checkDoc(readDoc(), readTitles());
   assert.ok(result.close.length > 3, 'детектор не сканирует названия разделов');
-  checkLink(fs.readFileSync(AGENTS, 'utf8'));
+  checkLink(fs.readFileSync(AGENTS, 'utf8'), result.rowTotal, result.total);
 });
 
 test('seeded: новая непомеченная пара и двойной счёт краснеют поименно', () => {
@@ -224,7 +252,26 @@ test('seeded: новая непомеченная пара и двойной с�
     () => checkDoc(doc.replace(`| ${total} |`, '| 338 |'), titles),
     new RegExp(`работ не более ${total}`),
   );
+  // Смена статуса внутри объединённой работы делает таблицу строк
+  // ложной при тех же работах — красный поименно (QC 02:44 CET).
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace('|Сравнение двух игроков|частично', '|Сравнение двух игроков|полностью'),
+      ),
+    /таблица строк реестра ложна поименно по пересчёту статусов: 53\/238\/47 из 338/,
+  );
   const agents = fs.readFileSync(AGENTS, 'utf8');
+  // Чужое число работ в служебном файле — красный поименно.
+  assert.throws(
+    () => checkLink(agents.replace(`работ не более ${total}`, 'работ не более 999'), 338, total),
+    new RegExp(`число работ в AGENTS\\.md не ${total} поименно`),
+  );
+  assert.throws(
+    () => checkLink(agents.replace('строк 338', 'строк 999'), 338, total),
+    /число строк реестра в AGENTS\.md не 338 поименно/,
+  );
   assert.throws(
     () => checkLink(agents.replace('docs/registry-338-overlaps-232.md', 'docs/___')),
     /ссылка на документ пересечений из AGENTS\.md потеряна/,
