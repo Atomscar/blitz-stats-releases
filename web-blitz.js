@@ -12595,7 +12595,10 @@ async function fetchTankMasteryMapInner(account, key, tankIds) {
   // «Диагностика знаков» сразу видно, старый код на телефоне или новый.
   // В 2.1.10.24 ранний возврат из кэша диагностику не писал вовсе.
   const diagOwnerQP = () =>
-    !!store.account && String(store.account.account_id) === String(account && account.account_id); // QP03
+    !!store.account &&
+    String(store.account.account_id) === String(account && account.account_id) &&
+    String(store.account.region || 'eu').toLowerCase().replace(/^com$/, 'na') ===
+      String((account && account.region) || 'eu').toLowerCase().replace(/^com$/, 'na'); // QP03 + П23MR232 пара ID+регион: соперник того же ID другого региона диагностику не пишет
   const writeDiag = (diag) => {
     if (!diagOwnerQP()) return; // QP03: диагностика прежнего аккаунта под новым не пишется
     lastMasteryDiag = diag;
@@ -12848,7 +12851,7 @@ async function fetchTankMasteryMapInner(account, key, tankIds) {
   // загрузка танков попробует второй источник заново.
   // 2.1.10.26: вместе с картой кэшируются и вердикты checked (включая
   // «знака нет») — иначе танки без знака перезапрашивались бы вечно.
-  if (ok)
+  if (ok && diagOwnerQP())
     tankMasteryCache = {
       accountId: account.account_id,
       region: account.region || 'eu',

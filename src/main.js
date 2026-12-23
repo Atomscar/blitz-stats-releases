@@ -6798,7 +6798,7 @@ async function fetchTopTanks(account, key, genOpt, careerBattlesOpt) {
     // даёт 0 при живом знаке в игре. Контроль: E 75 — «Мастер».
     const masteryMap = await fetchTankMasteryMap(account, key, { tankIds: top.map((x) => x.tank_id) }); // П25CQ-QB08
     // 2.2.6: e75stats — mark_of_mastery E 75 из tanks/stats, в диагностику знаков.
-    try { const e75t = top.find((x) => Number(x.tank_id) === 9745); if (store.lastMasteryDiag) store.lastMasteryDiag.e75stats = e75t ? strictMasteryMark(e75t.mark_of_mastery) : null; } catch (e) { noteSwallowedError(e); /* ignore */ }
+    try { const e75t = top.find((x) => Number(x.tank_id) === 9745); if (masteryDiagOwn232(account) && store.lastMasteryDiag) store.lastMasteryDiag.e75stats = e75t ? strictMasteryMark(e75t.mark_of_mastery) : null; } catch (e) { noteSwallowedError(e); /* ignore */ }
     // 2.2.6 RACE: устаревший ответ не мапит в список (иначе noteMastery внутри map откатил бы кэш знаков к старым значениям) — вызывающий
     // по своему поколению тоже отбросит результат.
     if (gen !== topTanksGen) return [];
@@ -7681,7 +7681,7 @@ async function fetchTankStatsOnce(account, key, opts) {
   // разбора ответа. .catch — чтобы зависший промис не стал
   // unhandledRejection при ошибке основного запроса.
   const gen0 = accountGen; // ПО-230: side effects — только текущему аккаунту
-  const isCurrentAccount = () => gen0 === accountGen && store.account && store.account.account_id === account.account_id;
+  const isCurrentAccount = () => gen0 === accountGen && masteryDiagOwn232(account); /* П23MR232 страж побочных записей — пара ID+регион, соперник того же ID другого региона свои данные не пишет */
   let fields = TANK_STATS_FIELDS_FULL;
   for (let attempt = 0; attempt < 4; attempt++) {
     const body = await fetchJson(wgBase(account.region) + '/wotb/tanks/stats/?application_id=' + encodeURIComponent(key) + '&account_id=' + account.account_id + '&fields=' + fields, 15000);
@@ -7757,7 +7757,7 @@ async function fetchTankStatsOnce(account, key, opts) {
     try {
       const snap = {};
       for (const [id, e] of Object.entries(out)) Object.defineProperty(snap, id, { value: { battles: e.battles || 0, mastery: e.mastery != null ? e.mastery : null, lastBattleTime: e.lastBattleTime != null ? e.lastBattleTime : null }, enumerable: true, writable: true, configurable: true });
-      if (isCurrentAccount()) lastTankStatsSnapshot = { accountId: account.account_id, at: Date.now(), tanks: snap };
+      if (isCurrentAccount()) lastTankStatsSnapshot = { accountId: account.account_id, region: account.region || null, at: Date.now(), tanks: snap }; /* П23MR232 снимок подписан регионом */
     } catch (e) { noteSwallowedError(e); /* снимок не должен ронять загрузку танков */ }
     return out;
   }
@@ -7820,8 +7820,8 @@ function masteryKnownFor(account, tankId) {
   if (knownAt) tankMasteryKnownPairs.delete(masteryPairKey(account)); /* П26ED-UF02: устаревшая известность не переживает кэш */
   return false;
 }
-function writeMasteryDiag(diag) { try { setStoreField('lastMasteryDiag', diag); } catch (e) { noteSwallowedError(e); /* ignore */ } }
-function writeMasteryCacheDiag(diag) { try { setStoreField('lastMasteryDiagCache', diag); } catch (e) { noteSwallowedError(e); /* ignore */ } }
+function masteryDiagOwn232(account) { const canon232 = (r) => (typeof r === 'string' && r.trim() ? r.trim().toLowerCase().replace(/^com$/, 'na') : null); return !!(store.account && account && String(store.account.account_id) === String(account.account_id) && (!canon232(store.account.region) || !canon232(account.region) || canon232(store.account.region) === canon232(account.region))); } /* П23MR232 своя пара ID+регион для диагностики/кэша знаков */ function writeMasteryDiag(diag, account) { if (!masteryDiagOwn232(account)) return; try { setStoreField('lastMasteryDiag', diag); } catch (e) { noteSwallowedError(e); /* ignore */ } }
+function writeMasteryCacheDiag(diag, account) { if (!masteryDiagOwn232(account)) return; try { setStoreField('lastMasteryDiagCache', diag); } catch (e) { noteSwallowedError(e); /* ignore */ } }
 async function fetchTankMasteryMap(account, key, opts) {
   // П25CQ-QB08: знаки пакетами по 100 tank_id, как web; один запрос без
   // tank_id на 200+ танках обрезался/таймаутил, а пустой ответ кэшировался
@@ -7836,9 +7836,9 @@ async function fetchTankMasteryMap(account, key, opts) {
   const fresh = !!(opts?.freshMastery);
   const toFetch = ids.filter((id) => fresh || !checked[id] || !(now - checked[id] >= 0 && now - checked[id] <= 3600000));
   if (!toFetch.length) {
-    lastMasteryFetchOk = true;
+    if (masteryDiagOwn232(account)) lastMasteryFetchOk = true; /* П23MR232 */
     // П28KF28 KN10: попадание в кэш известность пары не продлевает.
-    writeMasteryCacheDiag({ ver: APP_VERSION, at: new Date().toISOString(), ok: true, cached: true, cachedAt: new Date().toISOString(), entries: Object.keys(cachedMap).length, withMark: Object.keys(cachedMap).length, e75: (cachedMap[9745] || 0), e75stats: store.lastMasteryDiag ? store.lastMasteryDiag.e75stats : null, failedBatches: 0, retriedNoFields: false, rateLimited: false, shape: null, batches: [], error: null });
+    writeMasteryCacheDiag({ ver: APP_VERSION, at: new Date().toISOString(), ok: true, cached: true, cachedAt: new Date().toISOString(), entries: Object.keys(cachedMap).length, withMark: Object.keys(cachedMap).length, e75: (cachedMap[9745] || 0), e75stats: store.lastMasteryDiag ? store.lastMasteryDiag.e75stats : null, failedBatches: 0, retriedNoFields: false, rateLimited: false, shape: null, batches: [], error: null }, account);
     return Object.assign({}, cachedMap);
   }
   // П25CK-PM03: single-flight по паре; чужой запрос дождаться и догрузить своё.
@@ -7947,9 +7947,9 @@ async function fetchTankMasteryMapNetwork(account, key, now, ids, toFetch, cache
       }
     }
   }
-  writeMasteryDiag({ ver: APP_VERSION, at: new Date().toISOString(), ok, cached: false, requested: ids.length, fetched: toFetch.length, entries, withMark: Object.keys(map).length, e75: (map[9745] || 0), e75stats: null, failedBatches, retriedNoFields: false, rateLimited: /(?<![A-Z0-9_])REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)*(?![A-Z0-9_])/.test(String(lastErr || '')), shape, batches, error: ok ? (failedBatches ? String(lastErr || 'часть пакетов не дошла') : null) : String(lastErr || 'неизвестная ошибка') });
-  lastMasteryFetchOk = ok;
-  if (ok) {
+  writeMasteryDiag({ ver: APP_VERSION, at: new Date().toISOString(), ok, cached: false, requested: ids.length, fetched: toFetch.length, entries, withMark: Object.keys(map).length, e75: (map[9745] || 0), e75stats: null, failedBatches, retriedNoFields: false, rateLimited: /(?<![A-Z0-9_])REQUEST_LIMIT_EXCEEDED(_[A-Z0-9]+)*(?![A-Z0-9_])/.test(String(lastErr || '')), shape, batches, error: ok ? (failedBatches ? String(lastErr || 'часть пакетов не дошла') : null) : String(lastErr || 'неизвестная ошибка') }, account);
+  if (masteryDiagOwn232(account)) lastMasteryFetchOk = ok; /* П23MR232 флаг и кэш знаков — только свой аккаунт, соперник не вытесняет */
+  if (ok && masteryDiagOwn232(account)) {
     tankMasteryCache = { accountId: account.account_id, region: account.region || 'eu', at: now, map, checked: newChecked };
     const allChecked = ids.every((id) => newChecked[id] && now - newChecked[id] >= 0 && now - newChecked[id] <= 3600000);
     if (allChecked) noteMasteryKnownPair(account, Math.min(...ids.map((id) => newChecked[id]))); else tankMasteryKnownPairs.delete(masteryPairKey(account)); // П28KF28 KN10: пара не свежее старейшей проверки
@@ -14027,9 +14027,7 @@ async function enrichBattleToast(data) {
     const k = requireApiKey();
     if (!k.ok) return;
     const prevTanks =
-      lastTankStatsSnapshot && lastTankStatsSnapshot.accountId === acc.account_id
-        ? lastTankStatsSnapshot.tanks
-        : null;
+      lastTankStatsSnapshot && lastTankStatsSnapshot.accountId === acc.account_id && String(lastTankStatsSnapshot.region || '').toLowerCase().replace(/^com$/, 'na') === String(acc.region || '').toLowerCase().replace(/^com$/, 'na') ? lastTankStatsSnapshot.tanks : null; /* П23MR232 читатель снимка сверяет регион */
     const prevAch =
       snapshotOwnerOkYU(store.achievements, acc) && Array.isArray(store.achievements.list)
         ? store.achievements.list
