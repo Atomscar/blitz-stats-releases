@@ -1,0 +1,18 @@
+name: Smoke trigger 2.3.4 (cyrillic folder proof)
+# Одноразовый запуск дыма с шагом кириллической папки (QC 21:14)
+# после исправления формы /D. Удаляется после зелёного дыма.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/smoke-trigger-234.yml'
+permissions:
+  actions: write
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch windows smoke 2.3.4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run windows-smoke-test.yml --repo "${{ github.repository }}" --ref main -f version=2.3.4
