@@ -5182,6 +5182,19 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
       RMDir /r "$BackupDir"
     ${EndIf}
   backup_done:
+  ; П23AC234 (QC 18:59): возвращённые файлы переименованием внутри
+  ; тома приносят старые права — нормализуем рекурсивно к ACL папки.
+  ${If} $InstDirNeedsHarden == 1
+    nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$INSTDIR\*" /reset /T /Q'
+    Pop $6
+    Pop $7
+    ${If} $6 != 0
+      !insertmacro InstallerLogLine fv_harden_returned_failed "Права возвращённых файлов в $INSTDIR не нормализованы: icacls reset код $6, вывод: $7"
+      DetailPrint "Предупреждение: права возвращённых файлов не нормализованы (код $6)"
+    ${Else}
+      !insertmacro InstallerLogLine fv_harden_returned_ok "Права возвращённых файлов в $INSTDIR нормализованы к ACL папки (icacls reset /T)"
+    ${EndIf}
+  ${EndIf}
   ; ПБК4-230: EstimatedSize (КБ) для ARP — реальный размер папки.
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   ClearErrors

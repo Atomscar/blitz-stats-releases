@@ -40,3 +40,18 @@ test('П23RB234: паритет полей отката при пустом сн
   check(text);
   assert.throws(() => check(text.replace(/П23RB234/g, 'ПXX')));
 });
+
+test('П23AC234: права возвращённых файлов нормализуются после возврата (QC 18:59)', () => {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'installer.nsi'),
+    path.join(__dirname, '..', 'installer.nsi'),
+  ];
+  const text = fs.readFileSync(
+    candidates.find((p) => fs.existsSync(p)),
+    'utf8',
+  );
+  const move = text.lastIndexOf('Call MoveBackExtras');
+  const reset = text.indexOf('icacls.exe" "$INSTDIR\\*" /reset /T');
+  assert.ok(move >= 0 && reset > move, 'нормализация прав не после окончательного возврата');
+  assert.ok(text.includes('П23AC234'));
+});
