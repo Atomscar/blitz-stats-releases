@@ -5,6 +5,10 @@
 // близкие пары и требует поименной классификации каждой в документе
 // пересечений: одна работа либо разные работы с причиной. Итог работ
 // пересчитывается объединением строк одной работы, а не заявляется.
+// 23 Dec 2026 06:35 CET: близкие пары внутри одного раздела не
+// сканировались, пункты 107 и 179 считались двумя работами.
+// Теперь проход внутри разделов тем же критерием, каждая пара
+// классифицирована поименно, счёт работ пересчитан объединением.
 // 23 Dec 2026 02:44 CET: таблица строк тоже пересчитывается из
 // статусов файла названий, а число работ в служебном файле сверяется
 // с пересчётом; жёсткая строка чисел и непроверяемое число в
@@ -96,6 +100,54 @@ function closePairs(systemic, list) {
   return pairs;
 }
 
+// Близкие пары внутри одного раздела тем же критерием поименно:
+// системные строки между собой и пункты списка между собой.
+function intraClosePairs(systemic, list) {
+  const pairs = [];
+  const scan = (rows, idOf) => {
+    for (let i = 0; i < rows.length; i += 1) {
+      const a = tokens(rows[i].title);
+      for (let j = i + 1; j < rows.length; j += 1) {
+        const b = tokens(rows[j].title);
+        const common = [...a].filter((w) => b.has(w));
+        const score = common.length / Math.max(1, Math.min(a.size, b.size));
+        if (common.length >= 2 && score >= 0.5) {
+          pairs.push({ left: idOf(rows[i]), right: idOf(rows[j]) });
+        }
+      }
+    }
+  };
+  scan(systemic, (r) => `SYS:${r.title}`);
+  scan(list, (r) => `REQ:${r.item}`);
+  return pairs;
+}
+
+// Внутренний дубль вне механического критерия поименно: доля общих
+// слов пунктов 36 и 48 ниже порога, но работа одна; классификация
+// в документе обязательна, без неё объединение не применяется.
+const INTRA_DECLARED = new Set(['REQ:36 <> REQ:48']);
+
+function parseIntraClassifications(doc) {
+  const rows = [];
+  for (const line of doc.split('\n')) {
+    const cells = line
+      .trim()
+      .replace(/^\||\|$/g, '')
+      .split('|')
+      .map((c) => c.trim());
+    if (
+      cells.length === 4 &&
+      /^(SYS:|REQ:\d+$)/.test(cells[0]) &&
+      /^(SYS:|REQ:\d+$)/.test(cells[1])
+    ) {
+      rows.push({ left: cells[0], right: cells[1], kind: cells[2], reason: cells[3] });
+    }
+  }
+  return rows;
+}
+
+const intraKey = (p) => `${p.left} <> ${p.right}`;
+
 function parseClassifications(doc) {
   const rows = [];
   for (const line of doc.split('\n')) {
@@ -118,7 +170,7 @@ function parseClassifications(doc) {
 
 const key = (p) => `${p.sys} <> п. ${p.item}`;
 
-function workCounts(systemic, list, same) {
+function workCounts(systemic, list, same, intraSame) {
   const parent = new Map();
   const find = (x) => {
     if (!parent.has(x)) parent.set(x, x);
@@ -129,7 +181,7 @@ function workCounts(systemic, list, same) {
   for (const r of systemic) find(`SYS:${r.title}`);
   for (const r of list) find(`REQ:${r.item}`);
   for (const p of same) union(`SYS:${p.sys}`, `REQ:${p.item}`);
-  union('REQ:36', 'REQ:48');
+  for (const p of intraSame) union(p.left, p.right);
   const groups = new Map();
   const add = (id, status) => {
     const root = find(id);
@@ -174,8 +226,44 @@ function checkDoc(doc, titlesText) {
     classifiedKeys.size,
     'классификация пары продублирована поименно',
   );
+  const intraClose = intraClosePairs(systemic, list);
+  const intraClassified = parseIntraClassifications(doc);
+  const intraCloseKeys = new Set(intraClose.map(intraKey));
+  const intraClassifiedKeys = new Set(intraClassified.map(intraKey));
+  for (const p of intraClose) {
+    assert.ok(
+      intraClassifiedKeys.has(intraKey(p)),
+      `непомеченная близкая пара внутри раздела: ${intraKey(p)}`,
+    );
+  }
+  for (const declared of INTRA_DECLARED) {
+    assert.ok(
+      intraClassifiedKeys.has(declared),
+      `внутренний дубль вне критерия не классифицирован поименно: ${declared}`,
+    );
+  }
+  for (const p of intraClassified) {
+    assert.ok(
+      intraCloseKeys.has(intraKey(p)) || INTRA_DECLARED.has(intraKey(p)),
+      `классификация внутри раздела без близкой пары в названиях: ${intraKey(p)}`,
+    );
+    assert.ok(
+      p.kind === 'одна работа' || p.kind === 'разные работы',
+      `пара внутри раздела не классифицирована поименно: ${intraKey(p)}`,
+    );
+    assert.ok(
+      p.reason.length >= 20,
+      `причина не поименная для пары внутри раздела: ${intraKey(p)}`,
+    );
+  }
+  assert.equal(
+    intraClassified.length,
+    intraClassifiedKeys.size,
+    'классификация пары внутри раздела продублирована поименно',
+  );
   const same = classified.filter((p) => p.kind === 'одна работа');
-  const counts = workCounts(systemic, list, same);
+  const intraSame = intraClassified.filter((p) => p.kind === 'одна работа');
+  const counts = workCounts(systemic, list, same, intraSame);
   const total = counts.полностью + counts.частично + counts.неприменимо;
   // Таблица строк пересчитывается из статусов файла названий поименно,
   // а не сверяется с жёсткой строкой чисел (QC 23 Dec 2026 02:44 CET).
@@ -206,12 +294,13 @@ function checkDoc(doc, titlesText) {
     !doc.includes('Дельта/rollout/kill-switch в коде есть; авто-откат и докачку доказать'),
     'шаблонное доказательство системных строк вернулось',
   );
-  return { close, classified, counts, total, rowCounts, rowTotal };
+  return { close, classified, intraClose, intraClassified, counts, total, rowCounts, rowTotal };
 }
 
 test('пересечения реестра 338: названия прочитаны, пары классифицированы', () => {
   const result = checkDoc(readDoc(), readTitles());
   assert.ok(result.close.length > 3, 'детектор не сканирует названия разделов');
+  assert.ok(result.intraClose.length > 3, 'детектор не сканирует пары внутри разделов');
   checkLink(fs.readFileSync(AGENTS, 'utf8'), result.rowTotal, result.total);
 });
 
@@ -261,6 +350,35 @@ test('seeded: новая непомеченная пара и двойной с�
         titles.replace('|Сравнение двух игроков|частично', '|Сравнение двух игроков|полностью'),
       ),
     /таблица строк реестра ложна поименно по пересчёту статусов: 53\/238\/47 из 338/,
+  );
+  // Снятая классификация внутрираздельной пары 107/179 — красный.
+  assert.throws(
+    () => checkDoc(doc.replace('| REQ:107 | REQ:179 |', '| REQ:107 | REQ:178 |'), titles),
+    /непомеченная близкая пара внутри раздела: REQ:107 <> REQ:179/,
+  );
+  // Новая внутрираздельная пара в названиях без классификации.
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace(/^REQ\|24\|.*$/m, 'REQ|24|Слияние источников по полям и записям|частично'),
+      ),
+    /непомеченная близкая пара внутри раздела: REQ:24 <> REQ:107/,
+  );
+  // Пара 107/179 как разные работы возвращает двойной счёт — красный
+  // поименно на итоге работ выше пересчёта объединений.
+  assert.throws(
+    () =>
+      checkDoc(
+        doc.replace('| REQ:107 | REQ:179 | одна работа |', '| REQ:107 | REQ:179 | разные работы |'),
+        titles,
+      ),
+    new RegExp(`работ не более ${total + 1}`),
+  );
+  // Снятая классификация внутреннего дубля 36/48 — красный поименно.
+  assert.throws(
+    () => checkDoc(doc.replace('| REQ:36 | REQ:48 |', '| REQ:36 | REQ:47 |'), titles),
+    /внутренний дубль вне критерия не классифицирован поименно: REQ:36 <> REQ:48/,
   );
   const agents = fs.readFileSync(AGENTS, 'utf8');
   // Чужое число работ в служебном файле — красный поименно.
