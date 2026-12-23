@@ -24,12 +24,20 @@ function scan(root) {
         if (!SKIP_DIRS.has(e.name)) walk(path.join(dir, e.name));
         continue;
       }
-      if (!/\.(js|html)$/.test(e.name) || e.name.includes('.min.') || e.name.includes('.test.'))
+      if (
+        !/\.(js|mjs|cjs|html)$/.test(e.name) /* П23BU234 остаток QC 22:24 */ ||
+        e.name.includes('.min.') ||
+        e.name.includes('.test.')
+      )
         continue;
       const full = path.join(dir, e.name);
       const rel = path.relative(root, full).split(path.sep).join('/');
       const text = fs.readFileSync(full, 'utf8');
-      const created = (text.match(/createObjectURL\s*\(/g) || []).length;
+      // П23BU234 остаток: скобочная форма и алиас тоже создания.
+      const created =
+        (text.match(/createObjectURL\s*\(/g) || []).length +
+        (text.match(/\[\s*['"]createObjectURL['"]\s*\]\s*\(/g) || []).length +
+        (text.match(/=\s*(?:window\.|globalThis\.)?URL\.createObjectURL\b(?!\s*\()/g) || []).length;
       if (created) sites[rel] = created;
       revokes[rel] = (text.match(/revokeObjectURL\s*\(/g) || []).length;
     }
@@ -46,8 +54,8 @@ function check(found, expected, label) {
   );
   for (const file of Object.keys(expected))
     assert.ok(
-      found.revokes[file] > 0,
-      label + ': создание без отзыва в том же файле поименно: ' + file,
+      found.revokes[file] >= expected[file],
+      label + ': отзывов меньше созданий поименно: ' + file,
     );
 }
 
@@ -66,7 +74,7 @@ test('П23BU234: места создания Blob-адресов заморож�
   );
   assert.throws(
     () => check({ sites: EXE_SITES, revokes: { 'renderer/confetti.js': 0 } }, EXE_SITES, 'seeded'),
-    /создание без отзыва/,
+    /отзывов меньше созданий/,
   );
 });
 
