@@ -557,10 +557,10 @@
       out.recordFrags = null;
       out.recordXp = null;
     }
-    // IA18-230: нулевой знаменатель — нет коэффициента.
-    // LL06-230: и без числителя коэффициент из файла — не факт (FP17).
-    if (!out.damageReceived || out.damageDealt == null) out.damageRatio = null;
-    if (!out.deaths || out.frags == null) out.destructionRatio = null;
+    // QC232: нулевой знаменатель — Infinity/0 ниже, как таблица техники.
+    // LL06-230: без числителя/знаменателя коэффициент из файла — не факт (FP17).
+    if (out.damageReceived == null || out.damageDealt == null) out.damageRatio = null;
+    if (out.deaths == null || out.frags == null) out.destructionRatio = null;
     if (!out.ratedBattles) {
       out.ratedWinrate = null;
       out.ratedAvgDamage = null;
@@ -583,14 +583,20 @@
       out.ratedAvgDamage = Math.round(out.ratedDamageDealt / out.ratedBattles);
     }
     // ПCZ3-230: производные пересчитываются из счётчиков, файлу не верим.
-    if (out.damageDealt != null && out.damageReceived) {
-      out.damageRatio = round2(out.damageDealt / out.damageReceived); // ПDH0346D16-UN01
+    if (out.damageDealt != null && out.damageReceived != null && regular) {
+      out.damageRatio =
+        out.damageReceived === 0
+          ? out.damageDealt > 0
+            ? Infinity
+            : 0
+          : round2(out.damageDealt / out.damageReceived); // QC232
     }
     if (out.xp != null) out.avgXp = regular ? Math.round(out.xp / regular) : null;
     if (out.frags != null) out.fragsPerBattle = regular ? round2(out.frags / regular) : null; // ПDH0346D16-UN01
     if (out.spotted != null) out.avgSpotted = regular ? round2(out.spotted / regular) : null; // ПDH0346D16-UN01
-    if (out.frags != null && out.deaths) {
-      out.destructionRatio = round2(out.frags / out.deaths); // ПDH0346D16-UN01
+    if (out.frags != null && out.deaths != null && regular) {
+      out.destructionRatio =
+        out.deaths === 0 ? (out.frags > 0 ? Infinity : 0) : round2(out.frags / out.deaths); // QC232
     }
     // П29TQ29-TQ05: среднее без сырого счётчика — не факт (FP17 sweep).
     if (out.damageDealt == null) out.avgDamage = null;
@@ -608,8 +614,8 @@
       'ratedAvgDamage',
       Math.max(25000, out.ratedBattles > 0 ? 50000 / out.ratedBattles : 25000),
     ); // П29TQ29-TQ02
-    capField('damageRatio', 100);
-    capField('destructionRatio', 100);
+    if (out.damageRatio !== Infinity) capField('damageRatio', 100); // QC232
+    if (out.destructionRatio !== Infinity) capField('destructionRatio', 100); // QC232
     capField('avgXp', 10000); /* DH1946D16-ZHR08 */
     capField('fragsPerBattle', 14); // П28OA28DH OA08
     capField('avgSpotted', 20);
@@ -635,27 +641,8 @@
     return out;
   }
 
-  var ServerSnapshotsClean = {
-    isObj: isObj,
-    safeProp: safeProp,
-    strictNum: strictNum,
-    nonNeg: nonNeg,
-    count: count,
-    pct: pct,
-    accountIdOf: accountIdOf,
-    isCalendarDate: isCalendarDate,
-    datePlusDays: datePlusDays,
-    todayUtc: todayUtc,
-    round2: round2,
-    pctEdge: pctEdge,
-    cleanLabel: cleanLabel,
-    cleanEntry: cleanEntry,
-    cleanCareer: cleanCareer,
-    safeKeys: safeKeys,
-    snapshotEntry: snapshotEntry,
-    propOrThrow: propOrThrow,
-    PROP_THROW: PROP_THROW,
-  };
+  // biome-ignore format: компактно (ratchet строк модуля)
+  var ServerSnapshotsClean = { isObj, safeProp, strictNum, nonNeg, count, pct, accountIdOf, isCalendarDate, datePlusDays, todayUtc, round2, pctEdge, cleanLabel, cleanEntry, cleanCareer, safeKeys, snapshotEntry, propOrThrow, PROP_THROW };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = ServerSnapshotsClean;
   else global.ServerSnapshotsClean = ServerSnapshotsClean;

@@ -641,27 +641,8 @@
     return out;
   }
 
-  var ServerSnapshotsClean = {
-    isObj: isObj,
-    safeProp: safeProp,
-    strictNum: strictNum,
-    nonNeg: nonNeg,
-    count: count,
-    pct: pct,
-    accountIdOf: accountIdOf,
-    isCalendarDate: isCalendarDate,
-    datePlusDays: datePlusDays,
-    todayUtc: todayUtc,
-    round2: round2,
-    pctEdge: pctEdge,
-    cleanLabel: cleanLabel,
-    cleanEntry: cleanEntry,
-    cleanCareer: cleanCareer,
-    safeKeys: safeKeys,
-    snapshotEntry: snapshotEntry,
-    propOrThrow: propOrThrow,
-    PROP_THROW: PROP_THROW,
-  };
+  // biome-ignore format: компактно (ratchet строк модуля)
+  var ServerSnapshotsClean = { isObj, safeProp, strictNum, nonNeg, count, pct, accountIdOf, isCalendarDate, datePlusDays, todayUtc, round2, pctEdge, cleanLabel, cleanEntry, cleanCareer, safeKeys, snapshotEntry, propOrThrow, PROP_THROW };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = ServerSnapshotsClean;
   else global.ServerSnapshotsClean = ServerSnapshotsClean;

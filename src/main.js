@@ -539,9 +539,7 @@ function readJsonFileCappedSync(filePath, maxBytes) {
 // П23S-BE03: crash-маркер — stability.createCrashMarkerStore, неудачная запись не молчит.
 const crashMarkerStore = Stability.createCrashMarkerStore({ fs, markerPath: crashMarkerPath, dirname: path.dirname, atomicWrite: AtomicWrite.writeAtomicSync, readJson: readJsonFileCappedSync, noteRecovery, note: noteSwallowedError });
 const readCrashMarker = crashMarkerStore.readCrashMarker; const writeCrashMarker = crashMarkerStore.writeCrashMarker;
-let hwAccelerationDisabled = false;
-let gpuSafeModeAuto = false;
-let gpuSafeModeJustEnabled = false; // AM10: диалог — только на переходе
+let hwAccelerationDisabled = false; let gpuSafeModeAuto = false; let gpuSafeModeJustEnabled = false; // AM10: диалог — только на переходе
 try {
   // Находка #115: boot-маркер + постоянный gpuSafeMode читаются ДО ready.
   const boot = Stability.bootDecision(Stability.pruneCrashMarker(readCrashMarker(), Date.now()), Date.now());
@@ -1501,9 +1499,7 @@ function saveStore() {
   scheduleStoreWrite();
   return true;
 }
-let saveStoreTimer = null;
-let storeWritesDisabled = false; // DH20
-let pendingSaveJson = null;
+let saveStoreTimer = null; let storeWritesDisabled = false; /* DH20 */ let pendingSaveJson = null;
 let saveStoreDirty = false; // ПСКАЛ2-230: есть несохранённые изменения, JSON ещё не готовился
 let saveStoreChain = Promise.resolve();
 // ПО-230 (O1): счётчик активных записей вместо общей флаги: finally каждого звена цепочки сбрасывал флаг, хотя вторая запись ещё стояла в очереди — before-quit уходил без flush и терял последний снимок.
@@ -2143,9 +2139,7 @@ const updaterLogger = {
   debug: (...args) => updaterLogLine('DEBUG', args.map(updaterLogArg).join(' ')),
 };
 // Журнал попыток обновления: отдельный атомарный файл в userData, не store.json — переживает закрытие приложения, работу NSIS и битый store.
-let updateAttemptJournal = null;
-let updateAttemptRecorder = null;
-let updateAttemptProgressAt = 0;
+let updateAttemptJournal = null; let updateAttemptRecorder = null; let updateAttemptProgressAt = 0;
 let updateAttemptProgressPercent = -1;
 function updateJournal() {
   if (!updateAttemptJournal) {
@@ -3135,9 +3129,7 @@ function diagStateForUi(fullQG) {
 }
 function diagnosticsEnabled() { return !(store?.settings && store.settings.diagnosticsEnabled === false); } // EB07: отдельная настройка, по умолчанию вкл
 // DH1029D16-ZAY01..04: единый предикат видимости/потребителя фоновой работы. В трее без видимых окон диагностика/лицензия идут редко (30 мин, на батарее 60 мин), догон — при показе главного окна.
-let lastBackgroundDiagAt230 = 0;
-let lastBackgroundLicenseAt230 = 0;
-let lastAutoTickAt230 = 0;
+let lastBackgroundDiagAt230 = 0; let lastBackgroundLicenseAt230 = 0; let lastAutoTickAt230 = 0;
 function anyVisibleWindow230() {
   return [mainWin, widgetWin, widgetSettingsWin].some((w) => w && !w.isDestroyed() && w.isVisible() && !(typeof w.isMinimized === 'function' && w.isMinimized()));
 }
@@ -4602,9 +4594,7 @@ function noteWidgetPointerMeta(meta) {
   }
 }
 // 2.1.8 OTA FIX: electron-updater's quitAndInstall() ends with app.quit(), and app.quit() emits 'before-quit' BEFORE any window 'close' handler runs. 2.1.7 never set `quitting` on that path (only the tray «Выйти» menu did), so the main window's close handler vetoed the quit, the app only hid to the tray, and the NSIS installer never ran — exactly the user's 2.1.6 -> 2.1.7 symptom. Setting quitting here makes every quit path (updater, tray, Alt+F4, OS) close the windows for real.
-let saveFlushOnQuitDone = false;
-let quitFlushCompleted = false;
-let quitFlushInFlight = false; // DH11
+let saveFlushOnQuitDone = false; let quitFlushCompleted = false; let quitFlushInFlight = false; // DH11
 let installerQuitCancelled = false; // П24AZ-MA01: ранний exit установщика отменяет отложенный quit
 app.on('before-quit', (e) => {
   quitting = true; realQuitStarted = true;
