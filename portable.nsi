@@ -505,10 +505,17 @@ Section "Run"
   ; запуск не исполняет чужой/старый exe из предсказуемого TEMP.
   ; Single-instance самого приложения покажет уже открытое окно.
   ClearErrors
-  File /r /x .blitz-stats-install /x .blitz-stats-staging /x .blitz-stats-backup "${__FILEDIR__}\dist\win-unpacked\*" ; DH1914D16-ZHH03 маркеры установки в portable-распаковку не едут
+  File /r /x .blitz-stats-install /x .blitz-stats-staging /x .blitz-stats-backup /x *.blitz-repair-tmp /x *.blitz-repair-tmp-* /x *.blitz-repair-bak /x *.blitz-repair-bak-* "${__FILEDIR__}\dist\win-unpacked\*" ; DH1914D16-ZHH03 маркеры установки в portable-распаковку не едут
   Delete "$INSTDIR\.blitz-stats-install" ; DH1914D16-ZHH03 временная папка не считается установленной копией
   Delete "$INSTDIR\.blitz-stats-staging" ; DH1914D16-ZHH03
   Delete "$INSTDIR\.blitz-stats-backup" ; DH1914D16-ZHH03
+  ; QC 12:14 CET: вторая линия в собственной свежей распаковке —
+  ; остаток ремонта из dist не запускается и не остаётся; вся
+  ; папка распаковки после выхода убирается RMDir /r ниже.
+  Delete "$INSTDIR\*.blitz-repair-tmp"
+  Delete "$INSTDIR\*.blitz-repair-tmp-*"
+  Delete "$INSTDIR\*.blitz-repair-bak"
+  Delete "$INSTDIR\*.blitz-repair-bak-*"
   ; П28KA28-KL01: extra-файлы подписанного манифеста целостности
   ; (icon.ico, refresh-taskbar-icon.ps1) кладутся рядом с exe, как в
   ; установщике, иначе проверка целостности portable всегда красная

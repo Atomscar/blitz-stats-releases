@@ -1,11 +1,10 @@
-// biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
-// Blitz Stats — раздел А, ядро (распил порция 23): №6 прогноз
-// топ-танков и №11 свой архив сезонов + «где я» по mm_rating.
-// Дословно из section-a.js; публичный API прежний — реэкспорт
-// оттуда (===), мини-график/парсинг/i18n остались в section-a.js.
-const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr, strictIsoMs, compareTankId } =
+// biome-ignore-all format: уплотнённый модуль (ratchet С4); формат разворачивает сверх лимита, линт включён.
+// Blitz Stats — раздел А, ядро (порция 23): №6 прогноз
+// топ-танков, №11 архив сезонов + «где я» по mm_rating.
+// Из section-a.js; API прежний — реэкспорт оттуда (===),
+// мини-график/парсинг/i18n остались в section-a.js.
+const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr, strictIsoMs } =
   require('./strict-num230.js');
-const { OCR_MIXED_FOLD } = require('./ocr-consensus230.js'); // Ф38-A дедуп OCR fold
 const CareerFloorCore = require('./career-floor-core.js'); // FR02-230: сырой сезон до пола
 
 // ПЧИС230: num — только настоящее конечное число; счётчики целые >= 0,
@@ -17,12 +16,12 @@ function validWins(wins, battles) {
 }
 
 // ---------- №6: прогноз топ-танков ----------
-// Прогноз винрейта танка на ближайшие `horizon` боёв. База — своя
-// статистика танка со сжатием к карьерному винрейту игрока (приор
+// Прогноз винрейта на ближайшие `horizon` боёв. База — своя
+// статистика танка со сжатием к карьерному винрейту (приор
 // PRIOR_BATTLES боёв: танк на 25 боёв с 80% не обещает 80% дальше).
-// Если по потанковым снимкам есть свежая форма за 30 дней (≥20 боёв),
-// она весит половину — танк, на котором сейчас идёт, честно выше.
-// Интервал — Уилсон 95% по фактическим боям танка. Урон — свой средний
+// Свежая форма за 30 дней (≥20 боёв) по потанковым снимкам
+// весит половину — текущий танк честно выше.
+// Интервал — Уилсон 95% по боям танка. Урон — свой средний
 // (разброса по боям API не даёт, интервал не выдумываем).
 const FORECAST_PRIOR_BATTLES = 30;
 const FORECAST_MIN_BATTLES = 20;
@@ -38,18 +37,18 @@ function wilson(wins, battles) {
   return { low: Math.max(0, centre - half), high: Math.min(1, centre + half) };
 }
 
-// Свежая форма танков из потанковых снимков {date:{tankId:{b,w,d}}}:
-// дельта между базой на начало окна (последний снимок танка на/до
-// cutoff — carry-forward, снимки теперь delta: день содержит только
-// изменившиеся танки) и самым поздним снимком танка.
-// ПРЕЗ-230 (U03): БЕЗ полного индекса и БЕЗ кэша с сигнатурой по всем
-// строкам. Прежняя сигнатура AO04 сканировала все 700×400 записей на
-// каждый getState (~100 мс на песочнице) — кэш стоил дороже расчёта.
-// Вместо этого обратный скан только нужного: от сегодня назад, пока
-// каждый запрошенный танк не найдёт базу на/до cutoff (обычно ~31
-// день окна, не 400). Правка снимка на месте видна сразу (AO04),
-// устареть нечему. Delta-дни малы — идём по записям дня, full-дни —
-// по запрошенным id, что дешевле в конкретный день.
+// Свежая форма из снимков {date:{tankId:{b,w,d}}}: дельта
+// между базой на начало окна (последний снимок на/до cutoff,
+// carry-forward; delta-день — только изменившиеся танки) и
+// самым поздним снимком танка.
+// ПРЕЗ-230 (U03): БЕЗ полного индекса и кэша-сигнатуры по всем
+// строкам: сигнатура AO04 сканировала 700×400 записей на
+// каждый getState (~100 мс) — кэш стоил дороже расчёта.
+// Вместо этого обратный скан только нужного: от сегодня назад,
+// пока танк не найдёт базу на/до cutoff (обычно ~31 день окна,
+// не 400). Правка снимка видна сразу (AO04), устареть нечему.
+// Delta-дни малы — идём по записям дня, full-дни — по
+// запрошенным id, что дешевле в конкретный день.
 function recentTankForms(tankSnapshots, tankIds, todayStr, windowDays) {
   const forms = new Map();
   if (!tankSnapshots || typeof tankSnapshots !== 'object') return forms;
@@ -75,12 +74,12 @@ function recentTankForms(tankSnapshots, tankIds, todayStr, windowDays) {
     const w = validWins(row.w, row.b);
     return b == null || w == null ? null : { date: date, b: b, w: w };
   };
-  // ПU3-230: три фазы вместо одного скана до базы каждого танка.
-  // Full-дни (legacy) раньше заставляли идти все 400 дней: танк
-  // «закрывался» только на дате <= cutoff, хотя last/base находятся
-  // в первых же днях своих диапазонов. Семантика та же: last —
-  // новейшая валидная точка <= today, base — новейшая <= cutoff,
-  // earliestAfter — ранняя валидная > cutoff (только без base).
+  // ПU3-230: три фазы вместо скана до базы каждого танка.
+  // Full-дни (legacy) раньше заставляли идти все 400 дней,
+  // хотя last/base находятся в первых днях своих диапазонов.
+  // Семантика та же: last — новейшая валидная точка <= today,
+  // base — новейшая <= cutoff, earliestAfter — ранняя
+  // валидная > cutoff (только без base).
   const scan = (dateOk, field, onlyMissingBase) => {
     const pending = new Set(
       ids.filter((id) => !states.get(id)[field] && (!onlyMissingBase || !states.get(id).base)),
@@ -303,7 +302,7 @@ function forecastTopTanks(rows, opts) {
   });
   // ПCZ5-230: сортировка по сырому прогнозу, не по округлённому.
   out.sort(
-    (a, b) => b._rawForecast - a._rawForecast || b.battles - a.battles || compareTankId(a.tankId, b.tankId),
+    (a, b) => b._rawForecast - a._rawForecast || b.battles - a.battles || ((x, y) => { const s = (v) => { const t = typeof v === 'bigint' ? v.toString() : typeof v === 'number' && Number.isInteger(v) ? BigInt(v).toString() : typeof v === 'string' ? v.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; }; const sx = s(x), sy = s(y); return sx === sy ? 0 : !sx ? 1 : !sy ? -1 : sx.length !== sy.length ? sx.length - sy.length : sx < sy ? -1 : 1; })(a.tankId, b.tankId),
   ); // П25CV-QQ06 детерминированный тай-брейк
   out.forEach((r) => {
     delete r._rawForecast;
@@ -321,11 +320,11 @@ function forecastTopTanks(rows, opts) {
 }
 
 // ---------- №11: сезонный рейтинг — свой архив + «где я» ----------
-// Настоящего лидерборда чужих игроков в публичном API нет (исследование
-// 11 Dec), топ не выдумываем. Что честно: текущий mm_rating, лига,
-// расстояние до следующей лиги и СВОЙ архив наблюдаемых сезонов:
-// сезон открывается, когда API отдаёт mm_rating, закрывается, когда
-// перестаёт отдавать (межсезонье). Пик и финал фиксируются как есть.
+// Лидерборда чужих игроков в публичном API нет (исследование
+// 11 Dec), топ не выдумываем. Честно: текущий mm_rating, лига,
+// расстояние до следующей лиги и СВОЙ архив сезонов: сезон
+// открывается, когда API отдаёт mm_rating, закрывается, когда
+// перестаёт отдавать. Пик и финал фиксируются как есть.
 const LEAGUES = [
   { id: 'Bronze', ru: 'Бронза', min: 0 },
   { id: 'Silver', ru: 'Серебро', min: 2000 },
@@ -362,10 +361,10 @@ function leagueOf(mm, calibrationBattlesLeft) {
 // archive: [{accountId, startedAt, endedAt, peakMm, lastMm,
 //   ratedBattlesStart, ratedBattlesEnd, ratedWinsStart, ratedWinsEnd}]
 // Возвращает {archive, changed} — вход не мутируется.
-// П24AF-230: архив до фикса хранил сырой mm_rating (302 вместо 6017).
-// Legacy-записи без scale:'display' с пиком/финалом в (0,1700] — сырой
-// индекс (старый код писал только mm>0, т.е. рейтинг >3000): конвертируем
-// один раз и помечаем, новые записи помечаются при создании.
+// П24AF-230: архив до фикса хранил сырой mm_rating (302/6017).
+// Legacy без scale:'display' с пиком/финалом в (0,1700] —
+// сырой индекс (рейтинг >3000): конвертируем один раз и
+// помечаем; новые записи помечаются при создании.
 function legacySeasonMm(e, v) {
   const n = strictNum(v);
   if (n == null) return null;
@@ -376,18 +375,18 @@ function canonArchiveRegion(v) {
   const r = typeof v === 'string' ? v.trim().toLowerCase() : '';
   return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null;
 }
-// П28KC28-KN04: legacy-сезон без региона — исторический eu, как
-// голая запись квестов; na/asia его не видят, не усыновляют и в
-// экспорт не уносят. Неизвестный регион вызывающего (legacy-вызов
-// без региона) прежний вид своего ID сохраняет.
+// П28KC28-KN04: legacy-сезон без региона — исторический eu;
+// na/asia его не видят, не усыновляют и в экспорт не уносят.
+// Неизвестный регион вызывающего (legacy-вызов без региона)
+// прежний вид своего ID сохраняет.
 function seasonRegionMatchesKC28(entryRegion, region) {
   const er = canonArchiveRegion(entryRegion);
   const r = canonArchiveRegion(region);
   return er ? r == null || er === r : r == null || r === 'eu';
 }
-// П29TL29-TL01/TL02: единый гейт калибровки — ratingView и плоские поля
-// карьеры web-формы (ratedCalibrationLeft) одним каноном; присутствующий
-// битый остаток — прочерк/блок, не показ рейтинга.
+// П29TL29-TL01/TL02: единый гейт калибровки — ratingView и
+// плоские поля карьеры web-формы (ratedCalibrationLeft) одним
+// каноном; битый остаток — прочерк/блок, не показ рейтинга.
 function calGateTL(career) {
   const rv = career && typeof career === 'object' && career.ratingView && typeof career.ratingView === 'object' ? career.ratingView : null;
   const raw = rv && rv.calibrationBattlesLeft != null ? rv.calibrationBattlesLeft : career ? career.ratedCalibrationLeft : null;
@@ -636,11 +635,11 @@ function updateSeasonArchive(archive, career, accountId, nowIso, region) {
       changed = true;
     }
   }
-  // Архив не растёт бесконечно: последние 24 сезона, AO02 — открытый не выбрасывается.
+  // Архив не растёт бесконечно: 24 сезона, AO02 — открытый цел.
   // П23SA232 предел 24 — на пару «идентификатор и регион» поименно, не суммарно:
-  // архив переживает смену аккаунта, обновление одного сезоны другого не вытесняет
-  // (QC 08:41: 12+12, у второго оставалось 11). Legacy без региона — пара eu
-  // (П28KC28-KN04), конфликтные/отсутствующие метки — своя корзина по набору.
+  // архив переживает смену аккаунта, чужие сезоны не вытесняются
+  // (QC 08:41: 12+12, у второго оставалось 11). Legacy — пара eu
+  // (П28KC28-KN04), битые метки — своя корзина по набору.
   let trimmed = list;
   if (list.length > 24) {
     const ownerKeySA = (e) => { const ids = [...new Set([e.accountId, e.account_id, e.ownerAccountId, e.owner_account_id].map((v) => normalizeId(v)).filter((v) => v != null))].sort((a, b) => a - b); const rawReg = entryRegionZCX(e); return ids.join(',') + ':' + (canonArchiveRegion(rawReg) || (rawReg == null ? 'eu' : String(rawReg).trim().toLowerCase())); };
@@ -648,7 +647,7 @@ function updateSeasonArchive(archive, career, accountId, nowIso, region) {
     list.forEach((e, i) => { const k = ownerKeySA(e); if (!bucketsSA.has(k)) bucketsSA.set(k, []); bucketsSA.get(k).push({ e, i, ms: strictIsoMs(e.startedAt) }); });
     const keep = new Set();
     for (const bucket of bucketsSA.values()) {
-      // DH0709D16-WQ04 свежесть по дате начала, битые даты последними, равные — позже стоящий свежее; открытые пары первыми.
+      // DH0709D16-WQ04 свежесть по дате начала, битые даты последними, равные — позже стоящий свежее; открытые первыми.
       const byStartWQ = [...bucket].sort((a, b) => (a.e.endedAt ? 1 : 0) - (b.e.endedAt ? 1 : 0) || (a.ms == null ? 1 : 0) - (b.ms == null ? 1 : 0) || (b.ms || 0) - (a.ms || 0) || b.i - a.i);
       const capSA = Math.max(24, bucket.filter((x) => !x.e.endedAt).length);
       let keptSA = 0;
@@ -665,11 +664,11 @@ function seasonView(career, archive, accountId, region) { // П26DM-230 SF0146-S
   const gateTL = !careerForeignNA ? calGateTL(career) : { left: null, broken: false, calibrating: false }; // П29TL29-TL01 оба источника, чужая карьера — прочерк
   const calLeft = gateTL.left;
   const calibrating = gateTL.calibrating;
-  // П24AF-230: в калибровке игра рейтинг не показывает — и мы не показываем.
-  // П25BO-230: legacy-store до П24AF хранил сырой mm (302 вместо 6017) без
-  // ratingView; значение <=1700 без ratingView неотличимо от сырого индекса
-  // (потолок сырого 1700) — честный прочерк до свежего API, не 302/Бронза.
-  // Настоящий рейтинг <=1700 приходит только с ratingView и показывается.
+  // П24AF-230: калибровка — рейтинг не показываем, как игра.
+  // П25BO-230: legacy до П24AF хранил сырой mm (302/6017)
+  // без ratingView; <=1700 без него неотличимо от сырого
+  // индекса (потолок 1700) — прочерк до свежего API, не Бронза.
+  // Настоящий рейтинг <=1700 — только с ratingView.
   const legacyRawMm = mmIn != null && mmIn <= 1700 && !trustedRatingView(career, mmIn); // пустой/противоречащий ratingView — не доказательство шкалы
   // П26DP-SO01: показ — тот же гейт SE03: рейтинг и лига только при
   // боях сезона больше нуля либо явно завершённой калибровке;
@@ -787,10 +786,12 @@ function seasonView(career, archive, accountId, region) { // П26DM-230 SF0146-S
   };
 }
 
-// HP1339-03-230: латинские гомоглифы внутри кириллического слова
-// («Пoбеда», «Урoн», «Oпыт») сворачиваются в кириллицу, как уже для
-// имени танка (SHOT230). Чисто латинские слова (damage/victory) не
+// HP1339-03-230: латинские гомоглифы в кириллическом слове
+// («Пoбеда», «Урoн», «Oпыт») сворачиваются в кириллицу, как
+// для имени танка (SHOT230). Чисто латинские слова не
 // трогаем: фолдинг только смешанных слов с кириллицей.
+const OCR_MIXED_FOLD = { a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м',
+  n: 'и', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' };
 function foldMixedOcrWords(s) {
   // DH1814-MQ05: цифра 0 вместо буквы о внутри кириллического слова
   // («П0беда», «Ур0н», «0пыт») сворачивается до парсинга подписей;
@@ -804,20 +805,20 @@ function foldMixedOcrWords(s) {
 }
 function ocrResultLayout(lower) {
   // HP1339-01-230: колоночный порядок «число перед подписью»
-  // («3056 Урон 1234 Опыт 23456 Кредиты 3 Фраги») раньше сдвигал все
-  // значения: подпись забирала число следующей колонки и давала
-  // high-запись с выдуманными цифрами. Цепочка из >=3 пар
-  // число+подпись подряд, не предварённая подписью поля и не
-  // завершённая числом после последней подписи, — однозначный
-  // колоночный порядок: число относится к своей подписи. Цепочка
-  // из 2 пар неоднозначна (тот же токен-ряд даёт обрезанный обычный
-  // порядок) — эти поля честно null, а не сдвинутая догадка.
+  // («3056 Урон 1234 Опыт 23456 Кредиты 3 Фраги») сдвигал все
+  // значения: подпись забирала число следующей колонки.
+  // Цепочка из >=3 пар число+подпись подряд, не предварённая
+  // подписью поля и не завершённая числом после последней
+  // подписи, — однозначный колоночный порядок: число своей
+  // подписи. Цепочка из 2 пар неоднозначна (тот же токен-ряд
+  // даёт обрезанный обычный порядок) — поля честно null,
+  // а не сдвинутая догадка.
   const labelStem =
     // DH1549-JN05: stem — тот же словарь подписей, что field(): уничтожено/destroyed тоже.
     '(?:урон\\p{L}*|опыт\\p{L}*|кредит\\p{L}*|фраг\\p{L}*|уничтожен\\p{L}*|шкод\\p{L}*|досвід\\p{L}*|damage|experience|credits?|frags?|kills?|vehicles destroyed|destroyed|xp|danno|esperienza|crediti|distrutti)'; /* DH2026D16-ZIH03 */
-  // П26DS-SZ01: число пары — одно число или валидные тысячи (3 056),
-  // а не склейка двух чисел («2000 900 Опыт» прятала смешанный порядок
-  // и кредиты становились опытом с высокой уверенностью).
+  // П26DS-SZ01: число пары — одно число или валидные тысячи
+  // (3 056), не склейка двух чисел («2000 900 Опыт» прятала
+  // смешанный порядок, кредиты становились опытом).
   const pairRe = new RegExp(
     '([+-]?(?:\\d{1,3}(?:[ \\u00a0.,\'’]\\d{3})+|\\d+))[ \\t]+(' + labelStem + ')(?![\\p{L}])', // ZM04
     'giu',

@@ -23,7 +23,6 @@ const {
   ownGet,
   tankName,
 } = require('./tank-compare-format.js');
-const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const ATTRIBUTION =
   'ТТХ: базовые значения из файлов игры (без экипажа и оборудования). Средние по серверу: эталонные значения.';
 // biome-ignore format: компактно (лимит 600); П27GX-YA05 ненулевое среднее — не ложный 0
@@ -105,6 +104,14 @@ function normalizeTankId(v) {
       n = Number(t);
   }
   return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+function safeGet(o, k) {
+  try {
+    return o == null ? undefined : o[k];
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    return undefined;
+  }
 }
 function specOf(specs, tankId) {
   const id = normalizeTankId(tankId); /* DH2206D16-ZJK01 */
@@ -297,8 +304,7 @@ function blitzkitAverage(averages, tankId) {
 }
 
 function num(v) {
-  // ПСР229: строгий целый счётчик >= 0; строка/bool/дробь — null.
-  // ПФАЗ230: safe-integer — 1e308 счётчиком не является.
+  // ПСР229: строгий целый счётчик >= 0; строка/bool/дробь — null. ПФАЗ230: safe-integer — 1e308 счётчиком не является.
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
 }
 // biome-ignore format: компактно (лимит 600 строк модуля)
@@ -346,8 +352,7 @@ function playerStatsRow(stats) {
   // HX14-230: бои на танке выше lifetime-капа (как COUNT_MAX виджета) —
   // не факт: вся строка неизвестна, а не «1e12 боёв».
   if (battles == null || battles > 1000000000) return null;
-  // ПEP3-230 (EP09): известные 0 боёв — честный 0, не null/«—»;
-  // средние при 0 боёв неизвестны.
+  // ПEP3-230 (EP09): известные 0 боёв — честный 0, не null/«—»; средние при 0 боёв неизвестны.
   if (battles === 0) {
     return { avgDamage: null, winrate: null, survival: null, avgXp: null, battles: 0 };
   }
@@ -399,8 +404,7 @@ function camoOf(camo, tankId) {
   return Array.isArray(v) ? v : null;
 } /* DH1814D16-ZGH04 */
 
-// JD17-230: hasSpecs — хотя бы одно валидное поле паспорта, а не
-// просто непустой/пустой массив строки.
+// JD17-230: hasSpecs — хотя бы одно валидное поле паспорта, а не просто непустой/пустой массив строки.
 function hasValidSpec(spec) {
   if (!Array.isArray(spec)) return false;
   return SPEC_FIELDS.filter((f) => !f.source).some((f) => {
@@ -573,8 +577,7 @@ function compareTanks(aId, bId, rawOpts) {
       unit: f.unit,
       a: a == null ? null : a,
       b: b == null ? null : b,
-      // ПАГ5-230: подсветка «лучше» только при достаточной выборке
-      // с обеих сторон: 1 бой 100% не бьёт 10000 боёв 60%.
+      // ПАГ5-230: подсветка «лучше» только при достаточной выборке с обеих сторон: 1 бой 100% не бьёт 10000 боёв 60%.
       better:
         psA && psB && psA.battles >= 30 && psB.battles >= 30 ? betterOf(a, b, f.better) : null,
     });
@@ -632,16 +635,14 @@ function compareMany(ids, rawOpts) {
     rawOpts && typeof rawOpts === 'object'
       ? { specs: safeGet(rawOpts, 'specs'), names: safeGet(rawOpts, 'names') }
       : {};
-  // ПФАЗ230: только валидные id (мусор не становится «Танк NaN»),
-  // дубли после нормализации ('5' и 5) — один танк.
+  // ПФАЗ230: только валидные id (мусор не становится «Танк NaN»), дубли после нормализации ('5' и 5) — один танк.
   let inputIds = [];
   try {
     if (Array.isArray(ids)) inputIds = ids;
   } catch {
     inputIds = [];
   }
-  // П28ML28-ML12: кап входа 100000, как лаборатория: 200000 id не
-  // обрабатываются целиком, усечение названо inputCapped.
+  // П28ML28-ML12: кап входа 100000, как лаборатория: 200000 id не обрабатываются целиком, усечение названо inputCapped.
   const idsLen = safeGet(inputIds, 'length') || 0;
   const inputCapped = idsLen > 100000;
   const normalized = [];
@@ -692,8 +693,7 @@ function compareMany(ids, rawOpts) {
   return {
     tanks: tanks.map((t) => ({ id: t.id, name: t.name, hasSpecs: hasValidSpec(t.spec) })),
     rows,
-    // ПАГ5-230: обрезание >8 танков — явное, не тихая потеря.
-    // DF32: dropped — число отброшенных невалидных id.
+    // ПАГ5-230: обрезание >8 танков — явное, не тихая потеря. DF32: dropped — число отброшенных невалидных id.
     truncated: unique.length > list.length,
     // JD16-230: сколько танков отрезано лимитом 8 — числом, не флагом.
     truncatedCount: unique.length - list.length,

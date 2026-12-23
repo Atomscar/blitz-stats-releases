@@ -1,19 +1,15 @@
-// Blitz Stats — проводка раздела А13 (2.2.8, п.152/153/155) в main. Логика — в section-a13.js; здесь только захват экрана, таймер с владельцем и запись в store. Захват экрана: только при явном тоггле ocrResultPopup (дефолт ВЫКЛ — скриншот всего экрана без явного
-// включения покупателя не делаем; пользователь одобрял автоскриншоты для себя, но продукт продаётся другим людям) и только пока игра запущена. Кадр пишется во временный файл, распознаётся локально в utilityProcess и сразу удаляется; никуда не отправляется.
-// Распил порция 26: сверка с API, диагностический снимок, состояние и own-WN8 — section-a13-main-core.js дословно.
-
+// Blitz Stats — проводка раздела А13 (2.2.8, п.152/153/155) в main. Логика — в section-a13.js… включения покупателя не делаем; пользователь одобрял автоскриншоты для себя…
+const { strictIsoMs } = require('./strict-num230.js'); // Распил порция 26: сверка с API, диагностический снимок, состояние и own-WN8 — section-a13-main-core.js дословно.
 const A13 = require('./section-a13.js');
 const Shot230 = require('./screenshot230.js');
 const OcrConsensus230 = require('./ocr-consensus230.js'); // П26DX-230 TL06
 const { createA13MainCore } = require('./section-a13-main-core.js');
-const { screenOwnerVerdict } = require('./section-a13-wn8-core230.js');
-const { normalizeId, TANK_TRANSLIT, strictIsoMs } = require('./strict-num230.js');
-
+const { screenOwnerVerdict } = require('./section-a13-wn8-core230.js'); // П29QY29-QY01
+const { normalizeId } = require('./strict-num230.js'); // П29QY29-QY02
 function createA13(deps) {
   const d = deps || {};
   const rawLog = typeof d.log === 'function' ? d.log : () => {};
-  // П29QY29-QY07: лог A13 — только через скриншот-скраб.
-  const log = (m) => rawLog(Shot230.scrubScreenshotText(String(m)));
+  const log = (m) => rawLog(Shot230.scrubScreenshotText(String(m))); // П29QY29-QY07: лог A13 — только через скриншот-скраб.
   let timer = null;
   let inFlight = false;
   let lastSuccessAt = 0;
@@ -29,8 +25,7 @@ function createA13(deps) {
     lastCheckAt: null,
     lastResultAt: null,
     message: 'Мгновенный попап по экрану результатов выключен.',
-    // SHOT230: честный статус захвата — снят/не снят и причина.
-    lastCaptureAt: null,
+    lastCaptureAt: null, // SHOT230: честный статус захвата — снят/не снят и причина.
     lastCaptureOk: null,
     sourceKind: null,
     diagLastAt: null,
@@ -40,8 +35,7 @@ function createA13(deps) {
       'PP-OCR не установлена: консенсус 2-из-3 недоступен, работает один Tesseract (probe/full сверяются, high не фабрикуется).',
     ocrConsensusConflicts: [],
   };
-
-  // Кадр после краша/kill во время OCR не должен оставаться на диске покупателя (ПА13 п.6): при старте сервиса удаляем все временные скриншоты, включая legacy-имя ocr-result-screen.png. Кадр никуда не отправляется — только локальный OCR и удаление.
+  // Кадр после краша/kill во время OCR не должен оставаться на диске покупателя (ПА13 п.6): пр…
   function cleanupStaleTmp() {
     if (!d.fs || typeof d.fs.readdirSync !== 'function' || typeof d.tmpDir !== 'function') return 0;
     let removed = 0;
@@ -49,8 +43,8 @@ function createA13(deps) {
     try {
       const dir = d.tmpDir();
       for (const name of d.fs.readdirSync(dir)) {
-        // ПCV7-230: только наши кадры (legacy + pid-rand), не *-backup.png. JS28-230: .jpg-кадры OCR тоже наши и тоже удаляются.
         if (
+          // ПCV7-230: только наши кадры (legacy + pid-rand), не *-backup.png. JS28-230: .jpg-кадры OCR тоже наши и тоже удаляются.
           !/^ocr-result-screen(?:-\d+-[a-z0-9]+)?(?:-probe)?(?:-[a-z0-9]+)?\.(?:png|jpe?g)$/i /* П29TI29-TI02 */
             .test(String(name))
         )
@@ -101,13 +95,8 @@ function createA13(deps) {
     if (removedZN || failedZN)
       log('[a13] diag prune at start: удалено ' + removedZN + ', не удалено ' + failedZN);
   })();
-  // П23S-BE05: неудачно удалённые кадры (антивирус держит файл) не копятся молча: учитываем и добиваем при следующих захватах, плюс кап остатков в userData по числу/возрасту.
-  const pendingTmpCleanup = new Set();
-  // П26DU-TB01: кап набора отложенной чистки, повтор не чаще раза в
-  // 15 с и не больше 20 попыток за проход, лог — сводкой. Раньше при
-  // постоянно падающем unlink набор рос без потолка, а каждый захват
-  // (раз в 2 с) заново пытался удалить весь набор и писал строку лога
-  // на файл: цена и лог росли квадратично.
+  const pendingTmpCleanup = new Set(); // П23S-BE05: неудачно удалённые кадры (антивирус держит файл) не копятся молча: учитываем и добиваем при следующих захватах, плюс кап остатков в userData по числу/возрасту.
+  // П26DU-TB01: кап набора отложенной чистки, повтор не чаще раза в 15 с и не больше 20 попыток за проход, лог — сводкой. Раньше при постоянно падающем unlink набор рос без потолка, а каждый захват (раз в 2 с) заново пытался удалить весь набор и писал строку лога на файл: цена и лог росли квадратично.
   let lastTmpRetryAt = 0;
   function notePendingTmp(p) {
     if (!pendingTmpCleanup.has(p)) {
@@ -122,9 +111,8 @@ function createA13(deps) {
   }
   function retryTmpCleanup() {
     const nowMs = Date.now();
-    // ПDH0339D16-UK06 sweep: откат часов throttle не глушит.
     if (lastTmpRetryAt && nowMs - lastTmpRetryAt >= 0 && nowMs - lastTmpRetryAt < 15000) {
-      status.tmpCleanupPending = pendingTmpCleanup.size;
+      status.tmpCleanupPending = pendingTmpCleanup.size; // ПDH0339D16-UK06 sweep: откат часов throttle не глушит.
       return;
     }
     lastTmpRetryAt = nowMs;
@@ -145,8 +133,7 @@ function createA13(deps) {
     };
     for (const p of [...pendingTmpCleanup]) tryDelete(p);
     status.tmpCleanupPending = pendingTmpCleanup.size;
-    // Кап: больше 20 наших кадров в tmpDir — старейшие добиваем тем же
-    // ограниченным проходом (скан каталога — только когда повтор due).
+    // Кап: больше 20 наших кадров в tmpDir — старейшие добиваем тем же ограниченным проходом (скан каталога — только когда повтор due).
     try {
       if (d.fs && typeof d.fs.readdirSync === 'function' && typeof d.tmpDir === 'function') {
         const dir = d.tmpDir();
@@ -182,10 +169,8 @@ function createA13(deps) {
           ' (повтор через 15 с)',
       );
   }
-  // П23S-BE05: запись кадра помечается, чтобы catch не называл ENOSPC ошибкой распознавания.
   async function writeFrame(framePath, buf) {
-    // П29TI29-TI02: кадр экрана — эксклюзивно wx + 0600, пред-подсаженный
-    // симлинк по имени кадр не получит; EEXIST — следующее crypto-имя.
+    // П23S-BE05: запись кадра помечается, чтобы catch не называл ENOSPC ошибкой распознавания. П29TI29-TI02: кадр экрана — эксклюзивно wx + 0600, пред-подсаженный симлинк по имени кадр не получит; EEXIST — следующее crypto-имя.
     let target = String(framePath);
     for (let attempt = 0; attempt < 8; attempt += 1) {
       try {
@@ -207,12 +192,9 @@ function createA13(deps) {
     throw new Error('frame-write: не удалось подобрать свободное имя кадра');
   }
   let lastFrameSignature = null;
-  // SPEED230: probe промахнулся по статичному кадру — следующий опрос того же кадра делает full OCR (страховка точности probe-гейта).
-  let probeMissSig = null;
+  let probeMissSig = null; // SPEED230: probe промахнулся по статичному кадру — следующий опрос того же кадра делает full OCR (страховка точности probe-гейта).
   let probeMissFullChecked = false;
-  // П29PV29-PV10: промахи probe на анимированном кадре (подпись каждый
-  // опрос новая) считаются: после 3 близких промахов (score>=2) —
-  // принудительный full OCR, с кулдауном 60 с после проверенного full.
+  // П29PV29-PV10: промахи probe на анимированном кадре (подпись каждый опрос новая) считаются:…
   let probeMissCount = 0;
   let lastForcedFullAt = 0;
   let probeMissStreakVA = 0; // ПDH0426D16-VA01 серия «не результат» для backoff захвата
@@ -225,11 +207,9 @@ function createA13(deps) {
     probeMissStreakVA = 0;
     lastProbeMissAtVA = 0;
   } // ПDH0426D16-VA01 маркеры результата/статичный кадр/успех
-
   function settings() {
-    // ПDJ3-230: без getStore / при бросающем getStore — пустые настройки.
     try {
-      const store = typeof d.getStore === 'function' ? d.getStore() : null;
+      const store = typeof d.getStore === 'function' ? d.getStore() : null; // ПDJ3-230: без getStore / при бросающем getStore — пустые настройки.
       return (store && typeof store === 'object' && store.settings) || {};
     } catch (e) {
       log('[a13] settings: ' + e?.message);
@@ -246,16 +226,15 @@ function createA13(deps) {
     }
   }
   function enabled() {
-    // JC27-230: бросающий getter ocrResultPopup — выключено, не throw.
     try {
-      return settings().ocrResultPopup === true;
+      return settings().ocrResultPopup === true; // JC27-230: бросающий getter ocrResultPopup — выключено, не throw.
     } catch (e) {
       log('[a13] enabled: ' + e?.message);
       return false;
     }
   }
-  // EW19-230: rzucajacy getStore = pusty store, nie throw w state/wn8.
   function safeStore() {
+    // EW19-230: rzucajacy getStore = pusty store, nie throw w state/wn8.
     try {
       const st = typeof d.getStore === 'function' ? d.getStore() : null;
       return st && typeof st === 'object' && !Array.isArray(st) ? st : null;
@@ -264,7 +243,6 @@ function createA13(deps) {
       return null;
     }
   }
-
   function knownTankNames() {
     try {
       return typeof d.knownTankNames === 'function' ? d.knownTankNames() || [] : [];
@@ -273,11 +251,9 @@ function createA13(deps) {
       return [];
     }
   }
-
-  // Один цикл: решение → захват → OCR → детект → предварительная запись + попап. Ошибка любого шага — честный статус, main не падает.
   async function captureOnce(nowMs) {
-    // GA20-230: абсурдный nowMs (1e308) — реальное время, не RangeError в toISOString.
-    const now =
+    // Один цикл: решение → захват → OCR → детект → предварительная запись + попап. Ошибка любого шага — честный статус, main не падает.
+    const now = // GA20-230: абсурдный nowMs (1e308) — реальное время, не RangeError в toISOString.
       typeof nowMs === 'number' &&
       Number.isFinite(nowMs) &&
       nowMs > 0 &&
@@ -363,16 +339,12 @@ function createA13(deps) {
       const captureSession = safeField(captureStore, 'session');
       const captureSessionAt = safeField(captureSession, 'startedAt');
       const curSessionAtCapture = typeof captureSessionAt === 'string' ? captureSessionAt : null;
-      // SHOT230: сначала окно игры (личные окна в кадр не попадают), экран монитора игры — только если окна игры в источниках нет (эксклюзивный полноэкранный режим); вид источника честно в статус. ПPERF230: getSources без таймаута вешал inFlight навсегда;
-      // кап 10 с + бэкофф 30 с, поздний результат игнорируется.
-      // ПDH0339D16-UK06 sweep: откат часов backoff не вешает.
+      // SHOT230: сначала окно игры (личные окна в кадр не попадают), экран монитора игры… кап 10 с + бэкофф 30 с, поздний результат игнорируется.
       if (captureTimeoutAt && now - captureTimeoutAt >= 0 && now - captureTimeoutAt < 30000) {
-        status.message = 'Захват экрана завис — пауза перед повторной попыткой.';
+        status.message = 'Захват экрана завис — пауза перед повторной попыткой.'; // ПDH0339D16-UK06 sweep: откат часов backoff не вешает.
         return { ok: false, reason: 'capture-timeout-backoff' };
       }
-      // Двухфазный захват (QG01+VA01): одно перечисление probe-размера
-      // 960px для окон/экранов на тик; полный размер — только при маркерах
-      // результата/статике, для выбранного типа источника, тот же id.
+      // Двухфазный захват (QG01+VA01): одно перечисление probe-размера 960px для окон/экранов на тик…
       const getSourcesQG = async (typesQG, thumbQG) => {
         let captureTimer = null;
         try {
@@ -397,14 +369,12 @@ function createA13(deps) {
         width: Shot230.OCR_PROBE_WIDTH,
         height: 600,
       }); // ПDH0426D16-VA01 probe-кадр сразу 960px, полный размер в бою не запрашивается
-      // ПА13-СВЕРКА230: тоггл выключили во время захвата/OCR — consent отозван: ни записи, ни попапа, ни экономики.
       if (!enabled() || gen !== stopGeneration) {
-        status.enabled = false;
+        status.enabled = false; // ПА13-СВЕРКА230: тоггл выключили во время захвата/OCR — consent отозван: ни записи, ни попапа, ни экономики.
         status.message = 'Мгновенный попап по экрану результатов выключен.';
         return { ok: false, reason: 'disabled-during-capture' };
       }
-      // Экран игры по display_id, а не первый попавшийся (ПА13 п.6).
-      const gameDisplayId = typeof d.gameDisplayId === 'function' ? d.gameDisplayId() : null;
+      const gameDisplayId = typeof d.gameDisplayId === 'function' ? d.gameDisplayId() : null; // Экран игры по display_id, а не первый попавшийся (ПА13 п.6).
       const probeWindowQG = Shot230.pickGameWindowSource(probeSourcesQG);
       const windowSrc = probeWindowQG; // ПDH0426D16-VA01
       const src = probeWindowQG || A13.pickCaptureSource(probeSourcesQG, gameDisplayId); // ПDH0426D16-VA01
@@ -418,10 +388,8 @@ function createA13(deps) {
       }
       status.sourceKind = windowSrc ? 'window' : 'screen';
       status.lastCaptureAt = new Date(now).toISOString();
-      // Неизменный кадр не гоняем через OCR каждые 5 с: подпись по сэмплу bitmap дешевле распознавания на порядки, мгновенность попапа не страдает — экран результатов отличается от боя.
-      const bitmap = typeof src.thumbnail.toBitmap === 'function' ? src.thumbnail.toBitmap() : null;
-      // SHOT230: чёрный/пустой/однотонный кадр — честный отказ до OCR.
-      const quality = Shot230.frameQuality(bitmap);
+      const bitmap = typeof src.thumbnail.toBitmap === 'function' ? src.thumbnail.toBitmap() : null; // Неизменный кадр не гоняем через OCR каждые 5 с: подпись по сэмплу bitmap дешевле распознавания на порядки, мгновенность попапа не страдает — экран результатов отличается от боя.
+      const quality = Shot230.frameQuality(bitmap); // SHOT230: чёрный/пустой/однотонный кадр — честный отказ до OCR.
       if (!quality.ok) {
         status.lastCaptureOk = false;
         status.message = quality.message;
@@ -437,9 +405,8 @@ function createA13(deps) {
         return { ok: false, reason: 'unchanged-frame' };
       }
       if (staticFullCheck) probeMissFullChecked = true;
-      // SPEED230 probe-гейт: уменьшенный кадр 960px JPEG распознаётся первым; full OCR 1920 PNG — только при маркерах результата. Боевой кадр (меняется каждый опрос) full OCR не гоняет, опрос 2с не грузит игру. Нет resize у источника — сразу full, как
-      // раньше. Промах probe по статичному кадру страхует staticFullCheck.
-      const thumb = src.thumbnail;
+      // SPEED230 probe-гейт: уменьшенный кадр 960px JPEG распознаётся первым; full OCR 1920 PNG…
+      const thumb = src.thumbnail; // раньше. Промах probe по статичному кадру страхует staticFullCheck.
       const thumbWidth = typeof thumb.getSize === 'function' ? thumb.getSize()?.width : null;
       let probeParsed = null; // П26DX-230 TL06
       const forcedFullCheck = probeMissCount >= 3 && now - lastForcedFullAt >= 60000;
@@ -497,22 +464,16 @@ function createA13(deps) {
           resetProbeBackoffVA(); // ПDH0426D16-VA01 маркеры результата сбрасывают серию
         }
         if (!Shot230.probeLooksLikeResult(probe?.text)) {
-          // П29PV29-PV10: близкий промах (2 маркера из 3) на меняющемся
-          // кадре — счётчик к принудительному full, не вечный probe.
+          // П29PV29-PV10: близкий промах (2 маркера из 3) на меняющемся кадре — счётчик к принудительному full, не вечный probe.
           if (Shot230.probeMarkerScore(probe?.text) >= 2) {
             probeMissCount += 1;
           } else {
             probeMissCount = 0;
           }
-          // EY05-230: пустой/короткий probe на статичном кадре — тоже
-          // промах probe: подпись ставим всегда, иначе staticFullCheck
-          // никогда не срабатывал и full OCR статичного экрана
-          // результатов не запускался, пока кадр не изменится.
-          lastFrameSignature = sig;
+          lastFrameSignature = sig; // EY05-230: пустой/короткий probe на статичном кадре — тоже промах probe: подпись ставим всегда…
           probeMissSig = sig;
           probeMissFullChecked = false;
-          // DH0644-VK08: содержательный кадр не результата (ангар) после
-          // записанного боя — свидетельство смены экрана между боями.
+          // DH0644-VK08: содержательный кадр не результата (ангар) после записанного боя — свидетельство смены экрана между боями.
           /* DH0846D16-ZN03: транзиентный кадр того же экрана (OCR-глитч,
              оверлей чата) в первые 2 минуты после записи ангаром не
              считается: новый бой физически не успевает пройти, дедуп
@@ -532,8 +493,8 @@ function createA13(deps) {
       }
       let fullSrcVA = src; // ПDH0426D16-VA01
       if (!probeIsFullVA) {
-        // ПDH0426D16-VA01 полное перечисление только при маркерах результата/статике/forced, не в бою
         const fullSourcesVA = await fetchSourcesVA(
+          // ПDH0426D16-VA01 полное перечисление только при маркерах результата/статике/forced, не в бою
           [windowSrc ? 'window' : 'screen'],
           fullSizeVA || d.thumbnailSize(),
         ); // ПDH0426D16-VA01
@@ -564,18 +525,11 @@ function createA13(deps) {
       }
       const ocr = await d.ocrRecognizeText(tmpPath);
       if (!enabled() || gen !== stopGeneration) {
-        // GR16-230
-        status.enabled = false;
+        status.enabled = false; // GR16-230
         status.message = 'Мгновенный попап по экрану результатов выключен.';
         return { ok: false, reason: 'disabled-during-ocr' };
       }
-      // П29PV29-PV09: подпись кадра НЕ фиксируем до проверок paramsOk/
-      // парсинга/консенсуса/уверенности цифр: transient-отказ не
-      // блокирует повторный full OCR того же статичного экрана.
-      // SHOT230: уверенность OCR реально доходит до гейта записи
-      // (раньше не передавалась — low-confidence становился записью);
-      // сбой параметров OCR — честный отказ, текст мог быть с чужим
-      // whitelist.
+      // П29PV29-PV09: подпись кадра НЕ фиксируем до проверок paramsOk/ парсинга/консенсуса/уверенности цифр: transient-отказ не блокирует повторный full OCR того же статичного экрана. SHOT230: уверенность OCR реально доходит до гейта записи (раньше не передавалась — low-confidence становился записью); сбой параметров OCR — честный отказ, текст мог быть с чужим whitelist.
       if (ocr && ocr.paramsOk === false) {
         status.lastCaptureOk = false;
         status.message = 'OCR не применил параметры распознавания — запись не делаем.';
@@ -586,10 +540,7 @@ function createA13(deps) {
         ocrConfidence: ocr ? ocr.confidence : null,
       });
       if (!parsed.isResult) {
-        // П29PV29-PV09/PV10: full после промаха probe честно проверил
-        // кадр — подпись фиксируем и счётчик промахов сбрасываем с
-        // кулдауном; probe видел результат, а full нет — transient,
-        // подпись не фиксируем, следующий опрос повторит full.
+        // П29PV29-PV09/PV10: full после промаха probe честно проверил кадр…
         if (staticFullCheck || forcedFullCheck || !canProbe) {
           if (ocr && typeof ocr.text === 'string' && ocr.text.trim().length >= 10)
             lastFrameSignature = sig;
@@ -604,9 +555,7 @@ function createA13(deps) {
         noteProbeMissVA(now); // ПDH0426D16-VA01
         return { ok: false, reason: 'not-result', parsed: parsed };
       }
-      // П26DX-230 (TL06): consensusNumbers реально в потоке — probe и
-      // full одного Tesseract сверяются по числовым полям; спор полей
-      // честно в статус, запись — по full-кадру, high не фабрикуется.
+      // П26DX-230 (TL06): consensusNumbers реально в потоке — probe и full одного Tesseract сверяются по числовым полям; спор полей честно в статус, запись — по full-кадру, high не фабрикуется.
       if (probeParsed?.isResult) {
         const fieldsOf = (x) => ({
           damage: x.damage,
@@ -638,7 +587,49 @@ function createA13(deps) {
             ? x.tank
                 .trim()
                 .toLowerCase()
-                .replace(/[а-яёіїєґ]/g, (c) => TANK_TRANSLIT[c] ?? c)
+                .replace(
+                  /[а-яёіїєґ]/g,
+                  (c) =>
+                    ({
+                      а: 'a',
+                      б: 'b',
+                      в: 'v',
+                      г: 'g',
+                      д: 'd',
+                      е: 'e',
+                      ё: 'e',
+                      ж: 'zh',
+                      з: 'z',
+                      и: 'i',
+                      й: 'y',
+                      к: 'k',
+                      л: 'l',
+                      м: 'm',
+                      н: 'n',
+                      о: 'o',
+                      п: 'p',
+                      р: 'r',
+                      с: 's',
+                      т: 't',
+                      у: 'u',
+                      ф: 'f',
+                      х: 'kh',
+                      ц: 'ts',
+                      ч: 'ch',
+                      ш: 'sh',
+                      щ: 'shch',
+                      ъ: '',
+                      ы: 'y',
+                      ь: '',
+                      э: 'e',
+                      ю: 'yu',
+                      я: 'ya',
+                      і: 'i',
+                      ї: 'yi',
+                      є: 'ye',
+                      ґ: 'g',
+                    })[c] ?? c,
+                )
                 .replace(/(?<![\p{L}\d])obekt(?![\p{L}\d])/gu, 'object')
                 .replace(/(?<![\p{L}\d])ob(?=[\s\-_.()/_]*\d)/gu, 'obj')
                 .replace(/[\s\-_.()[\]]+/g, '')
@@ -650,9 +641,7 @@ function createA13(deps) {
       } else {
         status.ocrConsensusConflicts = [];
       }
-      // DH0644-VK05 (остаток TL06): спор probe и full по цифре — не
-      // запись/экономика/попап как факт: два чтения одного экрана
-      // разошлись, честный отказ, итог покажет API.
+      // DH0644-VK05 (остаток TL06): спор probe и full по цифре — не запись/экономика/попап как факт: два чтения одного экрана разошлись, честный отказ, итог покажет API.
       if (status.ocrConsensusConflicts.length) {
         status.lastCaptureOk = false;
         status.message =
@@ -661,8 +650,7 @@ function createA13(deps) {
           ') — запись не делаем, итог покажет API.';
         return { ok: false, reason: 'ocr-consensus-conflict', parsed: parsed };
       }
-      // DH0644-VK04: уверенность именно слов-цифр доходит до гейта:
-      // подписи уверенные, а цифры нет — число фактом не становится.
+      // DH0644-VK04: уверенность именно слов-цифр доходит до гейта: подписи уверенные, а цифры нет — число фактом не становится.
       const digitConf = A13.digitWordConfidence(parsed, ocr?.words);
       if (digitConf != null && digitConf < A13.OCR_CONFIDENCE_THRESHOLD) {
         status.lastCaptureOk = false;
@@ -671,25 +659,59 @@ function createA13(deps) {
       }
       const fp = A13.preliminaryFingerprint(parsed);
       const store = d.getStore();
-      // ПА13-СВЕРКА230: тот же бой после cooldown (кадр изменился от
-      // анимации/курсора) не записывается вторым: дедуп по fingerprint
-      // последней записи + времени, окно — TTL предварительной записи.
-      // Другой бой между ними (иной fingerprint последней записи) дедуп
-      // не блокирует; после рестарта работает по сохранённой записи.
+      // ПА13-СВЕРКА230: тот же бой после cooldown (кадр изменился от анимации/курсора) не записывается вторым: дедуп по fingerprint последней записи + времени, окно — TTL предварительной записи. Другой бой между ними (иной fingerprint последней записи) дедуп не блокирует; после рестарта работает по сохранённой записи.
       const prevList = Array.isArray(store.preliminaryBattles) ? store.preliminaryBattles : [];
-      // AO52: экран результатов может висеть дольше TTL; точный
-      // fingerprint (с кредитами до единицы) — тот же бой и через 31 мин.
+      // AO52: экран результатов может висеть дольше TTL; точный fingerprint (с кредитами до единицы) — тот же бой и через 31 мин.
       const dupWindowMs = 30 * 60 * 1000; /* П26EF-UK04 окно того же экрана, не 12 часов */
-      // DH1504-IY07: дедуп по fingerprint всех записей окна TTL, а не
-      // только последней: экран A после B — тот же бой, не третий.
-      // П25CS-QH04: ядро отпечатка без кредитов/танка; известный
-      // конфликт этих полей — другой бой, неизвестное поле — тот же.
+      // DH1504-IY07: дедуп по fingerprint всех записей окна TTL, а не только последней: экран A после B — тот же бой, не третий. П25CS-QH04: ядро отпечатка без кредитов/танка; известный конфликт этих полей — другой бой, неизвестное поле — тот же.
       const tankNorm = (v) =>
         typeof v === 'string' && v.trim()
           ? v
               .trim()
               .toLowerCase()
-              .replace(/[а-яёіїєґ]/g, (c) => TANK_TRANSLIT[c] ?? c)
+              .replace(
+                /[а-яёіїєґ]/g,
+                (c) =>
+                  ({
+                    а: 'a',
+                    б: 'b',
+                    в: 'v',
+                    г: 'g',
+                    д: 'd',
+                    е: 'e',
+                    ё: 'e',
+                    ж: 'zh',
+                    з: 'z',
+                    и: 'i',
+                    й: 'y',
+                    к: 'k',
+                    л: 'l',
+                    м: 'm',
+                    н: 'n',
+                    о: 'o',
+                    п: 'p',
+                    р: 'r',
+                    с: 's',
+                    т: 't',
+                    у: 'u',
+                    ф: 'f',
+                    х: 'kh',
+                    ц: 'ts',
+                    ч: 'ch',
+                    ш: 'sh',
+                    щ: 'shch',
+                    ъ: '',
+                    ы: 'y',
+                    ь: '',
+                    э: 'e',
+                    ю: 'yu',
+                    я: 'ya',
+                    і: 'i',
+                    ї: 'yi',
+                    є: 'ye',
+                    ґ: 'g',
+                  })[c] ?? c,
+              )
               .replace(/(?<![\p{L}\d])obekt(?![\p{L}\d])/gu, 'object')
               .replace(/(?<![\p{L}\d])ob(?=[\s\-_.()/_]*\d)/gu, 'obj')
               .replace(/[\s\-_.()[\]]+/g, '')
@@ -705,8 +727,7 @@ function createA13(deps) {
               .trim()
               .replace(/^0+(?=\d)/, '')
           : null; // П25DE-RL07
-      // П26DX-230 (TM01): сверка владельца кадра перед записью.
-      const curRegionNow =
+      const curRegionNow = // П26DX-230 (TM01): сверка владельца кадра перед записью.
         store.account && typeof store.account.region === 'string'
           ? store.account.region.trim().toLowerCase().replace(/^com$/, 'na') /* П26EF-UK05 */
           : null;
@@ -723,9 +744,7 @@ function createA13(deps) {
           'Аккаунт или сессия сменились во время распознавания — бой не записан, итог покажет API.';
         return { ok: false, reason: 'account-changed-during-ocr' };
       }
-      // П29QY29-QY01/QY02: владелец записи доказуем до записи: битый
-      // account_id не становится NaN/округлённым, уверенный чужой ник
-      // экрана не пишется своему аккаунту (экономика/тост — тоже нет).
+      // П29QY29-QY01/QY02: владелец записи доказуем до записи: битый account_id не становится NaN/округлённым, уверенный чужой ник экрана не пишется своему аккаунту (экономика/тост — тоже нет).
       const strictAccountId = curAccount ? normalizeId(curAccount) : null;
       if (curAccount && strictAccountId == null) {
         status.lastCaptureOk = false;
@@ -758,8 +777,7 @@ function createA13(deps) {
           }
         }
         if (!compat(e.credits, e.tank)) return false;
-        // П28KV28-KX02: медали совместимости — по группам ru/en/uk, не по написанию.
-        const medalKey = (x) => A13.canonicalMedalGroup(String(x));
+        const medalKey = (x) => A13.canonicalMedalGroup(String(x)); // П28KV28-KX02: медали совместимости — по группам ru/en/uk, не по написанию.
         const medalsE = Array.isArray(e.medals) ? e.medals.map(medalKey) : [];
         const medalsP = Array.isArray(parsed.medals) ? parsed.medals.map(medalKey) : [];
         const subset = (xs, ys) => xs.every((x) => ys.includes(x));
@@ -783,8 +801,7 @@ function createA13(deps) {
           .replace(/^0+(?=\d)/, '') === curAccount &&
         canonRegion(region) === curRegionNow; // ПDH0426D16-UZ04 владелец доказан только парой id+регион
       const sameAsPrev =
-        // DH0644-VK08: промежуточный ангар между одинаковыми цифрами —
-        // другой бой, дедуп того же экрана не применяется.
+        // DH0644-VK08: промежуточный ангар между одинаковыми цифрами — другой бой, дедуп того же экрана не применяется.
         !sawNonResultSinceSuccess &&
         fp != null &&
         ((fp === lastFingerprint &&
@@ -809,10 +826,7 @@ function createA13(deps) {
         status.message = 'Тот же экран результатов — повторно не записываем.';
         return { ok: false, reason: 'duplicate' };
       }
-      // ПH34-230: штамп записи — не раньше реального момента захвата:
-      // инжектированный/уехавший назад clock (now=1970 в тестах, битые
-      // часы) не хоронит бой в прошлом и не отменяет запись целиком;
-      // дедуп/cooldown при этом считаются по now, как раньше.
+      // ПH34-230: штамп записи — не раньше реального момента захвата: инжектированный/уехавший назад clock (now=1970 в тестах, битые часы) не хоронит бой в прошлом и не отменяет запись целиком; дедуп/cooldown при этом считаются по now, как раньше.
       const entry = A13.buildPreliminaryEntry(
         parsed,
         new Date(
@@ -853,14 +867,11 @@ function createA13(deps) {
         (status.sourceKind === 'window' ? 'окна игры' : 'экрана игры') +
         ' снят и распознан локально, попап показан предварительно.'; /* П26EF-UK06 */
       frameDeleteClaim = true;
-      // ПDJ3-230: сначала save, потом экономика — throw save не
-      // считает экономику за несохранённый бой; список откатывается.
+      // ПDJ3-230: сначала save, потом экономика — throw save не считает экономику за несохранённый бой; список откатывается.
       try {
         d.saveStore();
       } catch (e) {
-        // П28JP-KA06: несохранённый бой не оставляет флаг/время успеха,
-        // свидетельство ангара и дедуп прежнего боя восстанавливаются.
-        store.preliminaryBattles = prevPreliminary;
+        store.preliminaryBattles = prevPreliminary; // П28JP-KA06: несохранённый бой не оставляет флаг/время успеха, свидетельство ангара и дедуп прежнего боя восстанавливаются.
         lastSuccessAt = prevCaptureState.lastSuccessAt;
         sawNonResultSinceSuccess = prevCaptureState.sawNonResultSinceSuccess;
         lastFingerprint = prevCaptureState.lastFingerprint;
@@ -873,8 +884,7 @@ function createA13(deps) {
         lastFrameSignature = null; // retry того же кадра после save-fail
         throw e;
       }
-      // Экономика П6: кредиты/опыт с экрана — предварительная запись
-      // экономики, официальную статистику не трогает.
+      // Экономика П6: кредиты/опыт с экрана — предварительная запись экономики, официальную статистику не трогает.
       if (entry.credits != null && typeof d.addEconomyEntry === 'function') {
         try {
           d.addEconomyEntry(entry);
@@ -883,8 +893,7 @@ function createA13(deps) {
           log('[a13] economy: ' + e?.message);
         }
       }
-      // ПCG7-230: сбой broadcast после сохранения не отменяет успешный
-      // захват и тост.
+      // ПCG7-230: сбой broadcast после сохранения не отменяет успешный захват и тост.
       try {
         d.broadcast();
       } catch (e) {
@@ -924,8 +933,7 @@ function createA13(deps) {
       }
       return { ok: true, entry: entry };
     } catch (e) {
-      // П23S-BE05: ошибка записи кадра называется честно, с подсказкой
-      // про диск/права, а не «ошибкой распознавания».
+      // П23S-BE05: ошибка записи кадра называется честно, с подсказкой про диск/права, а не «ошибкой распознавания».
       if (e?.frameWrite) {
         const code = e.code || 'IO';
         status.message =
@@ -959,7 +967,6 @@ function createA13(deps) {
       }
     }
   }
-
   function syncTimer() {
     const on = enabled();
     if (on && !timer) {
@@ -968,8 +975,7 @@ function createA13(deps) {
       }, A13.CAPTURE_INTERVAL_MS);
       if (timer.unref) timer.unref();
       status.message = 'Ждём экран результатов боя (игра должна быть запущена).';
-      // SPEED230: воркер греется при включении, не на первом бое.
-      // Выключено — сюда не попадаем, прогревов ноль.
+      // SPEED230: воркер греется при включении, не на первом бое. Выключено — сюда не попадаем, прогревов ноль.
       if (typeof d.warmOcr === 'function') {
         try {
           const w = d.warmOcr();
@@ -991,10 +997,8 @@ function createA13(deps) {
     timer = null;
     status.enabled = false;
   }
-
   function applySettings(s) {
-    // ПCV7-230: null/битый store — честный отказ, не throw.
-    const store = safeStore();
+    const store = safeStore(); // ПCV7-230: null/битый store — честный отказ, не throw.
     if (!store) return false;
     try {
       if (!store.settings || typeof store.settings !== 'object' || Array.isArray(store.settings))
@@ -1003,9 +1007,7 @@ function createA13(deps) {
       log('[a13] applySettings store: ' + e?.message);
       return false;
     }
-    // GA19/JC27-230: каждое поле читается один раз и безопасно —
-    // getter false->строка не записывает не-boolean, бросающий
-    // getter — отсутствующее поле, не throw.
+    // GA19/JC27-230: каждое поле читается один раз и безопасно — getter false->строка не записывает не-boolean, бросающий getter — отсутствующее поле, не throw.
     const get = (k) => {
       try {
         return s && typeof s === 'object' ? s[k] : undefined;
@@ -1029,7 +1031,6 @@ function createA13(deps) {
       store.settings.onboardingStarted = snap.onboardingStarted;
     return true;
   }
-
   const core = createA13MainCore({
     d: d,
     log: log,
@@ -1039,7 +1040,6 @@ function createA13(deps) {
     enabled: enabled,
     safeStore: safeStore,
   });
-
   return {
     captureOnce: captureOnce,
     diagnosticSnapshot: core.diagnosticSnapshot,

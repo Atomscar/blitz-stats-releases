@@ -56,7 +56,51 @@ test('ПME11: expectedOutFile версионный, verifyArtifact ловит о
     Buffer.alloc(51 * 1024 * 1024, 0x41),
   ); /* DH2026D16-ZIG04 пол артефакта >50 МБ */
   assert.throws(() => verifyArtifact(file, Date.now() - 1000), /не PE-exe/);
-  const pe = makePeVersionBuffer({ size: 51 * 1024 * 1024 }); /* DH2026D16-ZIG04 */
+  const pe = Buffer.alloc(51 * 1024 * 1024); /* DH2026D16-ZIG04 */
+  pe[0] = 0x4d;
+  pe[1] = 0x5a; // MZ
+  pe.writeUInt32LE(0x80, 0x3c);
+  pe.write('PE\0\0', 0x80, 'latin1');
+  // DH1519-JD06: версия — настоящий RT_VERSION ресурс, не подстрока.
+  pe.writeUInt16LE(1, 0x80 + 6); // одна секция
+  pe.writeUInt16LE(240, 0x80 + 20); // размер optional header PE32+
+  const opt = 0x80 + 24;
+  pe.writeUInt16LE(0x20b, opt);
+  pe.writeUInt32LE(0x1000, opt + 112 + 16); // data directory ресурсов
+  pe.writeUInt32LE(0x200, opt + 112 + 20);
+  const sect = opt + 240;
+  pe.writeUInt32LE(0x200, sect + 8);
+  pe.writeUInt32LE(0x1000, sect + 12);
+  pe.writeUInt32LE(0x200, sect + 16);
+  pe.writeUInt32LE(0x400, sect + 20);
+  const resDir = (off, name, target) => {
+    pe.writeUInt16LE(1, off + 14);
+    pe.writeUInt32LE(name, off + 16);
+    pe.writeUInt32LE(target, off + 20);
+  };
+  resDir(0x400, 16, 0x80000018); // RT_VERSION
+  resDir(0x418, 1, 0x80000030);
+  resDir(0x430, 0x409, 0x48);
+  // Ф56P: заголовок + VS_VERSION_INFO, как Electron/resedit.
+  const parts = [Buffer.alloc(6), Buffer.from('VS_VERSION_INFO\0', 'utf16le')];
+  let len = parts[0].length + parts[1].length;
+  for (const key of ['FileVersion', 'ProductVersion']) {
+    const kb = Buffer.from(key + '\0', 'utf16le');
+    parts.push(kb);
+    len += kb.length;
+    const pad = (4 - (len % 4)) % 4;
+    if (pad) parts.push(Buffer.alloc(pad));
+    len += pad;
+    const vb = Buffer.from('2.3.0.0\0', 'utf16le');
+    parts.push(vb);
+    len += vb.length;
+  }
+  const versionData = Buffer.concat(parts);
+  versionData.writeUInt16LE(versionData.length, 0);
+  versionData.writeUInt16LE(0x34, 2);
+  versionData.copy(pe, 0x500);
+  pe.writeUInt32LE(0x1100, 0x448);
+  pe.writeUInt32LE(versionData.length, 0x44c);
   fs.writeFileSync(file, pe);
   assert.throws(() => verifyArtifact(file, Date.now() - 1000, '9.9.9'), /не несёт версию/);
   const old = Date.now() - 60_000;
@@ -78,22 +122,27 @@ test('Ф56O: штатные dll Electron 45 зелёные, чужой dll и п
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'makensis-top-'));
   const dist = path.join(dir, 'dist', 'win-unpacked');
   fs.mkdirSync(dist, { recursive: true });
-  const pe64 = makePeVersionBuffer({ machine: 0x8664 });
-  fs.writeFileSync(path.join(dist, 'Blitz Stats_wer.dll'), pe64);
-  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), pe64);
+  const pe = (machine) => {
+    const buf = Buffer.alloc(4096);
+    buf[0] = 0x4d;
+    buf[1] = 0x5a;
+    buf.writeUInt32LE(0x80, 0x3c);
+    buf.write('PE\0\0', 0x80, 'latin1');
+    buf.writeUInt16LE(machine, 0x84);
+    return buf;
+  };
+  fs.writeFileSync(path.join(dist, 'Blitz Stats_wer.dll'), pe(0x8664));
+  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), pe(0x8664));
   assert.deepEqual(checkDistTopLevel(dir).shipped.sort(), [
     'Blitz Stats_wer.dll',
     'dxcompiler.dll',
   ]);
-  // Чужой dll даже с валидным PE — посторонний, красный поименно.
-  fs.writeFileSync(path.join(dist, 'evil.dll'), pe64);
+  fs.writeFileSync(path.join(dist, 'evil.dll'), pe(0x8664));
   assert.throws(() => checkDistTopLevel(dir), /посторонние файлы.*evil\.dll/);
   fs.rmSync(path.join(dist, 'evil.dll'));
-  // Известное имя с мусором внутри — не доказательство происхождения.
   fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), 'не PE');
   assert.throws(() => checkDistTopLevel(dir), /не PE x64: dxcompiler\.dll/);
-  // x86-подмена штатной dll тоже красная.
-  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), makePeVersionBuffer({ machine: 0x14c }));
+  fs.writeFileSync(path.join(dist, 'dxcompiler.dll'), pe(0x14c));
   assert.throws(() => checkDistTopLevel(dir), /не PE x64: dxcompiler\.dll/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

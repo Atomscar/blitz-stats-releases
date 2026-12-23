@@ -1,5 +1,5 @@
-// replay-parser-core2.js — 2.3.0, распил порция 1 replay-parser.js ради ratchet: справочники карт/режимов, очистка строк, CRC32/ZIP, pickle-glue, protobuf- примитивы и капы, teamDamage/sanitizeMeta/resultRu вынесены
-// дословно, без изменения поведения. UMD как родитель: в браузере
+// replay-parser-core2.js — 2.3.0, распил порция 1 replay-parser.js (1353 строки, факт выше baseline 1336) ради ratchet: справочники
+// карт/режимов, очистка строк, CRC32/ZIP, pickle-glue, protobuf- примитивы и капы, teamDamage/sanitizeMeta/resultRu вынесены дословно, без изменения поведения. UMD как родитель: в браузере
 // грузится ПЕРЕД replay-parser.js (root.BlitzReplayParserCore2),
 // в Node replay-parser.js требует его сам; публичный API и порядок
 // ключей родителя прежние, реэкспорт теми же ссылками (===).
@@ -22,15 +22,13 @@
       '54|Уравнитель',
   );
   var TEAM_NAMES = { 1: 'Команда 1', 2: 'Команда 2' };
-  // Справочники неизменяемы: потребитель не должен отравлять парсер
-  // глобально (экспортируются копии, см. return внизу).
+  // Справочники неизменяемы: потребитель не должен отравлять парсер глобально (экспортируются копии, см. return внизу).
   [MAPS, ROOM_TYPES, TEAM_NAMES].forEach(Object.freeze);
   // Санитизация строк из реплея (ник/клан/имя файла): управляющие и
   // bidi-символы вырезаются (log/UI injection), обрезка — по кодовым
   // точкам, чтобы не разрезать суррогатную пару.
   function cleanStr(s, max) {
-    // KI06-230: без max — кап 1024, а не безлимит; битый max
-    // (NaN/отрицательный/не-целый) — null, не «без капа»/slice(-1).
+    // KI06-230: без max — кап 1024, а не безлимит; битый max (NaN/отрицательный/не-целый) — null, не «без капа»/slice(-1).
     if (max === undefined) max = 1024;
     if (!Number.isInteger(max) || max < 0) return null;
     if (typeof s !== 'string') return null;
@@ -58,8 +56,7 @@
     return cps.slice(0, max).join('') || null;
   }
   function mapName(mapId, metaMapName) {
-    // KI09-230: NaN/отрицательный/дробный id — не «Карта #NaN», а null
-    // (имя из meta при этом всё ещё честный fallback).
+    // KI09-230: NaN/отрицательный/дробный id — не «Карта #NaN», а null (имя из meta при этом всё ещё честный fallback).
     var validId = Number.isInteger(mapId) && mapId > 0 && mapId <= 100000; // C-230: карта 0 — нет карты
     if (validId && Object.hasOwn(MAPS, mapId)) return MAPS[mapId]; // JR10
     if (metaMapName) return prettifyName(metaMapName);
@@ -97,8 +94,7 @@
   })();
   var nativeCrc32 = null;
   try {
-    // ПРЕП-СКОРОСТЬ230: native zlib.crc32 (Node>=20.15/Electron) в
-    // разы быстрее JS-цикла по мегабайтам data.wotreplay.
+    // ПРЕП-СКОРОСТЬ230: native zlib.crc32 (Node>=20.15/Electron) в разы быстрее JS-цикла по мегабайтам data.wotreplay.
     if (typeof require === 'function') nativeCrc32 = require('node:zlib').crc32 || null;
   } catch (_e) {
     nativeCrc32 = null;
@@ -213,8 +209,7 @@
   // data.wotreplay на 100 МБ не должен стоить секунду CPU и RAM, а битый
   // deflate в посторонней записи — убивать импорт battle_results.dat.
   async function readZip(buf, opts) {
-    // AU15: only строкой — одно имя, а не Set её символов.
-    // DM30-230: only числом/объектом — bad-zip, не сырой TypeError.
+    // AU15: only строкой — одно имя, а не Set её символов. DM30-230: only числом/объектом — bad-zip, не сырой TypeError.
     if (
       opts &&
       opts.only != null &&
@@ -629,8 +624,7 @@
     return asIntRange(v, 0, 100000000);
   }
   function asId(v) {
-    // account_id точнее 2^53 не округляем молча (коллизия join):
-    // безопасный диапазон — числом, дальше — точной строкой.
+    // account_id точнее 2^53 не округляем молча (коллизия join): безопасный диапазон — числом, дальше — точной строкой.
     var b = asSigned(v);
     if (b == null || b <= 0n) return null;
     return b <= 9007199254740991n ? Number(b) : String(b);
@@ -650,8 +644,7 @@
     100000, 10000000, 1000000, 10000, 10000, 64,
   ];
   function teamDamage(players, team) {
-    // KI08-230: NaN/строка/отрицательный/абсурдный урон — null
-    // (неизвестно), не NaN/'05'/-5 как факт боя.
+    // KI08-230: NaN/строка/отрицательный/абсурдный урон — null (неизвестно), не NaN/'05'/-5 как факт боя.
     if (!Array.isArray(players)) return null;
     var rows = players.filter((p) => p && p.team === team);
     var bad = (d) => typeof d !== 'number' || !Number.isFinite(d) || d < 0 || d > CAP_DAMAGE;
@@ -684,8 +677,7 @@
         raw.battleDuration <= 3600
           ? Math.floor(raw.battleDuration)
           : null,
-      // KI05-230: время боя — только правдоподобный диапазон
-      // 2014..2100 в секундах или миллисекундах, не -1e15/1e308.
+      // KI05-230: время боя — только правдоподобный диапазон 2014..2100 в секундах или миллисекундах, не -1e15/1e308.
       battleStartTime:
         typeof raw.battleStartTime === 'number' &&
         ((raw.battleStartTime >= 1388534400 && raw.battleStartTime <= 4102444800) ||

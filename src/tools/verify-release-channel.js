@@ -151,18 +151,65 @@ function isTransientNetError(e) {
 }
 function fileSink(file, hash) {
   const out = fs.createWriteStream(file);
+  // QC 23 Dec 2026 12:04 CET: ожидание drain только по drain без
+  // отклонения по ошибке/закрытию потока превращало ошибку записи
+  // (полный диск, блокировка, обрыв) в тихий выход процесса с нулём
+  // без проверки Portable и Repair — ложно-зелёный гейт канала.
+  // Каждое ожидание потока отклоняется поименно по error и close.
+  let streamError = null;
+  let finished = false;
+  const closedError = () =>
+    streamError ||
+    new Error(`запись скачанного файла прервана: поток закрыт до завершения (${file})`);
   const done = new Promise((resolve, reject) => {
-    out.on('finish', resolve);
-    out.on('error', reject);
+    out.on('finish', () => {
+      finished = true;
+      resolve();
+    });
+    out.on('error', (e) => {
+      streamError = e;
+      reject(e);
+    });
+    out.on('close', () => {
+      if (!finished) reject(closedError());
+    });
   });
   done.catch(() => {});
   return {
     hash,
     async write(chunk) {
+      if (streamError) throw streamError;
+      if (out.destroyed || out.writableEnded) throw closedError();
       if (hash) hash.update(chunk);
-      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      if (!out.write(chunk)) {
+        await new Promise((resolve, reject) => {
+          const cleanup = () => {
+            out.removeListener('drain', onDrain);
+            out.removeListener('error', onError);
+            out.removeListener('close', onClose);
+          };
+          const onDrain = () => {
+            cleanup();
+            resolve();
+          };
+          const onError = (e) => {
+            cleanup();
+            reject(e);
+          };
+          const onClose = () => {
+            cleanup();
+            reject(closedError());
+          };
+          out.once('drain', onDrain);
+          out.once('error', onError);
+          out.once('close', onClose);
+        });
+      }
+      if (streamError) throw streamError;
     },
     async finish() {
+      if (streamError) throw streamError;
+      if (!finished && (out.destroyed || out.closed)) throw closedError();
       out.end();
       await done;
     },
@@ -1082,12 +1129,22 @@ async function main() {
             start: dataStart,
             end: dataStart + entry.compressed - 1,
           });
-          const stream = entry.method === 8 ? src.pipe(zlib.createInflateRaw()) : src;
-          for await (const part of stream) {
-            produced += part.length;
-            if (produced > entry.uncompressed)
-              throw new Error('запись больше заявленного размера: ' + entry.name);
-            crc = ZipCore.crc32(part, crc);
+          // QC 12:04 класс ожиданий потоков: pipe не пробрасывает
+          // ошибку чтения в inflate — ошибка src обязана отклонять
+          // ожидание поименно, а не висеть/ронять процесс без имени.
+          const inflate = entry.method === 8 ? zlib.createInflateRaw() : null;
+          if (inflate) src.on('error', (e) => inflate.destroy(e));
+          const stream = inflate ? src.pipe(inflate) : src;
+          try {
+            for await (const part of stream) {
+              produced += part.length;
+              if (produced > entry.uncompressed)
+                throw new Error('запись больше заявленного размера: ' + entry.name);
+              crc = ZipCore.crc32(part, crc);
+            }
+          } finally {
+            src.destroy();
+            if (inflate) inflate.destroy();
           }
           if (produced !== entry.uncompressed)
             throw new Error('размер записи не сходится: ' + entry.name);

@@ -1,181 +1,14 @@
-// main-store230.js — store: isStoreLike/assignStoreSafe/migrateStore
-// (вынесено из main-core230.js, фаза 25 BS: 749 строк/69КБ > лимитов).
-// Дословно, без изменения поведения; main-core230.js ре-экспортирует 1:1.
-// biome-ignore-all format: дословный вынос из main-core230.js.
-const { normalizeResult, looseBool } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+// main-store230.js — store: isStoreLike/assignStoreSafe/migrateStore Вынесено из main-core230.js дословно; он ре-экспортирует 1:1.
+// biome-ignore-all format: вынос из main-core230.js.
 const SettingsValidate = require('./settings-validate.js');
 const KeyLayout = require('./key-layout.js'); // П28OO28DH-OO06 ключ при загрузке тем же fixApiKey, что сохранение (модуль уже в build.files)
-// П25CF-OW02: единый источник дефолтных строк виджета живёт здесь,
-// рядом с миграцией; main-core230.js импортирует, а не держит копию
-// (распил потерял импорт и миграция схемы 0 молча падала в catch).
-function defaultWidgetRows() {
-  return [
-    { id: 'battles', on: true, sep: true },
-    { id: 'damage', on: true, sep: true },
-    { id: 'winrate', on: true, sep: false },
-    { id: 'survival', on: false, sep: false },
-    { id: 'streak', on: false, sep: false },
-    { id: 'sessionBattles', on: false, sep: false },
-    { id: 'accuracy', on: false, sep: false },
-    { id: 'frags', on: false, sep: false },
-    { id: 'lifetime', on: false, sep: false },
-    { id: 'xp', on: false, sep: false },
-    { id: 'spotted', on: false, sep: false }, { id: 'battleDamage', on: false, sep: false }, { id: 'battleAssist', on: false, sep: false }, { id: 'battleBlocked', on: false, sep: false }
-  ];
-}
-const noteSwallowedError = (e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }; // ПBF16-230
-// DH0054D17-ZLL01: метка триала одним строгим разбором с потребителем
-// licenseState (trialTsMs230/parseServerTsMs): число мс, epoch-секунды,
-// числовая строка секунд/мс и ISO с зоной — один момент; наивное время,
-// перекат календаря и мусор — NaN. Окно проверяет вызывающий.
-function trialMsZLL(v) {
-  const norm = (n) => (Number.isFinite(n) && n >= 1e9 && n < 1e11 ? n * 1000 : n);
-  if (typeof v === 'number') return norm(v);
-  if (typeof v !== 'string') return NaN;
-  const s = v.trim();
-  if (/^\d+(\.\d+)?$/.test(s)) return norm(Number(s));
-  const m = /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?([Zz]|[+-]\d{2}:?\d{2})$/.exec(s);
-  if (!m) return NaN;
-  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  const badTime = +m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59) || (m[7] !== 'Z' && m[7] !== 'z' && (+m[7].slice(-2) > 59 || +m[7].slice(1, 3) * 60 + +m[7].slice(-2) > (m[7][0] === '+' ? 840 : 720)));
-  if (d.getUTCFullYear() !== +m[1] || d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3] || badTime) return NaN;
-  return Date.parse(s.replace(' ', 'T').replace(/t(?=\d{2}:)/, 'T').replace(/z$/, 'Z'));
-}
-// BL29 + CV05/CV06/EI06-230 (web blitz-store-backup): junk и пустой
-// primary ({settings:{}} / три пустые секции) — не store, .bak побеждает;
-// слабый раздел сам не store, но с >=3 известными ключами схемы — store.
-function isStoreLike(v) { try { return isStoreLikeInnerZLA(v); } catch { return false; } } /* DH0026D17-ZLA03 бросающий геттер — не store, не throw */
-function isStoreLikeInnerZLA(v) {
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
-  const stackZT = [[v, 0]]; const seenZT = new Set();
-  while (stackZT.length) { const [nodeZT, depthZT] = stackZT.pop(); if (depthZT > 256) return false; if (!nodeZT || typeof nodeZT !== 'object' || seenZT.has(nodeZT)) continue; seenZT.add(nodeZT); if (Array.isArray(nodeZT)) for (const x of nodeZT) stackZT.push([x, depthZT + 1]); else for (const k of Object.keys(nodeZT)) stackZT.push([nodeZT[k], depthZT + 1]); } /* DH0906D16-ZT01 усечённый по глубине primary/.bak не store, хорошая копия побеждает */
-  // DH1404-HX04: паритет с web (EI07/IN16) — неправдоподобная схема
-  // (>10 при текущей 1) и settings только с чужими ключами не store:
-  // хороший .bak побеждает мусорный primary, а не наоборот.
-  const schemaNum =
-    typeof v.schemaVersion === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.schemaVersion.trim()) // DH1539-JH01 нотации числа признаются числом
-      ? Number(v.schemaVersion)
-      : v.schemaVersion;
-  if (typeof schemaNum === 'number' && (!Number.isFinite(schemaNum) || schemaNum < 0 || schemaNum > 10)) return false; /* DH1354D16-ZDQ05 */
-  const plain = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
-  const nonEmpty = (x) => (plain(x) && Object.keys(x).length > 0) || (Array.isArray(x) && x.length > 0);
-  // П24BB-MF03: канон web — известная настройка с пустым значением
-  // ({nickname:''}) сама по себе не store и не побеждает хороший .bak.
-  const meaningfulSettingValue = (x) =>
-    (typeof x === 'string' && x.trim().length > 0) ||
-    (typeof x === 'number' && Number.isFinite(x)) ||
-    typeof x === 'boolean' ||
-    (Array.isArray(x) && x.length > 0) ||
-    (plain(x) && Object.keys(x).length > 0);
-  if (
-    plain(v.settings) &&
-    Object.keys(v.settings).some(
-      (k) =>
-        meaningfulSettingValue(v.settings[k]) &&
-        (/^(theme|themeRemapMigrated227|uiTheme|uiStyle|nickname|apiKey|apiKeyEnc|aiKey|aiKeyEnc|geminiKey|geminiKeyEnc|analyticsKey|analyticsKeyEnc|obsToken|obsTokenEnc|analyticsId|region|language|languageHint|accent|colorScheme|colorblind|refreshIntervalMs|sound|soundVolume|soundTheme|animatedBg|bgFxVariant|confetti|errorReporting|diagnosticsEnabled|aiEnabled|aiProvider|aiModel|aiInstallId|ollama|betaChannel|betaChannelChoice|ageConfirmed|consentAt|consentVersion|onboardingDone|onboardingStarted|tourDone|recentNicknames|accountId|battlePopups|notifyAfterBattle|notifyUpdate|replayWatch|replayDir|sessionAutoResetHour|autostart|autostartPath|autostartExplicitOffAt|minimizeToTray|closeBehavior|autoDetectGame|autoSessionOnGameLaunch|analyticsOptIn|crashDumpConsent|discordEnabled|discordClientId|gpuSafeMode|keyStorage|obsOverlayEnabled|ocrResultPopup|questsUnlocked|speechEnabled|speechRate|uiZoom|updateDeferDuringGame|updateMeteredConnection|prevDarkUiTheme|muted|searchRegion|soundQuietHours|soundQuietFrom|soundQuietTo|tailMigrated221|closeBehaviorMigratedToExit227|achNamesMigrated222|masteryTailMigrated224|refreshIntervalMigratedTo1s227|dedupeMigrated228)$|^(widget|popup|tab|hotkey)[A-Z]/.test(
-          k,
-        ) ||
-          k === 'widgetRows' ||
-          k === 'widgetStats'),
-    )
-  )
-    return true;
-  // DH0514-AV6 + П25BN-NS05: лицензия/токен сами по себе — настоящий
-  // store только с известной формой внутри (как аккаунт и web wgAuth):
-  // мусор {x:1} с именем секции хорошую копию не побеждает, а настоящая
-  // активация веткой .bak/дефолтов не перезаписывается.
-  const knownSection = (x, fields) =>
-    plain(x) &&
-    fields.some((f) => {
-      const val = x[f];
-      return (
-        (typeof val === 'string' && val.trim().length > 0) ||
-        (typeof val === 'number' && Number.isFinite(val) && val > 0) ||
-        val === true
-      );
-    });
-  if (
-    knownSection(v.license, [
-      'key',
-      'keyEnc',
-      'keyId',
-      'activated',
-      'activatedAt',
-      'status',
-      'state',
-      'expiresAt',
-      'serverVerified',
-    ]) ||
-    knownSection(v.wgAuth, [
-      'nickname',
-      'account_id',
-      'accountId',
-      'access_token',
-      'access_tokenEnc',
-      'expires_at',
-      'expiresAt',
-      'region',
-    ])
-  )
-    return true;
-  // П24BB-MF03: аккаунт с идентичностью сам по себе настоящий store
-  // (канон web) — primary только с аккаунтом не теряется в .bak/дефолты
-  // и предыдущее поколение с аккаунтом пишется в резервную копию.
-  if (
-    plain(v.account) &&
-    ((typeof v.account.account_id === 'number' && Number.isSafeInteger(v.account.account_id) && v.account.account_id > 0) ||
-      (typeof v.account.account_id === 'string' && /^0*[1-9]\d{0,15}$/.test(v.account.account_id.trim())) /* DH0906D16-ZT02 канон id как web */ ||
-      (typeof v.account.nickname === 'string' && v.account.nickname.trim()))
-  )
-    return true;
-  // ПDH0929-WX04 (фронт GU): метка триала — доказательство настоящего
-  // store только в правдоподобном окне (2020..сейчас+12 ч, как якорь
-  // licenseState П26EC-UB04): будущая/мусорная метка одна хороший .bak
-  // не побеждает.
-  { const trialMs = trialMsZLL(v.trialStartedAt); if (Number.isFinite(trialMs) && trialMs >= Date.UTC(2020, 0, 1) && trialMs <= Date.now() + 12 * 3600000) return true; } /* DH0054D17-ZLL01 формы потребителя — доказательство store */
-  // Осмысленность секции — по форме полей, как web: мусор {x:1} в
-  // двух секциях не store; слабый раздел спасает только >=3 известных.
-  const meaningfulValue = (x) => (typeof x === 'string' && x.trim().length > 0) || (typeof x === 'number' && Number.isFinite(x) && x > 0) || x === true || (Array.isArray(x) && x.some((e) => plain(e) && Object.keys(e).length > 0)) || (plain(x) && Object.keys(x).length > 0);
-  const SECTION_FIELDS = { career: /^(nickname|accountId|account_id|totalBattles|regularBattles|ratedBattles|wins|losses|winrate|avgDamage|damageDealt|updatedAt)$/, session: /^(startedAt|baseBattles|baseDamage|baseWins|battles|damage|wins|tankId|tank)$/, tracking: /^(startedAt|nickname|accountId|account_id|rows|total|fieldsV|fieldsV2|updatedAt|hasBattles|base|baseline)$/, duo: /^(startedAt|partner|partnerInfo|accountId|account_id|me|total|updatedAt|hasBattles)$/, wgAuth: /^(nickname|account_id|accountId|expiresAt|region)$/, dailyBase: /^(day|date|battles|wins|damage|at|startedAt)$/, achievements: /^(items|count|total|updatedAt)$/, dailyGoals: /^(targetBattles|targetWinrate)$/, sessionTanksBase: /^(startedAt|tanks|battles|wins|damage)$/, customPeriod: /^(from|to)$/ }; /* DH1129D16-ZBU02 секции web */
-  const meaningfulSection = (k, x) => {
-    if (k === 'masterySnapshots' && plain(x)) return Object.entries(x).some(([date, day]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && plain(day) && Object.entries(day).some(([id, val]) => /^\d+$/.test(id) && Number.isInteger(val) && val >= 0 && val <= 4)); /* DH1106D16-ZBN01 формы web */
-    if (k === 'tankSnapshots' && plain(x)) return Object.entries(x).some(([date, day]) => /^\d{4}-\d{2}-\d{2}$/.test(date) && plain(day) && Object.entries(day).some(([id, row]) => /^\d+$/.test(id) && plain(row) && ['b', 'w', 'd'].some((f) => typeof row[f] === 'number' && Number.isFinite(row[f]) && row[f] >= 0)));
-    if (k === 'replayFeed' && Array.isArray(x)) return x.some((e) => plain(e) && ((typeof e.map === 'string' && e.map.trim() && normalizeResult(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result) != null /* ПDH2009D16-ZIA07 */) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)));
-    if (k === 'vehiclesColumns' && Array.isArray(x)) return x.some((e) => typeof e === 'string' && /^[A-Za-z]+$/.test(e)); /* DH1129D16-ZBU02 */
-    if (k === 'recentNicknames' && Array.isArray(x)) return x.some((e) => typeof e === 'string' && e.trim().length > 0);
-    if (Array.isArray(x)) return x.some((e) => plain(e) && Object.keys(e).some((f) => /^(tankId|tank_id|id|name|battles|wins|damage|winrate|at|date|target|targetBattles|targetWinrate|nickname|account_id|accountId|win|tier)$/.test(f) && meaningfulValue(e[f])));
-    if (!plain(x) || !Object.keys(x).length) return false;
-    if (SECTION_FIELDS[k]) return Object.keys(x).some((f) => SECTION_FIELDS[k].test(f) && meaningfulValue(x[f]));
-    if (['snapshots', 'serverSnapshots', 'tankSnapshots', 'masterySnapshots', 'masteryByTank'].includes(k)) return Object.values(x).some((e) => (typeof e === 'number' && Number.isFinite(e) && e > 0) || (plain(e) && Object.keys(e).some((f) => /^(battles|wins|damage|winrate|avgDamage|markOfMastery|mastery|count|at|date|tankId|id)$/.test(f) && meaningfulValue(e[f])))); /* DH1106D16-ZBN01 map-секции web */
-    if (k === 'account') return false;
-    return Object.keys(x).length > 0;
-  };
-  let meaningful = 0, known = 0, weak = 0;
-  for (const k of ['settings', 'account', 'career', 'topTanks', 'snapshots', 'serverSnapshots', 'tankSnapshots', 'masterySnapshots', 'battleHistory', 'session', 'sessionBattles', 'tracking', 'goals', 'masteryByTank', 'lastFetchAt', 'dailyBase', 'duo', 'wgAuth', 'achievements', 'watchlist', 'replayFeed', 'dailyGoals', 'celebrated', 'playlist', 'sessionArchive', 'replayArchive', 'seasonArchive', 'vehiclesColumns', 'sessionTanksBase', 'recentNicknames', 'customPeriod', 'mode', 'period', 'widgetView', 'muted', 'recentN']) { /* DH1129D16-ZBU02 STORE_KEYS web */
-    const x = v[k];
-    if (plain(x) || Array.isArray(x)) known++;
-    if (k === 'settings') continue;
-    if (k === 'mode' || k === 'period' || k === 'widgetView' || k === 'muted' || k === 'recentN') { if ((k === 'mode' && (x === 'regular' || x === 'rated')) || (k === 'period' && ['session', 'today', 'week', 'month', 'days60', 'days90', 'year', 'custom', 'all'].includes(x)) || (k === 'widgetView' && ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'].includes(x)) || (k === 'muted' && typeof x === 'boolean') || (k === 'recentN' && [50, 100, 500, 1000].includes(x))) meaningful++; continue; } /* DH1129D16-ZBU02 валидный скаляр — данные */
-    if (meaningfulSection(k, x)) meaningful++;
-    else if (nonEmpty(x)) weak++;
-    else if (k === 'lastFetchAt' && ((typeof x === 'number' && Number.isFinite(x) && x > 0) || (typeof x === 'string' && (/^\d{10,13}$/.test(x.trim()) || (/^\d{4}-\d{2}-\d{2}/.test(x.trim()) && Number.isFinite(Date.parse(x))))))) meaningful++;
-  }
-  return meaningful >= 2 || (meaningful >= 1 && known >= 3) || (weak >= 1 && known >= 3);
-}
-// ПDV3-230: слияние загруженного store без подмены прототипа:
-// __proto__/constructor/prototype из JSON не назначаются, settings
-// мержится поверх свежих дефолтов (старый профиль без новых ключей
-// не затирает дефолты целиком — DV13).
+const { defaultWidgetRows, noteSwallowedError, trialMsZLL, isStoreLike } = require('./main-store-core230.js'); // распил 2.3.4 под baseline, реэкспорт в module.exports ниже
+// ПDV3-230: слияние загруженного store без подмены прототипа: __proto__/constructor/prototype из JSON не назначаются, settings мержится поверх свежих дефолтов (старый профиль без новых ключей не затирает дефолты целиком — DV13).
 function assignStoreSafe(target, src) {
   if (!src || typeof src !== 'object') return target;
-  // AC: глубокая чистка __proto__/constructor/prototype на любой глубине
-  // (вложенный заражал клоны career), кап глубины от циклических графов.
-  // DH0514-AV5: глубина до 256 сохраняется целиком (цикл — null по
-  // пути, не по глубине); сверх — честный маркер усечения и запись в
-  // storeLoadWarnings, а не молчаливый null, закреплённый checksum.
+  // AC: глубокая чистка __proto__/constructor/prototype на любой глубине (вложенный заражал клоны career), кап глубины от циклических графов. DH0514-AV5: глубина до 256 сохраняется целиком (цикл — null по пути, не по глубине); сверх — честный …
   const warn = (msg) => {
-    // Имя гигантского ключа не раздувает карантин и предупреждения:
-    // хранится только обрезанная форма.
+    // Имя гигантского ключа не раздувает карантин и предупреждения: хранится только обрезанная форма.
     const short = String(msg).length > 256 ? String(msg).slice(0, 253) + '...' : String(msg);
     if (!Array.isArray(target.storeLoadWarnings)) target.storeLoadWarnings = [];
     if (target.storeLoadWarnings.length < 20 && !target.storeLoadWarnings.includes(short)) target.storeLoadWarnings.push(short);
@@ -201,9 +34,8 @@ function assignStoreSafe(target, src) {
     seen.delete(v);
     return out;
   };
-  const SECTION_CAPS = { settings: 524288, session: 524288, account: 262144, career: 1048576, dailyBase: 65536, dailyGoals: 16384, wgAuth: 131072, license: 131072, tracking: 2097152, goals: 262144, celebrated: 131072, masteryByTank: 524288, achMeta: 2097152, achievements: 1048576, achSections: 131072, encycloInfo: 65536, clanStats: 524288, medalsFull: 1048576, aiCoach: 262144, averagesMeta: 65536, averagesCache: 2097152, watchlist: 65536, recentNicks: 65536, sessionBattles: 524288, topTanks: 1048576, wgFieldWatch: 524288, replayStreamSources: 524288, crashDumpsSentAt: 65536, snapshots: 1048576, battleHistory: 2097152, replayFeed: 1048576, sessionArchive: 1048576, seasonArchive: 1048576, replayArchive: 1048576, replayQuarantine: 524288, tankSnapshots: 2097152, masterySnapshots: 1048576, snapshotsByAccount: 2097152, serverSnapshots: 2097152, preliminaryBattles: 524288, expectedSamples: 524288, careerFloorByAccount: 524288 }; /* DH0026D17-ZLA01 */ // П23BU-GL06 + П28MN28-MN04 капы всех известных тяжёлых секций
-  // DH1539-JH03: служебные списки загрузки из файла не затирают
-  // накопленную диагностику — сливаются после обхода (см. ниже).
+  const SECTION_CAPS = { settings: 524288, session: 524288, account: 262144, career: 1048576, dailyBase: 65536, dailyGoals: 16384, wgAuth: 131072, license: 131072, tracking: 2097152, goals: 262144, celebrated: 131072, masteryByTank: 524288, achMeta: 2097152, achievements: 1048576, achSections: 131072, encycloInfo: 65536, clanStats: 524288, medalsFull: 1048576, aiCoach: 262144, averagesMeta: 65536, averagesCache: 2097152, watchlist: 65536, recentNicks: 65536, sessionBattles: 524288, topTanks: 1048576, wgFieldWatch: 524288, replayStreamSources: 524288, crashDumpsSentAt: 65536, snapshots: 1048576, battleHistory: 2097152, replayFeed: 1048576, sessionArchive: 1048576, seasonArchive: 1048576, replayArchive: 1048576, replayQuarantine: 524288, tankSnapshots: 2097152, masterySnapshots: 1048576, snapshotsByAccount: 2097152, userSectionsByAccount: 2097152, /* П23USL232 лёгкая карта разделов, байтовый кап поименно */ historySectionsByAccount: 4194304, /* П23HS232 тяжёлая карта истории, байтовый кап поименно */ serverSnapshots: 2097152, preliminaryBattles: 524288, expectedSamples: 524288, careerFloorByAccount: 524288 }; /* DH0026D17-ZLA01 */ // П23BU-GL06 + П28MN28-MN04 капы всех известных тяжёлых секций
+  // DH1539-JH03: служебные списки загрузки из файла не затирают накопленную диагностику — сливаются после обхода (см. ниже).
   const safeSrcZLA = (k) => { try { return src[k]; } catch (e) { noteSwallowedError(e); warn('getter-skipped:' + k); return undefined; } }; /* DH0026D17-ZLA03 */
   const srcWarningsRawZLA = safeSrcZLA('storeLoadWarnings');
   const srcQuarantinedRawZLA = safeSrcZLA('unknownFieldsQuarantined');
@@ -220,9 +52,7 @@ function assignStoreSafe(target, src) {
     let val; try { val = src[k]; } catch (e) { noteSwallowedError(e); warn('getter-skipped:' + shortKey(k)); continue; } /* DH0026D17-ZLA03 */ const cap = SECTION_CAPS[k] || (Object.hasOwn(target, k) ? 33554432 : 512 * 1024); let size = 0;
     try { size = Buffer.byteLength(JSON.stringify(val) || ''); } catch (e) { noteSwallowedError(e); size = Infinity; }
     if (size > cap && (SECTION_CAPS[k] || Object.hasOwn(target, k)) && val && typeof val === 'object' && !Array.isArray(val)) {
-      // П25DA-RE02: размер поля считается один раз (ключ+значение) и
-      // вычитается при удалении — без полной сериализации секции на
-      // каждое поле (была квадратичность на тысячах мелких полей).
+      // П25DA-RE02: размер поля считается один раз (ключ+значение) и вычитается при удалении — без полной сериализации секции на каждое поле (была квадратичность на тысячах мелких полей).
       val = Object.assign({}, val);
       const fieldBytes = new Map();
       for (const f of Object.keys(val)) {
@@ -239,11 +69,7 @@ function assignStoreSafe(target, src) {
       for (const f of Object.keys(val)) {
         const vb = fieldBytes.get(f);
         if (vb === Infinity || vb > 65536 + Buffer.byteLength(JSON.stringify(f)) + 1) {
-          // П26DS-TA05: карта мелких записей (questsByAccount и родня)
-          // урезается по записям в бюджет секции, а не вырезается
-          // целиком: текущий аккаунт первым, дальше новейшие записи
-          // (хвост вставки), обрезка названа field-trimmed. Кап секции
-          // не ослаблен; одиночное гигантское значение — прежний карантин.
+          // П26DS-TA05: карта мелких записей (questsByAccount и родня) урезается по записям в бюджет секции, а не вырезается целиком: текущий аккаунт первым, дальше новейшие записи (хвост вставки), обрезка названа field-trimmed. Кап секции не ослаблен; одиночное гигантское значение — прежний карантин.
           let fv; try { fv = val[f]; } catch (e) { noteSwallowedError(e); fv = null; } /* DH0026D17-ZLA03 */
           let entries = null;
           try { entries = fv && typeof fv === 'object' && !Array.isArray(fv) ? Object.entries(fv) : null; } catch (e) { noteSwallowedError(e); entries = null; }
@@ -270,7 +96,7 @@ function assignStoreSafe(target, src) {
         }
       }
       size = sectionSize();
-      // DH1539-JH04: кап секции режет самые тяжёлые поля поимённо до бюджета, идентичность (ник/ключ) не карантинится вместе с соседями.
+      // DH1539-JH04: кап секции режет самые тяжёлые поля поимённо до бюджета, идентичность (ник/ключ) не карантинится.
       if (size > cap) {
         const keep = new Set(['nickname', 'apiKey', 'region', 'language', 'account_id', 'accountId']);
         const heavy = Object.keys(val).filter((f) => !keep.has(f)).map((f) => [f, fieldBytes.get(f)]).sort((a, b) => b[1] - a[1]);
@@ -283,12 +109,9 @@ function assignStoreSafe(target, src) {
         }
       }
     }
-    // П25BN-NS07: массивная секция сверх капа урезается до новейшего
-    // хвоста внутри капа с предупреждением, а не карантинится целиком
-    // с потерей всех записей (импорт честно принимает 5000 боёв).
+    // П25BN-NS07: массивная секция сверх капа урезается до новейшего хвоста внутри капа с предупреждением, а не карантинится целиком с потерей всех записей (импорт честно принимает 5000 боёв).
     if (size > cap && Array.isArray(val)) {
-      // П25CU-QN06: ранжированные секции (topTanks/goals/watchlist)
-      // сохраняют голову рейтинга; хронологические — новейший хвост.
+      // П25CU-QN06: ранжированные секции (topTanks/goals/watchlist) сохраняют голову рейтинга; хронологические — новейший хвост.
       const headFirst = ['topTanks', 'goals', 'watchlist'].includes(k);
       const kept = [];
       let keptSize = 2;
@@ -308,7 +131,7 @@ function assignStoreSafe(target, src) {
     if (size > cap) { if (!Array.isArray(target.unknownFieldsQuarantined)) target.unknownFieldsQuarantined = []; const qk = shortKey(k); if (!target.unknownFieldsQuarantined.includes(qk)) target.unknownFieldsQuarantined.push(qk); warn('field-quarantined:' + qk); continue; }
     // П26DM-230 SF03: битая секция-объект (массив/строка/число) не затирает свежие дефолты целиком.
     if (target[k] && typeof target[k] === 'object' && !Array.isArray(target[k]) && (!val || typeof val !== 'object' || Array.isArray(val))) { warn('section-type-kept:' + k); continue; }
-    if (val && typeof val === 'object' && !Array.isArray(val) && !['celebrated', 'masteryByTank', 'tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'achSections', 'medalsFull', 'averagesCache', 'wgFieldWatch', 'replayStreamSources', 'crashDumpsSentAt', 'featureFlagsCache', 'widgetPosByDisplay', 'replayMasteryByTank', 'snapshots', 'serverSnapshots', 'cmpSnapshots', 'careerFloorByAccount'].includes(k)) /* DH0026D17-ZLA01 карта по аккаунтам */ { /* DH1106D16-ZBN04 + DH1519D16-ZEO04 кап числа неизвестных ключей классом по всем записным секциям; карты по танкам/датам/аккаунтам — данные, не лишние ключи */
+    if (val && typeof val === 'object' && !Array.isArray(val) && !['celebrated', 'masteryByTank', 'tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'userSectionsByAccount', 'historySectionsByAccount', 'achSections', 'medalsFull', 'averagesCache', 'wgFieldWatch', 'replayStreamSources', 'crashDumpsSentAt', 'featureFlagsCache', 'widgetPosByDisplay', 'replayMasteryByTank', 'snapshots', 'serverSnapshots', 'cmpSnapshots', 'careerFloorByAccount'].includes(k)) /* DH0026D17-ZLA01 карта по аккаунтам */ { /* DH1106D16-ZBN04 + DH1519D16-ZEO04 кап числа неизвестных ключей классом по всем записным секциям; карты по танкам/датам/аккаунтам — данные, не лишние ключи */
       const knownKeysZBN = target[k] && typeof target[k] === 'object' && !Array.isArray(target[k]) ? new Set(Object.keys(target[k])) : new Set();
       const extraCapZEO = ['settings', 'account', 'session'].includes(k) ? 64 : 256; /* DH1519D16-ZEO04 записные секции шире settings, но не безграничны */
       let extraZBN = 0; const cappedZBN = {};
@@ -322,8 +145,7 @@ function assignStoreSafe(target, src) {
   // DH1539-JH03: списки из файла сливаются с диагностикой этой загрузки.
   for (const w of srcWarnings) warn(w);
   if (srcQuarantined.length) { if (!Array.isArray(target.unknownFieldsQuarantined)) target.unknownFieldsQuarantined = []; for (const q of srcQuarantined) if (!target.unknownFieldsQuarantined.includes(q)) target.unknownFieldsQuarantined.push(q); }
-  // Позиции виджета по мониторам при загрузке капится как в рантайме:
-  // 16 новейших по метке визита, остальные вытесняются.
+  // Позиции виджета по мониторам при загрузке капится как в рантайме: 16 новейших по метке визита, остальные вытесняются.
   if (target.widgetPosByDisplay && typeof target.widgetPosByDisplay === 'object' && !Array.isArray(target.widgetPosByDisplay)) {
     const posEntries = Object.entries(target.widgetPosByDisplay);
     if (posEntries.length > 16) {
@@ -333,9 +155,7 @@ function assignStoreSafe(target, src) {
       warn('field-trimmed:widgetPosByDisplay');
     }
   }
-  // Суммарный бюджет store 8 МБ: капы по полям его не гарантируют.
-  // Сначала вытесняются самые тяжёлые неизвестные поля, затем тяжёлые
-  // подполя известных секций; идентичность и настройки не трогаются.
+  // Суммарный бюджет store 8 МБ: капы по полям его не гарантируют. Сначала вытесняются самые тяжёлые неизвестные поля, затем тяжёлые подполя известных секций; идентичность и настройки не трогаются.
   const TOTAL_BUDGET = 8 * 1024 * 1024;
   const protectedKeys = new Set(['settings', 'account', 'wgAuth', 'license', 'schemaVersion', 'storeRev', 'unknownFieldsQuarantined', 'storeLoadWarnings']);
   const fieldBytesOf = (k) => { try { return Buffer.byteLength(JSON.stringify(k)) + 1 + Buffer.byteLength(JSON.stringify(target[k]) || 'null'); } catch (e) { noteSwallowedError(e); return Infinity; } };
@@ -354,12 +174,7 @@ function assignStoreSafe(target, src) {
       warn('field-quarantined:' + qk);
     }
   }
-  // DH0054D17-ZLL06: размеры секций и подполей считаются один раз и
-  // вычитаются при удалении; сортировка — по готовым числам, без
-  // JSON.stringify в компараторе и без пересчёта секции на каждое
-  // подполе (была квадратичность на секциях внутри своих капов).
-  // Порядок вытеснения прежний: самая тяжёлая секция первой, внутри
-  // неё самое тяжёлое подполе; массивы режутся половиной.
+  // DH0054D17-ZLL06: размеры секций и подполей считаются один раз и вычитаются при удалении; сортировка — по готовым числам, без JSON.stringify в компараторе и без пересчёта секции на каждое подполе (была квадратичность на секциях внутри своих …
   const subBytesZLL = new Map();
   const subSizeZLL = (k, f) => {
     let m = subBytesZLL.get(k);
@@ -399,29 +214,23 @@ function assignStoreSafe(target, src) {
   }
   return target;
 }
-// ---------- п.271: версионирование схемы store (schemaVersion + мигратор) ----------
-// Текущая схема — 1. Старый store.json без schemaVersion считается схемой 0.
-// Миграции идут строго по порядку 0 -> 1 -> ...; неизвестная будущая версия
-// НЕ стирается: приложение работает с ней как есть, а мигратор только
-// помечает её текущей после проверки полей (fail-open, данные важнее).
-// v0 -> v1: старые галочки settings.widgetStats -> строки конструктора
-// виджета settings.widgetRows (один раз; дальше строки — источник правды).
+// ---------- п.271: версионирование схемы store (schemaVersion + мигратор) ---------- Текущая схема — 1. Старый store.json без schemaVersion считается схемой 0. Миграции идут строго по порядку 0 -> 1 -> ...; неизвестная будущая версия НЕ …
 const STORE_SCHEMA_VERSION = 1;
 function migrateStore(s) {
-  // ПDV1-3-230: guard/bool из синка в любом регистре и нотации
-  // ('TRUE', '1', 0), схема строкой '1e2'/'+99' — будущая, не
-  // понижается; дефолты добираются и для будущей/дробной схемы и
-  // для null; frozen store мигрирует на клоне (return берёт caller).
-  // П27FK-WC01 (остаток ПDH0026RH-RH03): loose-bool канон один с
-  // wsBool main.js — yes/on тоже истина, no/off тоже ложь: синк/ручная
-  // правка не выключает включённые по умолчанию виды виджета и не
-  // повторяет одноразовые миграции с guard в форме yes/on.
+  // ПDV1-3-230: guard/bool из синка в любом регистре и нотации ('TRUE', '1', 0), схема строкой '1e2'/'+99' — будущая, не понижается; дефолты добираются и для будущей/дробной схемы и для null; frozen store мигрирует на клоне (return берёт … [П27FK-WC01 DH0026RH-RH03]
   const guardOn = (v) => !(v==null||v===false||v===0||v===0n||(typeof v==='string'&&['','false','0','no','n','off','нет','не','выкл','выключено', 'disabled'].includes(v.trim().toLowerCase()))); // П28NT28-NT01 единый канон dedupe228: неизвестный guard = миграция выполнена, явное нет = нет
-  // П28NU28-NU01: единый словарь string-bool продукта (KP08), как виды/
-  // drag/попап: 'enabled'/'да'/'вкл'/'включено' — истина,
-  // 'disabled'/'нет'/'выкл'/'выключено' — ложь; иначе замок/док/
-  // сквозной режим терялись, а сессия/танки воскресали вопреки выбору.
-  const boolVal = (v, def) => { const b = looseBool(v); return b == null ? def : b; }; // Ф38-A дедуп loose-bool
+  // П28NU28-NU01: единый словарь string-bool продукта (KP08), как виды/ drag/попап: 'enabled'/'да'/'вкл'/'включено' — истина, 'disabled'/'нет'/'выкл'/'выключено' — ложь; иначе замок/док/ сквозной режим терялись, а сессия/танки воскресали вопреки выбору.
+  const boolVal = (v, def) => {
+    if (v === true || v === 1 || v === 1n) return true;
+    if (v === false || v === 0 || v === 0n) return false;
+    if (typeof v === 'string') {
+      const t = v.trim().toLowerCase();
+      if (['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(t)) return true;
+      if (['false', '0', 'no', 'n', 'off', 'disabled', 'нет', 'не', 'выкл', 'выключено'].includes(t))
+        return false;
+    }
+    return def;
+  };
   if (!s || typeof s !== 'object' || Array.isArray(s)) return s;
   let rawSchema;
   try { rawSchema = s.schemaVersion; } catch (e) { noteSwallowedError(e); return s; }
@@ -429,12 +238,7 @@ function migrateStore(s) {
   const future = typeof schemaNum === 'number' && Number.isFinite(schemaNum) && schemaNum > STORE_SCHEMA_VERSION;
   let t = s;
   try {
-    // П27FT-WI04 (новый корень): замороженная/запечатанная секция на любой
-    // глубине (session/career/settings sealed) раньше молча не
-    // санитизировалась, а схема всё равно помечалась выполненной.
-    // Любой non-extensible узел — миграция идёт на глубоком клоне plain
-    // данных (циклы через memo, __proto__ — собственный ключ), схема
-    // помечается только на реально записанном результате.
+    // П27FT-WI04 (новый корень): замороженная/запечатанная секция на любой глубине (session/career/settings sealed) раньше молча не санитизировалась, а схема всё равно помечалась выполненной. Любой non-extensible узел — миграция идёт на глубоком …
     const seenScan = new Set();
     const stackScan = [s];
     let nonExtensible = false;
@@ -467,16 +271,12 @@ function migrateStore(s) {
     }
   } catch (e) { noteSwallowedError(e); }
   try {
-    // BL34+DV08: settings null/строкой/массивом чинится в объект до пометки схемы.
-    // П26DZ-TR03: будущая схема — секции нового формата не трогаем
-    // вовсе, только добираем отсутствующие дефолты настроек ниже.
-    // ПDH0306D16-UD07 будущая схема: битый тип settings чинится в объект дефолтов ниже, версия не понижается
+    // BL34+DV08: settings null/строкой/массивом чинится в объект до пометки схемы. П26DZ-TR03: будущая схема — секции нового формата не трогаем вовсе, только добираем отсутствующие дефолты настроек ниже. ПDH0306D16-UD07 будущая схема: битый тип …
     if (!t.settings || typeof t.settings !== 'object' || Array.isArray(t.settings)) t.settings = {};
     // AC: типы секций чинятся как веб sanitizeStore, не доживают до потребителей.
     if (!future) for (const k of ['topTanks', 'sessionBattles', 'goals', 'watchlist', 'battleHistory', 'snapshots', 'replayFeed', 'sessionArchive', 'recentNicks', 'preliminaryBattles', 'expectedSamples', 'seasonArchive', 'replayArchive', 'replayQuarantine']) if (t[k] !== undefined && !Array.isArray(t[k])) t[k] = []; // П26DZ-TR03
-    if (!future) for (const k of ['tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'masteryByTank', 'celebrated', 'dailyGoals', 'replayStreamSources', 'wgFieldWatch', 'careerFloorByAccount', 'crashDumpsSentAt']) /* DH0026D17-ZLA01/ZLA02 карты чинятся в {} */ if (t[k] !== undefined && (!t[k] || typeof t[k] !== 'object' || Array.isArray(t[k]))) t[k] = {}; // П26DZ-TR03
-    // DH0514-AV1: ключевые секции-объекты чужих типов — честный null
-    // до потребителей (остаток AC8: списки чинились, секции нет).
+    if (!future) for (const k of ['tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'userSectionsByAccount', 'historySectionsByAccount', 'masteryByTank', 'celebrated', 'dailyGoals', 'replayStreamSources', 'wgFieldWatch', 'careerFloorByAccount', 'crashDumpsSentAt']) /* DH0026D17-ZLA01/ZLA02 карты чинятся в {} */ if (t[k] !== undefined && (!t[k] || typeof t[k] !== 'object' || Array.isArray(t[k]))) t[k] = {}; // П26DZ-TR03
+    // DH0514-AV1: ключевые секции-объекты чужих типов — честный null до потребителей (остаток AC8: списки чинились, секции нет).
     if (!future) for (const k of ['account', 'career', 'session', 'license', 'dailyBase', 'tracking', 'achievements', 'wgAuth', 'achMeta', 'achSections', 'lastBattle', 'dailyBase', 'clanStats', 'medalsFull', 'aiCoach', 'encycloInfo', 'averagesMeta', 'lastApiError', 'updateAvailable', 'serverSnapshots', 'customPeriod', 'featureFlagsCache', 'averagesCache']) /* DH0026D17-ZLA02 */ if (t[k] !== undefined && t[k] !== null && (typeof t[k] !== 'object' || Array.isArray(t[k]))) t[k] = null; // П26DZ-TR03
     const from = (typeof schemaNum === 'number' && Number.isFinite(schemaNum)) ? Math.floor(schemaNum) : 0;
     if (!future && from <= 1) { /* DH0746D16-WX07 частично записанная схема 1 без widgetRows достраивается из legacy-галочек; существующие строки не трогаются */
@@ -491,33 +291,68 @@ function migrateStore(s) {
       if (typeof t.settings.theme === 'string' && ['metal_plate', 'rusty_metal', 'green_metal_rust', 'corrugated_iron', 'rusty_corrugated_iron', 'metal_grate_rusty', 'brown_mud_02', 'burned_ground_01', 'dry_ground_rocks', 'rocky_terrain', 'asphalt_01', 'cracked_concrete', 'snow_02', 'sand_01', 'road_damaged', 'dark_rock'].includes(t.settings.theme)) t.settings.theme = 'emblem';
       t.settings.themeRemapMigrated227 = true;
     }
-    // Дефолты настроек: отсутствующий ИЛИ null ключ добирается дефолтом
-    // свежего store (выбор пользователя не затирается); будущая схема
-    // тоже получает дефолты новых настроек без понижения версии.
+    // Дефолты настроек: отсутствующий ИЛИ null ключ добирается дефолтом свежего store (выбор пользователя не затирается); будущая схема тоже получает дефолты новых настроек без понижения версии.
     const d = { apiKey: '', nickname: '', region: 'eu', aiProvider: 'pollinations', aiKey: '', geminiKey: '', ollama: false, betaChannel: false, tourDone: false, aiEnabled: false, aiModel: '', refreshIntervalMs: 1000, theme: 'emblem', uiTheme: 'premium', accent: 'orange', uiStyle: 'classic', colorScheme: 'dark', colorblind: false, bgFxVariant: 'off', animatedBg: false, notifyAfterBattle: true, notifyUpdate: true, battlePopups: true, popupTemplate: 'always', popupPosition: 'bottom-right', popupDurationSec: 6, popupModel: true, popupAdvice: true, discordEnabled: false, discordClientId: '', language: 'ru', autoDetectGame: true, autoSessionOnGameLaunch: true, speechEnabled: false, speechRate: 1, questsUnlocked: {}, confetti: true, soundTheme: 'off', soundVolume: 100, errorReporting: false, crashDumpConsent: false, analyticsOptIn: false, ageConfirmed: false, diagnosticsEnabled: true, consentAt: null, consentVersion: null, analyticsKey: '', gpuSafeMode: false, autostart: false, closeBehavior: 'exit', replayDir: '', replayWatch: false, sessionAutoResetHour: 6, ocrResultPopup: false, onboardingDone: false, widgetHotkey: 'CommandOrControl+Shift+B', widgetClickThrough: false, searchRegion: null, prevDarkUiTheme: 'premium', uiZoom: null, analyticsId: null, betaChannelChoice: null, autostartPath: null, autostartExplicitOffAt: null, minimizeToTray: false, soundQuietHours: false, soundQuietFrom: 23, soundQuietTo: 8, updateDeferDuringGame: true, updateMeteredConnection: false, obsOverlayEnabled: false, widgetShowSession: true, widgetShowTank: true, widgetAutoShow: true, widgetAutoHide: true, widgetPulse: true, widgetAiAdvice: true, widgetTiltWarning: true, widgetAutoCompact: true, widgetSnapEdges: true, widgetGoalShow: true, widgetSparkline: true, widgetCountUp: true, widgetLocked: false, widgetIcons: false, widgetTiltFree: false, widgetOnboarded: false, widgetAutoPhase: false, widgetDocked: false, widgetCoarsePointer: false, widgetContentProtection: false }; // П27HP-ZD01 дефолты виджета = свежий store, мусор не гасит /* П26EF-UL02/UL03 */ // П26DM-230 SF04 дефолты миграции = свежий store
     const __bgFxAbsentNZ = t.settings.bgFxVariant === undefined; // П28NZ28-NZ05 legacy animatedBg без варианта
     const __soundThemeAbsentZGC = t.settings.soundTheme === undefined || t.settings.soundTheme === null; /* DH1749D16-ZGC03 отсутствие фиксируется до добирания дефолтов пары */
     const __prevDarkAbsentZGC = t.settings.prevDarkUiTheme === undefined || t.settings.prevDarkUiTheme === null;
     const __uiThemeAbsentZGC = t.settings.uiTheme === undefined || t.settings.uiTheme === null;
     for (const k of Object.keys(d)) if (t.settings[k] === undefined || t.settings[k] === null) t.settings[k] = d[k];
-    // DH1539-JH02: будущая схема — старая версия только добирает
-    // отсутствующие дефолты и не переписывает значения новой
-    // (ник/шкалы/топ/сессия/enum) своими правилами при откате.
+    // DH1539-JH02: будущая схема — старая версия только добирает отсутствующие дефолты и не переписывает значения новой (ник/шкалы/топ/сессия/enum) своими правилами при откате.
     if (future) return t;
     t.recentN = [50, 100, 500, 1000].includes(t.recentN) ? t.recentN : 100; /* DH1106D16-ZBN02 канон web RECENT_OPTIONS */
     t.vehiclesColumns = Array.isArray(t.vehiclesColumns) ? (() => { const colsZFN = [...new Set(t.vehiclesColumns.filter((k) => typeof k === 'string' && /^[A-Za-z]+$/.test(k)))]; if (colsZFN.length > 24) { if (!Array.isArray(t.storeLoadWarnings)) t.storeLoadWarnings = []; const msgZFN = 'field-trimmed:vehiclesColumns:' + colsZFN.length + '->24'; if (t.storeLoadWarnings.length < 20 && !t.storeLoadWarnings.includes(msgZFN)) t.storeLoadWarnings.push(msgZFN); } return colsZFN.slice(0, 24); })() : null; /* DH1706D16-ZFN02 усечение по капу названо */ if (t.vehiclesColumns && !t.vehiclesColumns.length) t.vehiclesColumns = null; /* DH1106D16-ZBN06 sweep: колонки-массив не зануляются миграцией, канон web */
     if (t.wgAuth && typeof t.wgAuth === 'object' && !Array.isArray(t.wgAuth) && typeof t.wgAuth.region === 'string') { const __wr = t.wgAuth.region.trim().toLowerCase().replace(/^com$/, 'na'); if (['eu', 'na', 'asia', 'ru'].includes(__wr)) t.wgAuth.region = __wr; } /* DH1106D16-ZBN03 sweep регион wgAuth каноничен, мусор не прячем в eu */
-    if (t.account && typeof t.account === 'object' && !Array.isArray(t.account)) { /* DH1106D16-ZBN03 идентичность аккаунта канонична, как web */
-      const accIdZBN = t.account.account_id;
-      t.account.account_id = Number.isSafeInteger(accIdZBN) && accIdZBN > 0 ? accIdZBN : typeof accIdZBN === 'string' && /^0*[1-9]\d{0,15}$/.test(accIdZBN.trim()) ? Number(accIdZBN.trim()) : null;
-      const accRegZBN = typeof t.account.region === 'string' ? t.account.region.trim().toLowerCase().replace(/^com$/, 'na') : '';
-      t.account.region = ['eu', 'na', 'asia'].includes(accRegZBN) ? accRegZBN : t.account.region === undefined || (typeof t.account.region === 'string' && !t.account.region.trim()) ? SettingsValidate.validateRegion(t.settings.region) || 'eu' : null; /* DH0054D17-ZLL04 ru/мусор/явный null — честный null региона идемпотентно, идентичность цела, регион не выдумывается при повторной загрузке */
+    { /* П23SNAP234: единый источник выбранного аккаунта при загрузке.
+         Старые формы (accountId/id/'+id'/'id.0', аккаунт только в
+         settings.accountId — источник веба) раньше нуллили account_id,
+         и диагностика честно писала «аккаунт не выбран» при выбранном.
+         Конфликт алиасов — честный null, как wgAuth; очистка аккаунта
+         гасит settings.accountId, поэтому восстановление не воскрешает
+         очищенного. Источники синхронизируются: account первичен. */
+      const canonAccId234 = (v) => {
+        if (Number.isSafeInteger(v) && v > 0) return v;
+        if (typeof v !== 'string') return null;
+        const s = v.trim();
+        const m = /^\+?0*([1-9]\d{0,15})(?:\.0+)?$/.exec(s);
+        if (!m) return null;
+        const n = Number(m[1]);
+        return Number.isSafeInteger(n) && n > 0 ? n : null;
+      };
+      const accObj234 =
+        t.account && typeof t.account === 'object' && !Array.isArray(t.account)
+          ? t.account
+          : null;
+      const aliasIds234 = accObj234
+        ? ['account_id', 'accountId', 'ownerAccountId', 'owner_account_id', 'id']
+            .filter((k) => accObj234[k] != null && accObj234[k] !== '')
+            .map((k) => canonAccId234(accObj234[k]))
+        : [];
+      const aliasConflict234 =
+        aliasIds234.length > 0 &&
+        (aliasIds234.some((x) => x == null) || new Set(aliasIds234).size > 1);
+      let accId234 = aliasConflict234 ? null : aliasIds234[0] != null ? aliasIds234[0] : null;
+      const settingsAccId234 = canonAccId234(t.settings.accountId);
+      if (accId234 == null && !aliasConflict234 && settingsAccId234 != null) {
+        accId234 = settingsAccId234;
+        if (!accObj234) {
+          t.account = {
+            account_id: accId234,
+            nickname: typeof t.settings.nickname === 'string' ? t.settings.nickname : '',
+            region: SettingsValidate.validateRegion(t.settings.region) || 'eu',
+          };
+        }
+      }
+      if (t.account && typeof t.account === 'object' && !Array.isArray(t.account)) {
+        t.account.account_id = accId234;
+        if ('accountId' in t.account) t.account.accountId = accId234;
+        const accRegZBN = typeof t.account.region === 'string' ? t.account.region.trim().toLowerCase().replace(/^com$/, 'na') : '';
+        t.account.region = ['eu', 'na', 'asia'].includes(accRegZBN) ? accRegZBN : t.account.region === undefined || (typeof t.account.region === 'string' && !t.account.region.trim()) ? SettingsValidate.validateRegion(t.settings.region) || 'eu' : null; /* DH0054D17-ZLL04 ru/мусор/явный null — честный null региона идемпотентно, идентичность цела, регион не выдумывается при повторной загрузке */
+      }
+      if (accId234 != null) t.settings.accountId = accId234;
+      else if (aliasConflict234) t.settings.accountId = null;
     }
-    // DH0514-AV2: диапазоны при загрузке тем же клампом, что
-    // save-settings: синк/ручная правка не даёт значений вне шкал UI.
-    // DH1024-EO04: строковые числа синка/ручной правки парсятся строго
-    // (та же шкала), регистр enum чинится до белого списка — выбор
-    // пользователя не сбрасывается молча.
+    // DH0514-AV2: диапазоны при загрузке тем же клампом, что save-settings: синк/ручная правка не даёт значений вне шкал UI. DH1024-EO04: строковые числа синка/ручной правки парсятся строго (та же шкала), регистр enum чинится до белого списка — выбор пользователя не сбрасывается молча.
     const numStr = (v) => (typeof v === 'string' && /^[+-]?(\d+(?:[.,]\d*)?|[.,]\d+)$/.test(v.trim()) ? Number(v.trim().replace(',', '.')) : v); // П26DJ-RY11 десятичная запятая ru/uk-синка, без группировки
     for (const k of ['refreshIntervalMs', 'soundVolume', 'speechRate', 'uiZoom', 'sessionAutoResetHour', 'popupDurationSec', 'widgetOpacity', 'widgetStatsOpacity', 'widgetScale', 'widgetTextScale']) if (t.settings[k] !== undefined) t.settings[k] = numStr(t.settings[k]);
     for (const k of ['region', 'searchRegion', 'betaChannelChoice', 'language', 'aiProvider', 'soundTheme', 'widgetSize', 'mode', 'period', 'popupTemplate', 'popupPosition', 'uiTheme', 'prevDarkUiTheme', 'colorScheme', 'accent', 'uiStyle', 'bgFxVariant', 'widgetAccent', 'widgetPalette', 'widgetBg', 'widgetFontFamily', 'widgetFontSize', 'sound', 'closeBehavior', 'theme']) /* DH1526D16-ZEW04/06 sound/closeBehavior/theme тем же каноном */ { // П27HP-ZD04 + П29QE29-QE03 шрифт тем же каноном enum попапа канонизируется в store, селект не врёт; П28LG28-LJ02/LJ03 все enum-белые списки ниже — одна обрезка/регистр до проверки
@@ -527,9 +362,7 @@ function migrateStore(s) {
     }
     const clampNum = (v, lo, hi, def, round) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, round ? Math.round(v) : v)) : def);
     t.settings.soundVolume = clampNum(t.settings.soundVolume, 0, 100, 100, true);
-    // CB05-230: битые soundTheme/muted из store чинятся при загрузке, как
-    // web sanitize: неизвестная тема — 'off' (селект и кнопка честны),
-    // muted — boolean по значению ('false' не заглушает звук).
+    // CB05-230: битые soundTheme/muted из store чинятся при загрузке, как web sanitize: неизвестная тема — 'off' (селект и кнопка честны), muted — boolean по значению ('false' не заглушает звук).
     if (!future && !['off', 'classic', 'soft', 'arcade'].includes(t.settings.soundTheme)) t.settings.soundTheme = 'off'; // DH1404-HX02: будущая схема — неизвестный enum не стираем
     { /* DH1106D16-ZBN05 пара sound/soundTheme одна правда: тема exe — источник, legacy sound зеркалится, roundtrip в web тему не гасит */
       const themeOfSoundZBN = { off: 'off', standard: 'classic', coin: 'classic', bell: 'soft', laser: 'arcade', click: 'classic' };
@@ -541,7 +374,7 @@ function migrateStore(s) {
     const s = t;
     s.muted = boolVal(s.muted, false); // П23CK-HK05: muted той же нормализацией по значению ('TRUE'/'1'), что остальные boolean
     t.settings.speechRate = clampNum(t.settings.speechRate, 0.5, 2, 1, false);
-    // П27GW-WZ03: масштаб интерфейса в settings (экспорт/импорт), localStorage blitzUiZoom — зеркало раннего применения; null = ещё не выбран, рендерер примет локальный масштаб, а не сбросит его в 100%.
+    // П27GW-WZ03: масштаб интерфейса в settings (экспорт/импорт), localStorage blitzUiZoom — зеркало раннего применения; null = не выбран.
     t.settings.uiZoom = typeof t.settings.uiZoom === 'number' && Number.isFinite(t.settings.uiZoom) ? Math.max(0.5, Math.min(2, Math.round(t.settings.uiZoom * 100) / 100)) : null;
     t.settings.popupDurationSec = clampNum(t.settings.popupDurationSec, 0, 15, 6, true); // DH1114-FL05
     if (t.settings.popupDurationSec > 0 && t.settings.popupDurationSec < 3) t.settings.popupDurationSec = 3; // CL04: эффективный минимум показа
@@ -555,18 +388,13 @@ function migrateStore(s) {
     if (!future) t.settings.region = SettingsValidate.validateRegion(t.settings.region) || 'eu'; // DH1404-HX02; П28LG28-LJ01 legacy com — na тем же validateRegion, что сохранение и web, а не eu
     // П28NZ28-NZ01: BCP47 из синка/импорта (en-US/uk-UA/ua) канонизируется тем же правилом, что normalizeLang, а не падает в ru.
     if (!future) { const __langNZ = typeof t.settings.language === 'string' ? t.settings.language.trim().toLowerCase().split(/[-_]/)[0] : ''; t.settings.language = __langNZ === 'ua' ? 'uk' : ['ru', 'en', 'uk'].includes(__langNZ) ? __langNZ : 'ru'; }
-    // CZ06-230: белые списки/типы при загрузке — те же, что save-settings
-    // и web sanitize: синк/ручная правка store не даёт битых типов
-    // потребителям (.trim() на числе, widgetSize вне списка, интервал
-    // вне шкалы). Валидный выбор пользователя не затирается.
+    // CZ06-230: белые списки/типы при загрузке — те же, что save-settings и web sanitize: синк/ручная правка store не даёт битых типов потребителям (.trim() на числе, widgetSize вне списка, интервал вне шкалы). Валидный выбор пользователя не затирается.
     if (!future && !['pollinations', 'deepseek', 'openrouter'].includes(t.settings.aiProvider)) t.settings.aiProvider = 'pollinations'; // DH1404-HX02
     if (!future && !['compact', 'medium', 'wide'].includes(t.settings.widgetSize)) t.settings.widgetSize = 'medium'; // DH1404-HX02
     if (!future && !['always', 'win', 'record', 'streak', 'off'].includes(t.settings.popupTemplate)) t.settings.popupTemplate = 'always'; // П27HP-ZD04 белый список потребителя попапа
     if (!future && !['bottom-right', 'bottom-left', 'top-right', 'top-left', 'widget-display'].includes(t.settings.popupPosition)) t.settings.popupPosition = 'bottom-right'; // П27HP-ZD04
     if (!future && ![1000, 5000, 30000, 60000, 120000, 300000, 0].includes(t.settings.refreshIntervalMs)) t.settings.refreshIntervalMs = 1000; // DH1404-HX02
-    // П26DM-230 SF02: чужие типы темы/масштаба/непрозрачности и соседних
-    // enum чинятся самой миграцией тем же белым списком, что нормализация
-    // main, а не доживают до экспорта и потребителей.
+    // П26DM-230 SF02: чужие типы темы/масштаба/непрозрачности и соседних enum чинятся самой миграцией тем же белым списком, что нормализация main, а не доживают до экспорта и потребителей.
     if (typeof t.settings.theme !== 'string' || !t.settings.theme) t.settings.theme = 'emblem'; // тип, не значение: remap старых фонов одноразовый по guard выше
     if (__uiThemeAbsentZGC && t.settings.colorScheme === 'light') t.settings.uiTheme = 'light'; /* DH1749D16-ZGC03 пара colorScheme/uiTheme: отсутствие темы не фабрикует premium поверх явной светлой схемы */
     if (!['premium', 'military', 'neon', 'light', 'emerald', 'ice'].includes(t.settings.uiTheme)) t.settings.uiTheme = t.settings.colorScheme === 'light' ? 'light' : 'premium';
@@ -577,17 +405,12 @@ function migrateStore(s) {
     if (!['classic', 'rounded', 'strict'].includes(t.settings.uiStyle)) t.settings.uiStyle = 'classic';
     if (!['off', 'sparks', 'fire', 'smoke', 'snow', 'rain', 'aurora'].includes(t.settings.bgFxVariant)) t.settings.bgFxVariant = t.settings.animatedBg === true ? 'fire' : 'off';
     if (!['', 'orange', 'blue', 'green', 'purple', 'red'].includes(t.settings.widgetAccent)) t.settings.widgetAccent = '';
-    // П29QE29-QE03: шрифт виджета белым списком при загрузке, legacy
-    // Inter = default; ' RUSSO ' канонизирован выше и выбор цел.
+    // П29QE29-QE03: шрифт виджета белым списком при загрузке, legacy Inter = default; ' RUSSO ' канонизирован выше и выбор цел.
     if (t.settings.widgetFontFamily === 'inter') t.settings.widgetFontFamily = 'default';
     if (!['default', 'onest', 'manrope', 'jetbrains', 'russo'].includes(t.settings.widgetFontFamily)) t.settings.widgetFontFamily = 'default';
     if (!['small', 'medium', 'large'].includes(t.settings.widgetFontSize)) t.settings.widgetFontSize = 'medium';
     if (!['', 'premium', 'military', 'neon', 'light', 'emerald', 'ice', 'custom'].includes(t.settings.widgetPalette)) t.settings.widgetPalette = '';
-    // П28NT28-NT03: своя палитра без контраста не хранится молча
-    // выбранной-неприменяемой: текст/акцент подгоняются к фону до
-    // 4,5:1 (смесь к чёрному/белому, как derive coach229), выбор
-    // custom сохраняется и реально применяется; битый hex — честный
-    // сброс выбора, как normalize.
+    // П28NT28-NT03: своя палитра без контраста не хранится молча выбранной-неприменяемой: текст/акцент подгоняются к фону до 4,5:1 (смесь к чёрному/белому, как derive coach229), выбор custom сохраняется и реально применяется; битый hex — честный сброс выбора, как normalize.
     {
       const cp = t.settings.widgetCustomPalette;
       const hexOk = (x) => typeof x === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(x.trim()); const hexCanon = (x) => x.trim().toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3'); // П28OO28DH-OO05 #RGB
@@ -605,12 +428,9 @@ function migrateStore(s) {
     t.settings.searchRegion = SettingsValidate.validateRegion(t.settings.searchRegion); // П28LG28-LJ02 регион поиска тем же правилом: обрезка/регистр/com→na, мусор и null — null
     if (!['beta', 'stable', null].includes(t.settings.betaChannelChoice)) t.settings.betaChannelChoice = null; // П28LG28-LJ03 обрезка/регистр — в общем enum-цикле выше
     if (!future && !['tray', 'exit', 'ask'].includes(t.settings.closeBehavior)) t.settings.closeBehavior = 'exit'; /* DH1526D16-ZEW06 белый список closeBehavior в самой миграции, не только main */
-    // П28LG28-LJ05: identity только канонический положительный ID
-    // (число или цифровая строка синка); мусор — честный null, а не
-    // идентификатор, блокирующий склейку с хорошей копией.
+    // П28LG28-LJ05: identity только канонический положительный ID (число или цифровая строка синка); мусор — честный null, а не идентификатор, блокирующий склейку с хорошей копией.
     if ('accountId' in t.settings) { const __aid = t.settings.accountId; t.settings.accountId = Number.isSafeInteger(__aid) && __aid > 0 ? __aid : typeof __aid === 'string' && /^0*[1-9]\d{0,15}$/.test(__aid.trim()) ? Number(__aid.trim()) : null; }
-    // П28OO28DH-OO07: служебные поля — только каноничные формы (UUID
-    // аналитики, ISO-дата и версия согласия), мусор не факт согласия.
+    // П28OO28DH-OO07: служебные поля — только каноничные формы (UUID аналитики, ISO-дата и версия согласия), мусор не факт согласия.
     if (typeof t.settings.analyticsId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t.settings.analyticsId.trim())) t.settings.analyticsId = null; else t.settings.analyticsId = t.settings.analyticsId.trim().toLowerCase();
     { const ca = typeof t.settings.consentAt === 'string' ? Date.parse(t.settings.consentAt) : NaN; t.settings.consentAt = Number.isFinite(ca) && ca > 946684800000 && ca <= Date.now() + 86400000 ? new Date(ca).toISOString() : null; }
     if (typeof t.settings.consentVersion !== 'string' || !/^\d+(\.\d+){0,2}$/.test(t.settings.consentVersion.trim())) t.settings.consentVersion = null; else t.settings.consentVersion = t.settings.consentVersion.trim();
@@ -622,54 +442,41 @@ function migrateStore(s) {
     t.settings.widgetTextScale = clampNum(t.settings.widgetTextScale, 0.5, 2, 1, false);
     for (const k of ['apiKey', 'nickname', 'aiModel', 'discordClientId', 'widgetDisplay', 'replayDir']) if (typeof t.settings[k] !== 'string') t.settings[k] = ''; // П28LG28-LJ06 replayDir чужого типа — пустая строка, как соседние текстовые поля
     for (const k of ['aiKey', 'geminiKey', 'analyticsKey']) if (typeof t.settings[k] !== 'string' || t.settings[k].length > 4096) t.settings[k] = '';
-    // П23BH-FE06: apiKey/ник из синка/ручной правки капится при загрузке,
-    // как ключи ИИ выше и как путь сохранения (ник <=64, ключ <=4096).
+    // П23BH-FE06: apiKey/ник из синка/ручной правки капится при загрузке, как ключи ИИ выше и как путь сохранения (ник <=64, ключ <=4096).
     if (typeof t.settings.apiKey === 'string' && t.settings.apiKey.length > 4096) t.settings.apiKey = '';
-    // П28OO28DH-OO06: ключ из синка/ручной правки (пробелы/кавычки/группы/
-    // раскладка) канонизируется при загрузке тем же fixApiKey, что
-    // сохранение; не чинящийся ключ не выдумываем и не затираем.
+    // П28OO28DH-OO06: ключ из синка/ручной правки (пробелы/кавычки/группы/ раскладка) канонизируется при загрузке тем же fixApiKey, что сохранение; не чинящийся ключ не выдумываем и не затираем.
     if (typeof t.settings.apiKey === 'string' && t.settings.apiKey) { const fk = KeyLayout.fixApiKey(t.settings.apiKey); if (!fk.rejected && fk.value) t.settings.apiKey = fk.value; }
-    // DH0054D17-ZLL10 (остаток OO06/HH06): bidi/невидимки и пробелы по
-    // краям не переживают загрузку ни в одном ключевом поле; сам ключ
-    // не затирается и не выдумывается — вырезаются только запрещённые
-    // символы тем же классом, что ник/короткий текст.
+    // DH0054D17-ZLL10 (остаток OO06/HH06): bidi/невидимки и пробелы по краям не переживают загрузку ни в одном ключевом поле; сам ключ не затирается и не выдумывается — вырезаются только запрещённые символы тем же классом, что ник/короткий текст.
     for (const k of ['apiKey', 'aiKey', 'geminiKey', 'analyticsKey']) if (typeof t.settings[k] === 'string' && t.settings[k]) t.settings[k] = t.settings[k].replace(/[\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/gu, '').trim();
-    // П30VJ02: ключ из одних пробелов — не сохранённый ключ: пустая
-    // строка при загрузке, как requireApiKey (trim), а не hasApiKey=true.
+    // П30VJ02: ключ из одних пробелов — не сохранённый ключ: пустая строка при загрузке, как requireApiKey (trim), а не hasApiKey=true.
     for (const k of ['apiKey', 'aiKey', 'geminiKey', 'analyticsKey']) if (typeof t.settings[k] === 'string' && !t.settings[k].trim()) t.settings[k] = '';
-    // П23CK-HK04: капы по кодовым точкам — суррогатная пара не режется.
-    // HH06-230: ник/короткий текст при загрузке — та же валидация, что сохранение/импорт: пробел/bidi не переживают перезапуск; валидный выбор цел, пустое — пустое.
+    // П23CK-HK04: капы по кодовым точкам — суррогатная пара не режется. HH06-230: ник/короткий текст при загрузке: та же валидация, что сохранение/импорт: пробел/bidi не переживают перезапуск.
     t.settings.nickname = SettingsValidate.validateNickname(t.settings.nickname) || '';
     t.settings.aiModel = SettingsValidate.validateShortText(t.settings.aiModel, 128) || '';
     t.settings.discordClientId = /^[1-9]\d{16,19}$/.test(String(t.settings.discordClientId || '').trim()) ? String(t.settings.discordClientId).trim() : ''; // П28KR28-KW05 мусорный ID из store не воскресает заданным
     if (typeof t.settings.widgetDisplay === 'string' && t.settings.widgetDisplay) t.settings.widgetDisplay = SettingsValidate.validateShortText(t.settings.widgetDisplay, 64) || '';
     // П28JD-ZN05: точка сетки вне целого 0–8 при загрузке — null, как getState, а не сырой мусор в экспорт.
     if (t.settings.widgetGridCell !== undefined && !(Number.isInteger(t.settings.widgetGridCell) && t.settings.widgetGridCell >= 0 && t.settings.widgetGridCell <= 8)) t.settings.widgetGridCell = null;
-    // DH1024-EO03 (остаток класса DG): ВСЕ boolean-настройки схемы
-    // нормализуются тем же boolVal — 'false' из синка не включает
-    // autoDetectGame/animatedBg/colorblind и остальные.
+    // DH1024-EO03 (остаток класса DG): ВСЕ boolean-настройки схемы нормализуются тем же boolVal — 'false' из синка не включает autoDetectGame/animatedBg/colorblind и остальные.
     for (const k of ['ollama', 'betaChannel', 'aiEnabled', 'ageConfirmed', 'confetti', 'errorReporting', 'discordEnabled', 'speechEnabled', 'autoDetectGame', 'autoSessionOnGameLaunch', 'animatedBg', 'colorblind', 'notifyAfterBattle', 'notifyUpdate', 'battlePopups', 'popupModel', 'popupAdvice', 'tourDone', 'crashDumpConsent', 'analyticsOptIn', 'diagnosticsEnabled', 'gpuSafeMode', 'autostart', 'replayWatch', 'ocrResultPopup', 'onboardingDone', 'onboardingStarted', 'widgetClickThrough', 'minimizeToTray', 'updateDeferDuringGame', 'updateMeteredConnection', 'obsOverlayEnabled', 'widgetShowSession', 'widgetShowTank', 'widgetLocked', 'widgetIcons', 'widgetTiltFree', 'widgetOnboarded', 'widgetAutoPhase', 'widgetDocked', 'widgetCoarsePointer', 'widgetAutoShow', 'widgetAutoHide', 'widgetPulse', 'widgetAiAdvice', 'widgetTiltWarning', 'widgetAutoCompact', 'widgetSnapEdges', 'widgetGoalShow', 'widgetSparkline', 'widgetCountUp', 'widgetContentProtection', 'soundQuietHours']) { /* П26EF-UL02 */
       const v = t.settings[k];
       if (v === undefined || v === null) { if (k === 'confetti') t.settings[k] = true; }
       else if (typeof v !== 'boolean') t.settings[k] = boolVal(v, d[k] === true);
     }
-    // П28NZ28-NZ05: пара animatedBg/bgFxVariant согласована самой миграцией (вариант — источник, как при старте exe); legacy animatedBg без варианта переезжает на fire, экспорт противоречие не уносит.
+    // П28NZ28-NZ05: пара animatedBg/bgFxVariant согласована самой миграцией (вариант — источник); legacy без варианта переезжает на fire.
     if (__bgFxAbsentNZ && t.settings.animatedBg === true) t.settings.bgFxVariant = 'fire';
     t.settings.animatedBg = t.settings.bgFxVariant !== 'off';
     // П29TK29-TK05: пара battlePopups/popupTemplate согласована при загрузке тем же правилом B5, что импорт/save (шаблон — источник).
     if (t.settings.popupTemplate === 'off') t.settings.battlePopups = false;
     else if (t.settings.battlePopups === false) t.settings.popupTemplate = 'off';
-    // П23BU-GL05: числовая санитизация при загрузке, паритет с web (сессия/карьера/топ/цели/знаки/celebrated, капы секций).
+    // П23BU-GL05: числовая санитизация при загрузке, паритет с web (капы секций).
     /* П24BI-MZ01: неизвестная база не фабрикуется в 0 */ const __cnt = (v, max) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v; return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= max ? n : null; /* П28KF28 KN04 сверх капа — неизвестно, не кламп */ }; /* П26EG-UN08 строковые счётчики тем же строгим правилом */ const __jlen = (v) => { try { const x = JSON.stringify(v); return x ? x.length : 0; } catch (e) { noteSwallowedError(e); return Infinity; } };
     const __cleanNums = (o, depth) => { if (!o || typeof o !== 'object' || (depth || 0) > 6) return o; for (const k of Object.keys(o)) { const x = o[k]; if (k === 'ratedLeague' && x != null) o[k] = typeof x === 'string' ? ({bronze:'Bronze',silver:'Silver',gold:'Gold',platinum:'Platinum',diamond:'Diamond','бронза':'Бронза','серебро':'Серебро','золото':'Золото','платина':'Платина','бриллиантовая':'Бриллиантовая','алмаз':'Алмаз'})[x.trim().toLowerCase()] || null : null; /* DH2146D16-ZJG04 регистр/legacy Алмаз */ /* П29RG29-RG05 лига только белый список, паритет web */ else if (typeof x === 'number') { const __capRG = { totalBattles: 30000000, avgDamage: 50000, ratedAvgDamage: 50000, ratedAvgDamageSeason: 50000 /* П29TQ29-TQ02 средний одного боя */, avgXp: 10000, fragsPerBattle: 7, avgSpotted: 7, ratedMmRating: 20000 }[k]; if (!Number.isFinite(x) || (__capRG != null && x > __capRG)) o[k] = null; /* П29RG29-RG05 капы карьеры, паритет web */ else if (/winrate|percent|accuracy|survival/i.test(k)) o[k] = x >= 0 && x <= 100 ? x : null; else if (x < 0 && !/delta|diff|change/i.test(k)) o[k] = null; else if (Math.abs(x) > 1e15) o[k] = null; /* П28KF28 KN04 невозможное — null */ } else if (x && typeof x === 'object') __cleanNums(x, (depth || 0) + 1); } return o; }; const __warnMig = (msg) => { if (!Array.isArray(t.storeLoadWarnings)) t.storeLoadWarnings = []; if (t.storeLoadWarnings.length < 20 && !t.storeLoadWarnings.includes(msg)) t.storeLoadWarnings.push(msg); };
     const __trimMapMig = (fv, budget) => { const entries = fv && typeof fv === 'object' && !Array.isArray(fv) ? Object.entries(fv) : null; if (!entries || entries.length <= 1 || !entries.every(([, ev]) => __jlen(ev) <= 16384)) return null; const curAcc = t.account && typeof t.account === 'object' ? t.account : null; const curKey = curAcc && curAcc.account_id != null ? String(curAcc.account_id).trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '') + ':' + String(curAcc.region || 'eu').trim().toLowerCase().replace(/^com$/, 'na') : null; const ordered = entries.slice().reverse(); if (curKey) { const ci = ordered.findIndex(([ek]) => ek.trim().replace(/^\+/, '').replace(/^0+(?=\d)/, '').replace(/:com$/i, ':na') === curKey); if (ci > 0) ordered.unshift(ordered.splice(ci, 1)[0]); } /* DH1354D16-ZDQ06 */ const kept = {}; let keptBytes = 2; let keptCount = 0; let droppedCount = 0; for (const [ek, ev] of ordered) { if (ek === '__proto__' || ek === 'constructor' || ek === 'prototype') { droppedCount += 1; continue; } const eb = __jlen(ek) + 1 + __jlen(ev) + 1; if (keptBytes + eb > budget) { droppedCount += 1; continue; } kept[ek] = ev; keptBytes += eb; keptCount += 1; } if (!keptCount) return null; Object.defineProperty(kept, '__droppedCountMig', { value: droppedCount, enumerable: false }); return kept; };
     const __stripBig = (o, secName) => { if (o && typeof o === 'object' && !Array.isArray(o)) for (const f of Object.keys(o)) if (__jlen(o[f]) > 65536) { const trimmed = __trimMapMig(o[f], 524288); if (trimmed) { const droppedMig = trimmed.__droppedCountMig || 0; delete trimmed.__droppedCountMig; o[f] = trimmed; if (droppedMig) __warnMig('field-trimmed:' + (secName || 'store') + '.' + f); } else { delete o[f]; __warnMig('field-quarantined:' + (secName || 'store') + '.' + f); } } return o; };
     const __trimSectionMig = (o, cap) => { if (!o || typeof o !== 'object' || Array.isArray(o)) return o; const keep = new Set(['nickname', 'apiKey', 'region', 'language', 'account_id', 'accountId', 'key', 'keyEnc', 'keyId', 'theme', 'battles', 'regularBattles', 'ratedBattles', 'wins', 'damageDealt', 'totalBattles']); const sizes = new Map(); let total = 2; let count = 0; for (const f of Object.keys(o)) { let sz = __jlen(o[f]); if (sz > 65536) { const trimmed = __trimMapMig(o[f], Math.max(0, cap - 4096)); if (trimmed) { delete trimmed.__droppedCountMig; o[f] = trimmed; sz = __jlen(o[f]); } } const entry = __jlen(f) + 1 + sz; sizes.set(f, entry); total += entry + (count ? 1 : 0); count += 1; } if (total <= cap) return o; const heavy = Object.keys(o).filter((f) => !keep.has(f)).sort((a, b) => sizes.get(b) - sizes.get(a)); for (const f of heavy) { if (total <= cap) break; total -= sizes.get(f) + (count > 1 ? 1 : 0); count -= 1; delete o[f]; } return total <= cap ? o : null; }; /* размер каждого поля сериализуется один раз, удаление вычитает готовый размер, а не пересчитывает секцию */ const __nowPI = Date.now(); const __tsMsPI = (v) => { const n = typeof v === 'number' ? (v > 0 && v < 1e11 ? v * 1000 : v) : typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim()) ? (Number(v.trim()) > 0 && Number(v.trim()) < 1e11 ? Number(v.trim()) * 1000 : Number(v.trim())) : typeof v === 'string' ? Date.parse(v) : NaN; return Number.isFinite(n) && n > 946684800000 && n <= __nowPI + 86400000 ? n : null; }; // П29PI29 будущие/мусорные persisted-метки и даты строк — не факт (PI01/PI03/PI04/PI05/PI08)
     __stripBig(t.settings, 'settings'); __stripBig(t.account, 'account'); if (t.session && typeof t.session === 'object') { __stripBig(t.session, 'session'); const b = __cnt(t.session.battles, 100000) || 0; const bb = __cnt(t.session.baseBattles, 1000000); const sm = typeof t.session.startedAt === 'string' ? Date.parse(t.session.startedAt) : NaN; t.session.battles = b; const __sw = __cnt(t.session.wins, 100000); t.session.wins = __sw == null ? (t.session.wins === undefined && b === 0 ? 0 : null) : __sw <= b ? __sw : null; /* П29PI29-PI02 неизвестно (null/мусор) не фабрикуется в 0 при повторной загрузке */ const __sd = __cnt(t.session.damage, 2000000000); t.session.damage = __sd == null ? (t.session.damage === undefined && b === 0 ? 0 : null) : __sd <= Math.max(b * 20000, b > 0 ? 50000 : 0) ? __sd : null; /* П29RH29-RH02 кап урона сессии как везде */ /* П29PI29-PI02 */ /* П28KF28 KN04 */ t.session.baseBattles = bb; t.session.baseWins = bb == null || __cnt(t.session.baseWins, 1000000) == null || __cnt(t.session.baseWins, 1000000) > bb ? null : __cnt(t.session.baseWins, 1000000); t.session.baseDamage = bb == null || __cnt(t.session.baseDamage, 20000000000) == null || __cnt(t.session.baseDamage, 20000000000) > bb * 20000 ? null : __cnt(t.session.baseDamage, 20000000000); t.session.baseLosses = bb == null || __cnt(t.session.baseLosses, 1000000) == null || __cnt(t.session.baseLosses, 1000000) > bb ? null : __cnt(t.session.baseLosses, 1000000); t.session.startedAt = Number.isFinite(sm) && sm > 946684800000 && sm <= Date.now() + 86400000 && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/.test(String(t.session.startedAt).trim()) && (() => { const q = String(t.session.startedAt).trim().slice(0, 10).split('-'); const x = new Date(Date.UTC(2000, +q[1] - 1, +q[2])); x.setUTCFullYear(+q[0]); return x.getUTCFullYear() === +q[0] && x.getUTCMonth() === +q[1] - 1 && x.getUTCDate() === +q[2]; })() ? new Date(sm).toISOString() : null; /* DH2334D16-ZKN06 мусорный startedAt — честный null, не сфабрикованное сейчас */
-      // ПDH0409D16-UV13: невозможные счётчики и мусорная идентичность
-      // сессии после перезапуска — честный null, не факт: исходы не
-      // превышают бои суммой, базы — физические капы на бой, владелец
-      // и регион — только канон продукта.
+      // ПDH0409D16-UV13: невозможные счётчики и мусорная идентичность сессии после перезапуска — честный null, не факт: исходы не превышают бои суммой, базы — физические капы на бой, владелец и регион — только канон продукта.
       const __sesUV13 = t.session;
       for (const k of ['losses', 'draws']) { const v = __cnt(__sesUV13[k], 100000); __sesUV13[k] = v == null || v > b ? null : v; }
       if (__sesUV13.wins != null && __sesUV13.losses != null && __sesUV13.wins + __sesUV13.losses > b) __sesUV13.losses = null;
@@ -710,10 +517,7 @@ function migrateStore(s) {
     }
     if (t.career && typeof t.career === 'object') { if (__jlen(t.career) > 1048576) t.career = __trimSectionMig(t.career, 1048576); if (t.career) { __cleanNums(t.career); for (const f of ['battles','regularBattles','ratedBattles','tournamentBattles','wins','losses','damageDealt']) if (t.career[f] != null) t.career[f] = __cnt(t.career[f], 20000000000); const cb = t.career.regularBattles != null ? t.career.regularBattles : t.career.battles != null ? t.career.battles : t.career.totalBattles; if (typeof cb === 'number' && typeof t.career.wins === 'number' && t.career.wins > cb) t.career.wins = null; /* П28KF28 KN04 */ if (typeof t.career.totalBattles === 'number' && typeof t.career.wins === 'number' && t.career.wins > t.career.totalBattles) t.career.wins = null; /* DH2229D16-ZJT06 wins>totalBattles чинится один раз, экспорт карьеру не теряет */ if (typeof t.career.totalBattles === 'number' && typeof t.career.losses === 'number' && t.career.losses > t.career.totalBattles) t.career.losses = null; /* DH2229D16-ZJT06 */ } } /* П26EG-UN08 */ if (Array.isArray(t.topTanks)) t.topTanks = t.topTanks.filter((r) => r && typeof r === 'object' && !Array.isArray(r) && __jlen(r) <= 16384).map((r) => { const row = __cleanNums(Object.assign({}, r)); row.battles = __cnt(row.battles, 1000000); row.wins = __cnt(row.wins, 1000000); if (typeof row.battles === 'number' && typeof row.wins === 'number' && row.wins > row.battles) row.wins = null; /* П28KF28 KN04 */ /* П26EG-UN08 */ if (!(Number.isInteger(row.mastery) && row.mastery >= 1 && row.mastery <= 4)) row.mastery = null; if (row.tank_id != null && !(Number.isSafeInteger(Number(row.tank_id)) && Number(row.tank_id) > 0 && /^\d+$/.test(String(row.tank_id).trim()))) delete row.tank_id; if (!['ussr','germany','usa','france','uk','china','japan','czech','sweden','poland','italy','european','other'].includes(row.nation)) delete row.nation; if (!['heavyTank','mediumTank','AT-SPG','lightTank','SPG'].includes(row.type)) delete row.type; return row; }); if (Array.isArray(t.topTanks)) { if (t.topTanks.length > 1000) __warnMig('field-trimmed:topTanks:' + t.topTanks.length + '->1000'); t.topTanks = t.topTanks.slice(0, 1000); } /* DH1829D16-ZGP08 отсутствие topTanks не роняет миграцию до дедупа sessionBattles */ /* DH1706D16-ZFN02 */
     if (Array.isArray(t.sessionBattles)) {
-      // ПDH0409D16-UV14: бой с будущей/битой датой не вытесняет
-      // настоящие из капа 100 при восстановлении: будущие записи
-      // отбрасываются, битое время сортируется первым (кап режет его
-      // раньше настоящих), дедуп recordId — по числовому канону.
+      // ПDH0409D16-UV14: бой с будущей/битой датой не вытесняет настоящие из капа 100 при восстановлении: будущие записи отбрасываются, битое время сортируется первым (кап режет его раньше настоящих), дедуп recordId — по числовому канону.
       const __sbAtUV14 = (r) => (r.at != null ? __tsMsPI(r.at) : null);
       const __sb = t.sessionBattles
         .filter((r) => r && typeof r === 'object' && !Array.isArray(r) && __jlen(r) <= 16384)
@@ -756,7 +560,7 @@ function migrateStore(s) {
       if (t.masterySnapshots !== undefined) t.masterySnapshots = cleanSnapZIS(t.masterySnapshots, true);
       if (Array.isArray(t.topTanks)) { const byTankZIS = new Map(); const noIdZIS = []; for (const r of t.topTanks) { const rawId = r.tankId != null ? r.tankId : r.tank_id != null ? r.tank_id : r.id; const id = typeof rawId === 'string' && /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(rawId.trim()) ? Number(rawId.trim()) : rawId; if (!Number.isSafeInteger(id) || id <= 0) { noIdZIS.push(r); continue; } const prev = byTankZIS.get(id); const score = (x) => [typeof x.battles === 'number' ? x.battles : -1, typeof x.wins === 'number' ? x.wins : -1]; if (!prev || score(r)[0] > score(prev)[0] || (score(r)[0] === score(prev)[0] && (score(r)[1] > score(prev)[1] || (score(r)[1] === score(prev)[1] && JSON.stringify(r) < JSON.stringify(prev))))) byTankZIS.set(id, r); } t.topTanks = [...byTankZIS.values(), ...noIdZIS]; } /* DH2114D16-ZIS09 дедуп топа по tankId, выживший детерминированно */
       if (Array.isArray(t.battleHistory)) { const seenHZIS = new Set(); const keysHZIS = (r) => { const ks = ['arenaId', 'arena_id', 'recordId', 'id'].map((k) => r[k]).filter((v) => v != null && !(typeof v === 'string' && !v.trim())).map((v) => { const s2 = String(v).trim(); return /^\+?\d+(\.0*)?$/.test(s2) && !/^[+]?0*[1-9]\d*\.000$/.test(s2) ? 'n:' + s2.replace(/^\+/, '').replace(/\.0*$/, '').replace(/^0+(?=\d)/, '') : 's:' + s2; }); if (!ks.length) { try { ks.push('j:' + JSON.stringify(r)); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); /* пусто */ } } return ks; }; t.battleHistory = t.battleHistory.slice().reverse().filter((r) => { const ks = keysHZIS(r); if (ks.some((k) => seenHZIS.has(k))) return false; ks.forEach((k) => { seenHZIS.add(k); }); return true; }).reverse(); } /* DH2114D16-ZIS09 дедуп истории тем же каноном, что бои сессии */
-      if (Array.isArray(t.replayFeed)) t.replayFeed = t.replayFeed.filter((e) => plainZIS(e) && (e.damage == null || (typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)) && ((typeof e.map === 'string' && e.map.trim() && normalizeResult(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result) != null) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number'))).slice(0, 100); /* DH2114D16-ZIS10 форма isStoreLike */
+      if (Array.isArray(t.replayFeed)) t.replayFeed = t.replayFeed.filter((e) => plainZIS(e) && (e.damage == null || (typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)) && ((typeof e.map === 'string' && e.map.trim() && ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв', 'loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв', 'draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'] /* DH0026D17-ZKY02 */.includes(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result)) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number'))).slice(0, 100); /* DH2114D16-ZIS10 форма isStoreLike */
       if (t.achievements !== undefined) { if (!plainZIS(t.achievements)) t.achievements = null; else { const seenAZIS = new Map(); const itemsZIS = (Array.isArray(t.achievements.items) ? t.achievements.items : []).filter((e) => plainZIS(e)).map((e) => { const id = typeof e.id === 'string' ? e.id.trim() : e.id; const cnt = __cnt(e.count, 1000000); if (!(typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)) && !(Number.isSafeInteger(id) && id > 0)) return null; if (cnt == null) return null; const key = String(id).toLowerCase(); const prev = seenAZIS.get(key); if (prev) { prev.count = Math.max(prev.count, cnt); return null; } const row = Object.assign({}, e, { id, count: cnt }); seenAZIS.set(key, row); return row; }).filter(Boolean).slice(0, 2000); const cntRawZIS = __cnt(t.achievements.count, 1000000); const totRawZIS = __cnt(t.achievements.total, 1000000); const countZIS = cntRawZIS == null ? itemsZIS.length : cntRawZIS; t.achievements = Object.assign({}, t.achievements, { items: itemsZIS, count: countZIS, total: totRawZIS == null ? Math.max(countZIS, itemsZIS.length) : Math.max(totRawZIS, countZIS), updatedAt: t.achievements.updatedAt != null && __tsMsPI(t.achievements.updatedAt) != null ? t.achievements.updatedAt : null }); } } /* DH2114D16-ZIS10 */
     }
     if (!future) { /* DH2229D16-ZJT03..ZJT07 санитизация миграции одним каноном с web/пакетом */
@@ -796,16 +600,13 @@ function migrateStore(s) {
          превращается в вечный токен — токен сбрасывается вместе со сроком */
       if (plainZKN(t.wgAuth)) {
         const wZKN = t.wgAuth;
-        // DH0054D17-ZLL03: конфликт форм id — владелец токена неизвестен
-        // (канон watchlist/сессии), обе формы честно null, а не два разных.
+        // DH0054D17-ZLL03: конфликт форм id — владелец токена неизвестен (канон watchlist/сессии), обе формы честно null, а не два разных.
         const idAZLL = idZKN(wZKN.account_id); const idBZLL = idZKN(wZKN.accountId);
         const idConflictZLL = wZKN.account_id != null && wZKN.accountId != null && (idAZLL == null || idBZLL == null || idAZLL !== idBZLL);
         wZKN.account_id = idConflictZLL ? null : idAZLL != null ? idAZLL : idBZLL;
         if ('accountId' in wZKN) wZKN.accountId = wZKN.account_id;
         wZKN.region = regZKN(wZKN.region) || SettingsValidate.validateRegion(t.settings.region) || 'eu';
-        // DH0054D17-ZLL02: срок производителя — максимум 2 недели;
-        // значение в мс канонизируется в секунды, далёкое будущее —
-        // битый срок: токен сбрасывается вместе со сроком, не вечный.
+        // DH0054D17-ZLL02: срок производителя — максимум 2 недели; значение в мс канонизируется в секунды, далёкое будущее — битый срок: токен сбрасывается вместе со сроком, не вечный.
         const expRawZLL = typeof wZKN.expires_at === 'number' && Number.isFinite(wZKN.expires_at) && wZKN.expires_at > 0 ? wZKN.expires_at : typeof wZKN.expires_at === 'string' && /^\d{1,13}$/.test(wZKN.expires_at.trim()) ? Number(wZKN.expires_at.trim()) : null;
         const expSecZLL = expRawZLL == null ? null : expRawZLL >= 1e11 ? Math.floor(expRawZLL / 1000) : Math.floor(expRawZLL);
         const expZKN = expSecZLL != null && expSecZLL * 1000 <= Date.now() + 15 * 86400000 ? expSecZLL : null;
@@ -814,11 +615,7 @@ function migrateStore(s) {
         if (wZKN.access_token != null && (typeof wZKN.access_token !== 'string' || wZKN.access_token.length > 512)) wZKN.access_token = null;
         if (wZKN.access_tokenEnc != null && (typeof wZKN.access_tokenEnc !== 'string' || wZKN.access_tokenEnc.length > 4096)) wZKN.access_tokenEnc = null; /* DH0054D17-ZLL03 кап шифротекста, как access_token */
       }
-      // DH0054D17-ZLL08: секция license при загрузке тем же каноном, что
-      // запись buildLocalLicenseRecord: ключ allowlist/кап 256, статус и
-      // revokedCheck белыми списками, срок строгим разбором (мусор — 0,
-      // fail-closed expired, а не null=бессрочно), bool только по значению,
-      // serverVerified/onlineChecked только строгий true.
+      // DH0054D17-ZLL08: секция license при загрузке тем же каноном, что запись buildLocalLicenseRecord: ключ allowlist/кап 256, статус и revokedCheck белыми списками, срок строгим разбором (мусор — 0, fail-closed expired, а не null=бессрочно), bool только по значению, serverVerified/onlineChecked только строгий true.
       if (plainZKN(t.license)) {
         const licZLL = t.license;
         if ('key' in licZLL) { const k = typeof licZLL.key === 'string' ? licZLL.key.trim() : ''; licZLL.key = k && k.length <= 256 && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(k) ? k : null; }
@@ -865,9 +662,13 @@ function migrateStore(s) {
         }
         return out;
       };
+      // П23USL232 (QC 10:51): разделы старого архива спасаются в отдельную карту ДО предела снимков в пять аккаунтов; сама карта и лёгкие карты полов/квестов счётного предела не имеют (байтовые капы секций предупреждают поименно), предел снимков не ослаблен.
+      if (plainZKN(t.snapshotsByAccount)) { for (const kUSL of Object.keys(t.snapshotsByAccount)) { if (kUSL === '__proto__' || kUSL === 'constructor' || kUSL === 'prototype') continue; const eUSL = t.snapshotsByAccount[kUSL]; if (!plainZKN(eUSL) || !plainZKN(eUSL.userSections)) continue; if (!plainZKN(t.userSectionsByAccount)) t.userSectionsByAccount = {}; const curUSL = plainZKN(t.userSectionsByAccount[kUSL]) ? t.userSectionsByAccount[kUSL] : null; const stampUSL = typeof eUSL.archivedAt === 'number' && Number.isFinite(eUSL.archivedAt) ? eUSL.archivedAt : 0; const curStampUSL = curUSL && typeof curUSL.archivedAt === 'number' && Number.isFinite(curUSL.archivedAt) ? curUSL.archivedAt : 0; if (!curUSL || !plainZKN(curUSL.userSections) || stampUSL > curStampUSL) t.userSectionsByAccount[kUSL] = { region: plainZKN(eUSL) && typeof eUSL.region === 'string' ? eUSL.region : kUSL.includes(':') ? kUSL.split(':')[1] : null, userSections: eUSL.userSections, archivedAt: stampUSL || Date.now() }; delete eUSL.userSections; } }
+      if (t.userSectionsByAccount !== undefined) t.userSectionsByAccount = canonBucketsZKN(t.userSectionsByAccount, Infinity, 'userSectionsByAccount', false);
+      if (t.historySectionsByAccount !== undefined) t.historySectionsByAccount = canonBucketsZKN(t.historySectionsByAccount, Infinity, 'historySectionsByAccount', false); // П23HS232 карта истории без счётного вытеснения, байтовый предел — в архиве и капе секции
       if (t.snapshotsByAccount !== undefined) t.snapshotsByAccount = canonBucketsZKN(t.snapshotsByAccount, 5, 'snapshotsByAccount', false);
-      if (t.careerFloorByAccount !== undefined) t.careerFloorByAccount = canonBucketsZKN(t.careerFloorByAccount, 10, 'careerFloorByAccount', false);
-      if (t.settings.questsByAccount !== undefined) t.settings.questsByAccount = canonBucketsZKN(t.settings.questsByAccount, 10, 'settings.questsByAccount', true);
+      if (t.careerFloorByAccount !== undefined) t.careerFloorByAccount = canonBucketsZKN(t.careerFloorByAccount, Infinity, 'careerFloorByAccount', false); // П23USL232 лёгкая карта, счётный предел молча вытеснял чужой пол
+      if (t.settings.questsByAccount !== undefined) t.settings.questsByAccount = canonBucketsZKN(t.settings.questsByAccount, Infinity, 'settings.questsByAccount', true); // П23USL232 лёгкая карта, счётный предел молча вытеснял чужие квесты
     }
     if (!future) t.schemaVersion = STORE_SCHEMA_VERSION;
     if (!future && t.schemaVersion !== STORE_SCHEMA_VERSION) {
@@ -877,9 +678,7 @@ function migrateStore(s) {
       return c;
     }
   } catch (e) {
-    // П25CF-OW02: упавшая миграция НЕ помечается выполненной — схема
-    // остаётся прежней, следующий запуск повторит, а не пропустит
-    // санитизацию навсегда под видом новой схемы.
+    // П25CF-OW02: упавшая миграция НЕ помечается выполненной — схема остаётся прежней, следующий запуск повторит, а не пропустит санитизацию навсегда под видом новой схемы.
     noteSwallowedError(e);
   }
   return t;

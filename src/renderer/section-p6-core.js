@@ -258,7 +258,9 @@
           ea === eb ||
           // П29RK29-RK06 (остаток WU06): равные печатаемые целые и дельта,
           // округляющаяся в ничто, — видимая ничья без ✓ по невидимой дроби.
-          (r[2] === 'int' && Math.round(va) === Math.round(vb) && Math.sign(ea - eb) * Math.round(Math.abs(ea - eb)) === 0) ||
+          (r[2] === 'int' &&
+            Math.round(va) === Math.round(vb) &&
+            Math.sign(ea - eb) * Math.round(Math.abs(ea - eb)) === 0) ||
           r[0] === 'battles' ||
           (r[0] === 'wins' && a.battles !== b.battles) ||
           // П23BF-FB01: точность — winner только при >=300 выстрелов с обеих

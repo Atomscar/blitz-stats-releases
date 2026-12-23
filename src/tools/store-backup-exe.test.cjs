@@ -3,7 +3,7 @@
 // (восстановление из store.json.bak + карантин .corrupt-<дата> + ротация
 // .bak только из валидного файла). main.js напрямую не require'ится
 // (это Electron-приложение) — тестируется алгоритм один в один.
-// Запуск из src/: node --test tools/store-backup-exe.test.cjs (код 0 = всё зелёное)
+// Запуск: node tools/test-store-backup-exe.js  (код 0 = всё зелёное)
 
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -180,4 +180,4 @@ t('quarantine prune at startup: keep 3, drop >30d; stale tmp dropped', () => {
   fs.rmSync(d, { recursive: true, force: true });
 });
 
-console.log('store-backup-exe.test: ' + n + ' checks passed');
+console.log('test-store-backup-exe: ' + n + ' checks passed');

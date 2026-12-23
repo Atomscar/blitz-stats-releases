@@ -63,3 +63,40 @@ test('ник предпросмотра импорта капится по ко�
   // Seeded: старый срез по UTF-16 на той же пробе красный поименно.
   assert.ok(/[\uD800-\uDBFF]$/.test(probe.slice(0, 64)));
 });
+
+test('П23PL234 итог импорта склоняется: шаблон {n} {word}, жёсткой формы нет', () => {
+  const dict = fs.readFileSync(path.join(SRC, 'section-a-i18n2-230.js'), 'utf8');
+  const hits = dict.match(/"drop\.importedBattles": "[^"]*"/g) || [];
+  assert.equal(hits.length, 3, 'три языка итога импорта поименно');
+  for (const h of hits) {
+    assert.ok(h.includes('{n} {word}'), 'шаблон без склоняемой формы: ' + h);
+    assert.ok(!/\{n\} (боёв|боїв|battles)/.test(h), 'жёсткая форма вернулась: ' + h);
+  }
+  const celeb = fs.readFileSync(path.join(SRC, 'section-a-i18n230.js'), 'utf8');
+  assert.ok(!celeb.includes('more celebrations'), 'celeb.more en жёсткая форма');
+  // Формы для 1/2/5/21/111 по канону склонения проекта.
+  const pick = (n, f) => {
+    const m = Math.abs(Math.trunc(n)) % 100;
+    const d = m % 10;
+    return f[m > 10 && m < 20 ? 2 : d > 1 && d < 5 ? 1 : d === 1 ? 0 : 2];
+  };
+  const cases = [
+    [
+      ['бой', 'боя', 'боёв'],
+      ['бой', 'боя', 'боёв', 'бой', 'боёв'],
+    ],
+    [
+      ['бій', 'бої', 'боїв'],
+      ['бій', 'бої', 'боїв', 'бій', 'боїв'],
+    ],
+    [
+      ['battle', 'battles', 'battles'],
+      ['battle', 'battles', 'battles', 'battle', 'battles'],
+    ],
+  ];
+  for (const [forms, want] of cases)
+    assert.deepEqual(
+      [1, 2, 5, 21, 111].map((n) => pick(n, forms)),
+      want,
+    );
+});

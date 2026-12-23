@@ -135,6 +135,7 @@ test('распил: API trend прежний, реэкспорт — те же �
     'snapshotDeltas',
     'spreadsheetXml',
     'sprtTilt',
+    'trendDisplay', // QC232-DELTA: единая формула дельты для санитизации
   ]);
 });
 

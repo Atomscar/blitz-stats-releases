@@ -1813,6 +1813,11 @@ Var BackupDir
 Var IncompleteDir ; П22BKP232 неполная папка установки без exe при восстановлении backup
 Var AppLaunched
 Var BackupKeep
+Var RepairLeftoverName ; QC 12:14 CET вход классификатора остатков ремонта
+Var RepairLeftoverResult
+Var RepairLeftoverSuffix
+Var RepairLeftoverPart
+Var RepairLeftoverIndex
 Var PrevDisplayVersion
 Var PrevUninstallString
 Var PrevDisplayIcon
@@ -2653,11 +2658,16 @@ Function .onInit
     ; (Pop = "cancel") не проверялась — установка шла дальше.
     ; DH1629-KM08: сохранённый язык предвыбирается, диалог не спрашивает заново.
     ReadRegStr $LANGUAGE HKLM "${UNINST_KEY}" "InstallerLanguage"
-    ${If} $LANGUAGE != 1049
-    ${AndIf} $LANGUAGE != 1033
-    ${AndIf} $LANGUAGE != 1058
-      StrCpy $LANGUAGE 1049
+    ; П23LG234: живой сохранённый язык из допустимого набора —
+    ; диалог пропускается, берётся сохранённый (переустановка не
+    ; спрашивает заново); диалог только при первой установке и
+    ; при битом сохранённом значении.
+    ${If} $LANGUAGE == 1049
+    ${OrIf} $LANGUAGE == 1033
+    ${OrIf} $LANGUAGE == 1058
+      Goto langdll_skip
     ${EndIf}
+    StrCpy $LANGUAGE 1049
     Push 1058 ; Ukrainian LCID (П29PS29-PS07)
     Push "Українська"
     Push 1033 ; English LCID (${LANG_ENGLISH} ещё не определён здесь)
@@ -3491,6 +3501,8 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
     ${If} $PrevInstallDate != ""
       WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate"
+    ${Else}
+      DeleteRegValue HKLM "${UNINST_KEY}" "InstallDate" ; П23BP234 QC15:14 пустой снимок — дата неудавшейся установки не остаётся
     ${EndIf}
     ${If} $PrevEstimatedSize != 0
       WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $PrevEstimatedSize
@@ -3525,6 +3537,8 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     ; (KM01); best effort, откат из-за него не падает.
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_PS1", w "$PrevInstallLocation\refresh-taskbar-icon.ps1")'
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_EXE", w "$PrevInstallLocation\${APPNAME}.exe")'
+    ; П23BP234: откат переезда — закреплённые ярлыки возвращаются на прежнюю копию.
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PREVIOUS_EXE_PATH", w "$INSTDIR\${APPNAME}.exe")'
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_DESKTOP", w "$DESKTOP\${APPNAME}.lnk")'
     System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_START", w "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk")'
     ; П28KA28-KL05: ";" легален в именах папок Windows, пути ярлыков не
@@ -3568,6 +3582,11 @@ Function RollbackSwap
     ${If} $PrevDisplayVersion != ""
       WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
       WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+    ${EndIf}
+    ${If} $PrevInstallDate != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate" ; П23BP234 QC15:14 откат поверх той же папки возвращает прежнюю дату
+    ${Else}
+      DeleteRegValue HKLM "${UNINST_KEY}" "InstallDate"
     ${EndIf}
     ; П25CD-OR06 (остаток KM12/NE07): откат с backup восстанавливает
     ; ярлык рабочего стола прежней версии по PrevDesktopShortcut —
@@ -3649,6 +3668,7 @@ Function RollbackSwap
       ${If} $0 == "$INSTDIR\${APPNAME}.exe"
         DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe"
       ${EndIf}
+      rw_restore_caps232: ; Ф31 метка отката Capabilities поименно, как rw_rollback_proto/protocol ниже
       !insertmacro RestorePrevCapabilities ; П23CAP232 откат свежей установки — снимок целиком по всем трём регистрациям, не только по протоколу
       ; ПDH0529D16-VV05: откат свежей установки снимает HKLM-протокол,
       ; записанный секцией, по владению командой (чужая копия цела).
@@ -3680,6 +3700,124 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     Return
   rollback_failed:
     DetailPrint "Откат не удался ($RollbackOutcome): папки оставлены как есть ($INSTDIR, $StagingDir, $BackupDir)"
+FunctionEnd
+
+; QC 23 Dec 2026 12:14 CET: остатки ремонта целостности в корне
+; папки установки (имя.blitz-repair-tmp-<16 hex>,
+; имя.blitz-repair-bak-<16 hex>, plain имя.blitz-repair-bak и
+; имя.blitz-repair-tmp) не удалял деинсталлятор и возвращало
+; обновление в новую папку. Классификатор точный: только
+; известные файлы приложения верхнего уровня (белый список
+; dist в build-makensis минус каталоги и маркеры) и только
+; точная форма суффикса, как признаёт integrity-core5; чужой
+; файл покупателя с похожим именем остатком не считается.
+!macro RepairLeftoverBaseCheck LABEL ID BASE
+  StrLen $RepairLeftoverIndex "${BASE}"
+  StrCpy $RepairLeftoverPart $RepairLeftoverName $RepairLeftoverIndex
+  StrCmp $RepairLeftoverPart "${BASE}" 0 ${LABEL}repair_base_${ID}_done
+  StrCpy $RepairLeftoverSuffix $RepairLeftoverName "" $RepairLeftoverIndex
+  StrCmp $RepairLeftoverSuffix ".blitz-repair-bak" ${LABEL}repair_leftover_yes
+  StrCmp $RepairLeftoverSuffix ".blitz-repair-tmp" ${LABEL}repair_leftover_yes
+  StrLen $RepairLeftoverIndex $RepairLeftoverSuffix
+  ${If} $RepairLeftoverIndex != 34
+    Goto ${LABEL}repair_base_${ID}_done
+  ${EndIf}
+  StrCpy $RepairLeftoverPart $RepairLeftoverSuffix 18
+  StrCmp $RepairLeftoverPart ".blitz-repair-bak-" ${LABEL}repair_hex_check
+  StrCmp $RepairLeftoverPart ".blitz-repair-tmp-" ${LABEL}repair_hex_check
+  ${LABEL}repair_base_${ID}_done:
+!macroend
+!macro RepairLeftoverClassifier FUNC LABEL
+Function ${FUNC}IsRepairLeftover
+  StrCpy $RepairLeftoverResult 0
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 1 "Blitz Stats.exe"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 2 "Blitz Stats_wer.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 3 "LICENSE.electron.txt"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 4 "LICENSES.chromium.html"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 5 "chrome_100_percent.pak"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 6 "chrome_200_percent.pak"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 7 "d3dcompiler_47.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 8 "dxcompiler.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 9 "ffmpeg.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 10 "icudtl.dat"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 11 "libEGL.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 12 "libGLESv2.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 13 "resources.pak"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 14 "snapshot_blob.bin"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 15 "v8_context_snapshot.bin"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 16 "vk_swiftshader.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 17 "vk_swiftshader_icd.json"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 18 "vulkan-1.dll"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 19 "icon.ico"
+  !insertmacro RepairLeftoverBaseCheck "${LABEL}" 20 "refresh-taskbar-icon.ps1"
+  Return
+  ${LABEL}repair_hex_check:
+  StrCpy $RepairLeftoverIndex 18
+  ${LABEL}repair_hex_loop:
+  StrCpy $RepairLeftoverPart $RepairLeftoverSuffix 1 $RepairLeftoverIndex
+  StrCmp $RepairLeftoverPart "0" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "1" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "2" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "3" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "4" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "5" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "6" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "7" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "8" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "9" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "a" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "b" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "c" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "d" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "e" ${LABEL}repair_hex_ok
+  StrCmp $RepairLeftoverPart "f" ${LABEL}repair_hex_ok
+  Return
+  ${LABEL}repair_hex_ok:
+  IntOp $RepairLeftoverIndex $RepairLeftoverIndex + 1
+  ${If} $RepairLeftoverIndex < 34
+    Goto ${LABEL}repair_hex_loop
+  ${EndIf}
+  ${LABEL}repair_leftover_yes:
+  StrCpy $RepairLeftoverResult 1
+FunctionEnd
+!macroend
+!insertmacro RepairLeftoverClassifier "" "inst_"
+!insertmacro RepairLeftoverClassifier "un." "un_"
+
+; Деинсталлятор: остатки ремонта удаляются поименно по
+; классификатору; каталог и reparse с таким именем — не файл
+; ремонта, не трогаются. Имена сначала собираются в стек:
+; удаление во время перечисления пропускает записи, а повтор
+; перечисления после неудачного удаления зацикливается.
+Function un.DeleteRepairLeftovers
+  StrCpy $4 0
+  FindFirst $0 $1 "$INSTDIR\*.*"
+  un_repair_loop:
+    StrCmp $1 "" un_repair_collected
+    StrCmp $1 "." un_repair_next
+    StrCmp $1 ".." un_repair_next
+    StrCpy $RepairLeftoverName $1
+    Call un.IsRepairLeftover
+    ${If} $RepairLeftoverResult != 1
+      Goto un_repair_next
+    ${EndIf}
+    System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\$1") i.r2'
+    IntOp $3 $2 & 1040
+    ${If} $3 != 0
+      Goto un_repair_next
+    ${EndIf}
+    Push $1
+    IntOp $4 $4 + 1
+    un_repair_next:
+    FindNext $0 $1
+    Goto un_repair_loop
+  un_repair_collected:
+  FindClose $0
+  ${While} $4 > 0
+    Pop $1
+    Delete /REBOOTOK "$INSTDIR\$1"
+    IntOp $4 $4 - 1
+  ${EndWhile}
 FunctionEnd
 
 ; Не-коллидирующие файлы пользователя из backup возвращаются в новый
@@ -3769,6 +3907,7 @@ Function CheckBackupSubtreeExtras
     StrCmp $9 "replay-pickle230.js" check_unpacked_next
     StrCmp $9 "replay-source-core230.js" check_unpacked_next
     StrCmp $9 "replay-source230.js" check_unpacked_next
+    StrCmp $9 "strict-num230.js" check_unpacked_next
     StrCmp $9 "renderer" check_unpacked_next
     StrCmp $9 "node_modules" check_unpacked_next
     StrCmp $9 "assets" check_unpacked_next
@@ -3797,6 +3936,20 @@ Function MoveBackExtras
     ; пользователя — в новый INSTDIR не возвращается.
     StrCpy $8 $1 26
     StrCmp $8 "Blitz Stats.exe.fuses-bak-" move_extras_next
+    ; QC 12:14 CET: остаток ремонта целостности известного файла
+    ; не возвращается в новый INSTDIR и backup не держит; каталог
+    ; или reparse с таким именем — чужой, карантин в backup.
+    StrCpy $RepairLeftoverName $1
+    Call IsRepairLeftover
+    ${If} $RepairLeftoverResult == 1
+      System::Call 'kernel32::GetFileAttributesW(w "$BackupDir\$1") i.r2'
+      IntOp $3 $2 & 1040
+      ${If} $3 != 0
+        StrCpy $BackupKeep 1
+        DetailPrint "Каталог или ссылка $1 с именем остатка ремонта не возвращены в $INSTDIR; backup сохранён: $BackupDir"
+      ${EndIf}
+      Goto move_extras_next
+    ${EndIf}
     ; Известные файлы приложения/legacy не возвращаются: свежая папка
     ; уже содержит актуальные, а отсутствующие в новой версии —
     ; остатки прошлых версий (ПР 2.2.8 п.9), не файлы пользователя.
@@ -4468,8 +4621,14 @@ Section "Install"
   SetOutPath "$StagingDir"
   StrCpy $StagingPhase "copy-file-r"
   ClearErrors
-  File /r /x .blitz-stats-install /x .blitz-stats-staging /x .blitz-stats-backup "${__FILEDIR__}\dist\win-unpacked\*" ; DH1946D16-ZHS02 маркеры установки из dist в staging не едут, как portable
+  File /r /x .blitz-stats-install /x .blitz-stats-staging /x .blitz-stats-backup /x *.blitz-repair-tmp /x *.blitz-repair-tmp-* /x *.blitz-repair-bak /x *.blitz-repair-bak-* "${__FILEDIR__}\dist\win-unpacked\*" ; DH1946D16-ZHS02 маркеры установки из dist в staging не едут, как portable
   IfErrors copy_failed
+  ; QC 12:14 CET: вторая линия в собственной свежей staging —
+  ; остаток ремонта из dist покупателю не едет.
+  Delete "$StagingDir\*.blitz-repair-tmp"
+  Delete "$StagingDir\*.blitz-repair-tmp-*"
+  Delete "$StagingDir\*.blitz-repair-bak"
+  Delete "$StagingDir\*.blitz-repair-bak-*"
   StrCpy $StagingPhase "staging-exe-missing"
   IfFileExists "$StagingDir\Blitz Stats.exe" 0 staging_failed
   ; ПBI12-230: версия скопированного exe сверяется с VERSION до swap'а
@@ -4979,6 +5138,13 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ; папки больше не ломает и не выполняет код в elevated PowerShell.
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_PS1", w "$INSTDIR\refresh-taskbar-icon.ps1")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REFRESH_EXE", w "$INSTDIR\${APPNAME}.exe")'
+  ; П23BP234 (QC 13:44): закреплённые ярлыки прежней папки перецеливаются скриптом на новую.
+  ${If} $PrevInstallLocation != ""
+  ${AndIf} $PrevInstallLocation != $INSTDIR
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PREVIOUS_EXE_PATH", w "$PrevInstallLocation\${APPNAME}.exe")'
+  ${Else}
+    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PREVIOUS_EXE_PATH", w "")'
+  ${EndIf}
   ; DH1629-KM01: ярлыки установщика получают AUMID тем же скриптом.
   SetShellVarContext all
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_SHORTCUT_DESKTOP", w "$DESKTOP\${APPNAME}.lnk")'
@@ -5269,6 +5435,7 @@ Section "Uninstall"
   ${Loop}
   ; ПИНСТ230: удаляем только известные файлы/подкаталоги приложения,
   ; а не рекурсивно всё содержимое INSTDIR (чужие данные не трогаем).
+  Call un.DeleteRepairLeftovers ; QC 12:14 CET остатки ремонта поименно
   Delete /REBOOTOK "$INSTDIR\Blitz Stats.exe"
   Delete /REBOOTOK "$INSTDIR\Blitz Stats.exe.fuses-bak-*" ; П28OB28-OB03
   Delete /REBOOTOK "$INSTDIR\Uninstall.exe"

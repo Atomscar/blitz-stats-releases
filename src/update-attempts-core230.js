@@ -50,8 +50,7 @@ function cleanBool(value) {
 function cleanCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-// DH1009-EM05: метка времени валидна только в диапазоне Date —
-// MAX_SAFE_INTEGER в журнале не роняет publicAttempt RangeError'ом.
+// DH1009-EM05: метка времени валидна только в диапазоне Date — MAX_SAFE_INTEGER в журнале не роняет publicAttempt RangeError'ом.
 function cleanTimestamp(value) {
   const n = cleanCount(value);
   return n != null && n <= 8640000000000000 ? n : null;
@@ -75,8 +74,7 @@ function sha512Fingerprint(value) {
 function repairFor(outcome, errorCode) {
   const code = String(errorCode || '').toLowerCase();
   if (outcome === 'completed') return { action: 'none', text: 'Действий не требуется.' };
-  // П23UJ232: понижение — не частичная установка: код блокировки старше
-  // советов partial/cancelled, восстановление файлов не предлагается.
+  // П23UJ232: понижение — не частичная установка: код блокировки старше советов partial/cancelled, восстановление файлов не предлагается.
   if (code.includes('downgrade-blocked')) {
     return {
       action: 'none',
@@ -180,8 +178,7 @@ function normalizeAttempt(raw) {
       (integrity.issueCount || 0) > 0 || // П27FF-VX02: проблемы подписи/манифеста при любом ok — не completed
       integrity.manifestMissing === true ||
       !!integrity.versionMismatch);
-  // HG01/HG02-230: согласованность остальных полей completed; поля
-  // читаются один раз (KPR5-UA-230).
+  // HG01/HG02-230: согласованность остальных полей completed; поля читаются один раз (KPR5-UA-230).
   const installKindRaw = cleanToken(
     safeGet(raw, 'installKind'),
     ['unknown', 'full', 'partial', 'not-installed'],
@@ -238,8 +235,7 @@ function normalizeAttempt(raw) {
       : eventsAllZKZ;
   const fromV = cleanVersion(safeGet(raw, 'fromVersion'));
   const toV = cleanVersion(safeGet(raw, 'toVersion'));
-  // П24AT-LH02: build-метаданные (+build) отрезаются до ядра и
-  // prerelease: 2.3.0+build — ядро 2.3.0, а не NaN в третьей части.
+  // П24AT-LH02: build-метаданные (+build) отрезаются до ядра и prerelease: 2.3.0+build — ядро 2.3.0, а не NaN в третьей части.
   const verCore = (v) => (v ? v.split('+')[0] : v);
   // П26DQ-SS04: компоненты ядра — строки цифр, сравнение точное
   // (длина, затем лексикографически), как prerelease RH03: Number
@@ -262,8 +258,7 @@ function normalizeAttempt(raw) {
   };
   const fp = verParts(fromV);
   const tp = verParts(toV);
-  // DH1639-KS01: равное ядро — semver: stable новее prerelease, beta.2 новее
-  // beta.1 (как compareVersions ota-max230), честный апгрейд не partial.
+  // DH1639-KS01: равное ядро — semver: stable новее prerelease, beta.2 новее beta.1 (как compareVersions ota-max230), честный апгрейд не partial.
   const preOf = (v) => {
     const core = verCore(v);
     return core?.includes('-') ? core.slice(core.indexOf('-') + 1).split('.') : null;
@@ -306,8 +301,7 @@ function normalizeAttempt(raw) {
       installKindRaw === 'partial' ||
       installerPhaseRaw === 'failed' ||
       installerPhaseRaw === 'cancelled' ||
-      // DH1406-IB03: плохая подпись, код ошибки и промежуточная фаза
-      // установщика не уживаются с completed.
+      // DH1406-IB03: плохая подпись, код ошибки и промежуточная фаза установщика не уживаются с completed.
       signatureOkRaw === false ||
       errorCode ||
       (installerPhaseRaw != null && installerPhaseRaw !== 'completed') ||
@@ -316,8 +310,7 @@ function normalizeAttempt(raw) {
       outcome = 'partial';
     else if (installKindRaw === 'not-installed') outcome = 'failed';
     else if (installKindRaw === 'unknown' || phase !== 'completed') outcome = 'unknown';
-    // П24BM-NM03: полная успешная — только маркер установщика completed,
-    // целевая версия и целая целостность вместе; без любого — не доказан.
+    // П24BM-NM03: полная успешная — только маркер установщика completed, целевая версия и целая целостность вместе; без любого — не доказан.
     // biome-ignore format: П28NL28-NL03 компактно, длинный модуль не растёт
     else if (
       installerPhaseRaw !== 'completed' || !toV || !fromV || signatureOkRaw !== true || installerExitCode !== 0 || /* DH1144D16-ZBX01/02/03: направление, подпись и exitCode=0 — доказательства, не отсутствие опровержения */
@@ -372,8 +365,7 @@ function normalizeAttempt(raw) {
     downgradeBlocked = true;
   }
   let repair = repairFor(outcome, errorCode); // events — снимок выше (П29OR29-OR05)
-  // П23BO-FV06: байты/процент согласованы: скачано больше всего —
-  // невозможный факт, процент и скачанное не выдумываем (null).
+  // П23BO-FV06: байты/процент согласованы: скачано больше всего — невозможный факт, процент и скачанное не выдумываем (null).
   let bytesDownloaded = cleanCount(safeGet(raw, 'bytesDownloaded'));
   const bytesTotal = cleanCount(safeGet(raw, 'bytesTotal'));
   let percent = cleanPercent(safeGet(raw, 'percent'));
@@ -389,9 +381,7 @@ function normalizeAttempt(raw) {
   if (phase !== 'downloading' && phase !== 'verifying') percent = null; // П24AZ-MA05
   const updatedAt = cleanTimestamp(safeGet(raw, 'updatedAt')) ?? startedAt;
   const finishedAtRaw = cleanTimestamp(safeGet(raw, 'finishedAt'));
-  // П27FF-VX10/П23UJ232: finishedAt у нетерминального исхода — не факт
-  // финиша: сбрасывается, но сам по себе не скачок часов — противоречива
-  // только метка, часы не прыгали.
+  // П27FF-VX10/П23UJ232: finishedAt у нетерминального исхода — не факт финиша: сбрасывается, но сам по себе не скачок часов — противоречива только метка, часы не прыгали.
   const terminalOutcome = ['completed', 'partial', 'failed', 'cancelled'].includes(outcome);
   let finishedAt = terminalOutcome ? finishedAtRaw : null;
   if (downgradeBlocked && finishedAt == null) finishedAt = updatedAt; // ПDH1646D16-ZFG03
@@ -416,15 +406,13 @@ function normalizeAttempt(raw) {
     repair = repairFor(outcome, errorCode);
     finishedAt = null;
   }
-  // KPR5-UA-230: поля читаются один раз — flip-getter не подставляет
-  // непроверенное значение после валидации (тот же класс, что GQ02/IY07).
+  // KPR5-UA-230: поля читаются один раз — flip-getter не подставляет непроверенное значение после валидации (тот же класс, что GQ02/IY07).
   const sha512FpRaw = safeGet(raw, 'sha512Fingerprint');
   return {
     attemptId,
     fromVersion: fromV, // П29OR29-OR05: проверенный снимок, не перечитывание
     toVersion: toV,
-    // П28LW28-LZ03: мусорный/отсутствующий mode/channel — честно
-    // неизвестны (null), а не выдуманные full/stable, как phase/outcome.
+    // П28LW28-LZ03: мусорный/отсутствующий mode/channel — честно неизвестны (null), а не выдуманные full/stable, как phase/outcome.
     channel: cleanToken(safeGet(raw, 'channel'), ['stable', 'beta', 'latest'], null),
     mode: cleanToken(safeGet(raw, 'mode'), MODES, null),
     phase,
@@ -480,11 +468,9 @@ function markerFileName(attemptId) {
 function parseInstallerMarker(raw, expected) {
   let value = raw;
   if (typeof raw === 'string') {
-    // П27HL-YI15: UTF-8 BOM (редактор/синхронизация) снимается, как
-    // при чтении журнала: честный completed не уходит в unknown.
+    // П27HL-YI15: UTF-8 BOM (редактор/синхронизация) снимается, как при чтении журнала: честный completed не уходит в unknown.
     raw = raw.replace(/^\uFEFF/, '');
-    // П23BO-FV02 (остаток AC8/CT02): дубль ключа в marker — отказ,
-    // а не last-wins «completed» поверх «failed».
+    // П23BO-FV02 (остаток AC8/CT02): дубль ключа в marker — отказ, а не last-wins «completed» поверх «failed».
     if (hasDuplicateJsonKeys(raw)) return null;
     try {
       value = JSON.parse(raw);
@@ -505,8 +491,7 @@ function parseInstallerMarker(raw, expected) {
   if (!marker.schemaVersion || !marker.attemptId || !marker.toVersion || !marker.phase) return null;
   if (exitCodeRaw != null && !Number.isSafeInteger(exitCodeRaw))
     return null; /* DH1144D16-ZBX01: exitCode строкой/дробный — не доказательство */
-  // П31ZLK03: expected-функция с полями — тот же носитель, что объект
-  // (ZJZ02); раньше молча превращалась в пустой expected (fail-open).
+  // П31ZLK03: expected-функция с полями — тот же носитель, что объект (ZJZ02); раньше молча превращалась в пустой expected (fail-open).
   const want =
     expected && (typeof expected === 'object' || typeof expected === 'function') ? expected : {};
   const wantThrowZKZ = Symbol('want-throw');
@@ -520,8 +505,7 @@ function parseInstallerMarker(raw, expected) {
   const wantAttemptId = wantGetZKZ('attemptId');
   const wantToVersion = wantGetZKZ('toVersion');
   if (wantAttemptId === wantThrowZKZ || wantToVersion === wantThrowZKZ) return null;
-  // П31ZLK04: expected нормализуется как поля маркера (v-префикс и
-  // пробелы срезаются clean*); невалидный непустой expected — отказ.
+  // П31ZLK04: expected нормализуется как поля маркера (v-префикс и пробелы срезаются clean*); невалидный непустой expected — отказ.
   if (wantAttemptId && marker.attemptId !== cleanAttemptId(wantAttemptId)) return null;
   if (wantToVersion && marker.toVersion !== cleanVersion(wantToVersion)) return null;
   return marker;
@@ -578,8 +562,7 @@ function publicAttempt(attempt, report) {
 function summaryText(attempt) {
   const a = normalizeAttempt(attempt);
   if (!a) return 'Попыток обновления ещё не было.';
-  // П23BO-FV07: подписи режимов по-русски, как в viewModel —
-  // сырое manual/portable в текст журнала/отчёта не попадает.
+  // П23BO-FV07: подписи режимов по-русски, как в viewModel — сырое manual/portable в текст журнала/отчёта не попадает.
   const mode =
     a.mode === 'delta'
       ? 'частичная загрузка (delta)'

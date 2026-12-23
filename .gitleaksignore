@@ -61,3 +61,33 @@ web-blitz.js:generic-api-key:18289
 # ЛОЖНОЕ (2.3.3, 22 Dec 2026): тот же идентификатор миграции
 # widgetOnboardMigrated230 сдвинулся на строку 1947 после распила main.js.
 src/main.js:vault-service-token:1947
+# ЛОЖНОЕ (2.3.4, 23 Dec 2026): тот же идентификатор миграции
+# widgetOnboardMigrated230 сдвинулся на строку 1949 в main.js;
+# идентификатор миграции, не токен vault. Обе формы пути — зеркало
+# (src/) и настольное дерево/история (src-build/).
+src/main.js:vault-service-token:1949
+src-build/main.js:vault-service-token:1949
+# ЛОЖНОЕ (2.3.4, 23 Dec 2026): web-blitz.js KEYLESS_NICKNAME сдвинулся
+# на строку 18313 после синхронизации vendored-копии из web; публичный
+# никнейм аккаунта, не ключ.
+web-blitz.js:generic-api-key:18313
+# ЛОЖНОЕ (2.3.4, 23 Dec 2026, повторный проход гейтов): идентификатор
+# миграции widgetOnboardMigrated230 сдвинулся на строку 1938 в main.js
+# после ремонтов дня; не токен vault. Обе формы пути поименно.
+src/main.js:vault-service-token:1938
+src-build/main.js:vault-service-token:1938
+# ЛОЖНОЕ (2.3.4, 23 Dec 2026, повторный проход гейтов): ps228.js:407 —
+# идентификаторы кода historySectionsByAccount/histByKey232 в выражении
+# с ':'; строковых секретов в строке нет, проверено поимённо.
+src/ps228.js:generic-api-key:407
+src-build/ps228.js:generic-api-key:407
+# ЛОЖНОЕ (2.3.4, 23 Dec 2026, повторный проход гейтов, второй заход):
+# идентификатор миграции widgetOnboardMigrated230 на строке 1942 main.js;
+# не токен vault. Обе формы пути поименно.
+src/main.js:vault-service-token:1942
+src-build/main.js:vault-service-token:1942
+# ЛОЖНОЕ (2.3.4, 23 Dec 2026, заморозка): идентификатор миграции
+# widgetOnboardMigrated230 на строке 1929 main.js после ужатия пустых
+# строк под byteCap; не токен vault. Обе формы пути поименно.
+src/main.js:vault-service-token:1929
+src-build/main.js:vault-service-token:1929

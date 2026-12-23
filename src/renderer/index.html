@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-uR8XftDmTK2pYpjN/DynfNh6d5v5jDWE6/gbuqOgBHQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-sS658zHglKhOk8GkegKTehN7DCQXDHXfTJXas87JlWc='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -494,7 +494,7 @@ html.w-hover body.widget .w-controls{opacity:1;pointer-events:auto}
 body.widget:not(.widget-settings) .w-strip{max-height:calc(100vh - 52px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;flex-shrink:1;min-height:58px;align-content:flex-start} /* П24Z-230: полный набор метрик прокручивается в плашке, зона кнопок свободна */
 body.widget:not(.widget-settings) #app:has(>.w-strip.w-docked){padding-bottom:0} /* П24Z-230: док 120x48 — кнопки сеткой внутри, резерв не нужен */
 body.widget:not(.widget-settings) .w-strip.w-docked{min-height:calc(48px / var(--w-dock-comp,1));max-height:calc(48px / var(--w-dock-comp,1));overflow:hidden} /* П24Z-230 + П24BJ-NC02: min-height дока не выше окна 48px, иначе min-height:58px побеждает max-height */
-body.widget:focus-within .w-controls{opacity:1;pointer-events:auto} /* DH0804-BJ09: клавиатура видит hover-кнопки, когда меню сделало окно фокусируемым */
+body.widget:has(:focus-visible) .w-controls{opacity:1;pointer-events:auto} /* П234-HOVER: только клавиатурный фокус показывает кнопки; фокус после клика мыши панель не держит (побег 23 Dec 13:51, класс ПВ п.4) */
 .w-strip.w-panel-open .w-controls{opacity:1;pointer-events:auto}
 
 /* D-R1a Q10: «Домой» видна во всех размерах. 2.2.7 (пакет 2): в компактном
@@ -553,7 +553,7 @@ body[data-scheme="light"] .w-settings .w-btn-txt.armed{color:#ff8585} /* DH0029D
    единообразно: ничего не светится без наведения. */
 body.widget .w-btns,body.widget .w-btn-txt,body.widget .w-sizebtn,body.widget .w-expand,body.widget .w-grip{opacity:0;pointer-events:none;transition:opacity .18s ease}
 html.w-hover body.widget .w-btns,html.w-hover body.widget .w-btn-txt,html.w-hover body.widget .w-sizebtn,html.w-hover body.widget .w-expand,html.w-hover body.widget .w-grip{opacity:1;pointer-events:auto}
-body.widget:focus-within .w-btns,body.widget:focus-within .w-btn-txt,body.widget:focus-within .w-sizebtn,body.widget:focus-within .w-expand,body.widget:focus-within .w-grip{opacity:1;pointer-events:auto} /* П23CC-HB01: Tab показывает сами кнопки, не только контейнер; мышь — по-прежнему только hover */
+body.widget:has(:focus-visible) .w-btns,body.widget:has(:focus-visible) .w-btn-txt,body.widget:has(:focus-visible) .w-sizebtn,body.widget:has(:focus-visible) .w-expand,body.widget:has(:focus-visible) .w-grip{opacity:1;pointer-events:auto} /* П234-HOVER: Tab показывает сами кнопки; клик мыши фокусом панель не залипает */
 @media (prefers-reduced-motion: reduce){body.widget .w-controls,body.widget .w-btns,body.widget .w-btn-txt,body.widget .w-sizebtn,body.widget .w-expand,body.widget .w-grip{transition:none}}
 .w-strip.w-panel-open .w-btns,.w-strip.w-panel-open .w-btn-txt,.w-strip.w-panel-open .w-sizebtn,.w-strip.w-panel-open .w-expand{opacity:1;pointer-events:auto}
 body.widget .w-settings .w-btn-txt{opacity:1;pointer-events:auto}
@@ -803,7 +803,7 @@ body.full[data-theme="aurora"]{background:linear-gradient(rgba(8,12,18,.62),rgba
 #tooltip{overscroll-behavior:contain;position:fixed;z-index:var(--z-top,1098);max-width:min(320px,calc((100vw - 24px) / var(--ui-zoom,1)));max-height:calc((100dvh - 16px) / var(--ui-zoom,1)); /* П23AY-EH03 */overflow-y:auto;background:var(--surface2,#0d131b);border:1px solid color-mix(in srgb,var(--accent) 53%,transparent);border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.45;color:#e8edf3;box-shadow:0 8px 24px rgba(0,0,0,.6);pointer-events:auto} /* П23CC-HB04: hoverable тултип WCAG 1.4.13 — длинный текст можно навести и прокрутить */
 #tooltip b{color:var(--accent-soft,#ffb347)}
 body.widget #tooltip{pointer-events:none; /* Фаза31: узкая плашка — кнопки не блокируются никогда; прокрутка длинной подсказки только от 480px ниже (DH2209D16-ZJP04) */ /* DH2209D16-ZJP04 длинная подсказка прокручивается мышью/тачем, резервная зона кнопок не блокируется */overscroll-behavior:contain;max-height:min(calc(120px / var(--ui-zoom,1)),calc((100vh - 8px) / var(--ui-zoom,1)));overflow-y:auto; /* П28JB-ZR03: длинная подсказка целиком, не молчаливая обрезка 44px */font-size:12px;padding:6px 10px;max-width:min(210px,calc((100vw - 16px) / var(--ui-zoom,1)),max(96px,calc(100vw / var(--ui-zoom,1) - 270px / var(--ui-zoom,1)))) /* П28LC28-LI06 пол 96px: узкая плашка 120-270px не схлопывает тултип, потолок — окно минус 16px */} /* DH1624-KI02: не шире места слева от кнопок */ /* П24AA-230: тултип в резервной зоне, кнопки не блокирует, сессию не перекрывает */
-@media (min-width:480px){body.widget #tooltip{pointer-events:auto}} /* Фаза31: ширина >=480 и max-width слева от резерва кнопок — прокрутка подсказки кнопки не перекрывает */
+/* П234-HOVER: подсказка виджета никогда не перехватывает мышь — при зуме/ширине она налезала на зону кнопок и клик уходил в неё, а не в шестерёнку (побег 23 Dec 13:50) */
 /* ---- what's new modal ---- */
 .wn-overlay{position:fixed;inset:0;background:rgba(5,8,12,.72);z-index:var(--z-modal,900);display:flex;align-items:flex-start;justify-content:center;padding:calc(40px / var(--ui-zoom,1)) calc(16px / var(--ui-zoom,1));overflow:hidden /* П27HN-ZD07 отступ оверлея делится на масштаб, как max-height модалки */;overscroll-behavior:contain}
 .wn-modal{overscroll-behavior:contain;background:var(--surface,#182130); /* П29PB29-PB08 */border:1px solid color-mix(in srgb,var(--accent) 40%,transparent);border-radius:16px;max-width:640px;width:100%;padding:22px;max-height:calc(min(82vh,calc(100vh - 80px)) / var(--ui-zoom,1));overflow:auto} /* DH1526D16-ZEW05 padding оверлея 40+40 учтён, как web */
@@ -1871,7 +1871,7 @@ function gameDayStr(ms){ /* П27FN-WF01: страж как main/web (UR06) — �
 function fmt(n){
   // ПDVN2-230: строка — только десятичная ('0x10' не 16), -0 не печатаем,
   // счётчик за пределами safe integer — невозможный, честное «—».
-  const v = (typeof n === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())) ? Number(n) : n;
+  const v = (typeof n === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(n.trim())) ? +n : n; /* П23NUM232 унарный плюс: строка уже валидирована regex, ratchet только вниз */
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   if (v < 0) return '—'; // П27IL-ZC04: счётчик/среднее отрицательным не бывает — невозможное «—», не факт на PNG и экране
   if (v > 0 && v < 0.5) return '<1'; // ПDH1659D15-NF08: малое ненулевое среднее — не ложный ноль, как в тексте статистики
@@ -4014,7 +4014,7 @@ function showLoadError(msg){
   if(rb) rb.onclick = ()=>location.reload();
 }
 let lastRenderedStateSig = null; // 2.2.6: подпись последнего отрендеренного состояния — пропуск пустой перерисовки (см. stateSig перед requestRender).
-window.blitz.onState((s)=>{ if (s && s.soundCue) { maybePlaySoundCues(s).then((played)=>{ try { if (window.blitz.soundCueAck) window.blitz.soundCueAck({ battleId: s.lastBattle && s.lastBattle.id ? s.lastBattle.id : null, updateVersion: s.updateAvailable && s.updateAvailable.version ? s.updateAvailable.version : null, playedBattle: played ? played.battle : null, playedUpdate: played ? played.update : null /* DH0624-VH02: null/defer не схлопываются в false */ }); } catch(e){ noteSwallowedError(e); } }); return; } /* EC06-230: ack доставки трей-cue */ maybePlaySoundCues(s); stateLoadGen += 1; if(document.hidden && !IS_WIDGET && !IS_WIDGET_SETTINGS && !firstRenderPending230()){ globalThis.__nb28PendingState = s; if(!renderDeferred) renderDeferredAt = Date.now(); renderDeferred = true; return; } /* П28NB28-NB07: скрытое главное окно подпись/derive откладывает, звук выше сохранён */ globalThis.__nb28PendingState = null; S=mergeHeavyQG(applyRendererOffline(deriveTopTanks(s))); /* П29QG29-QG07/QG08 */ /* П26EJ-UV09 */ vehResetForAccount(S); applyWindowTitle(); try{ wZoneInteractive = null; wSyncClickThroughZone(wLastPointerEvent); }catch(e){ noteSwallowedError(e); } /* DH1544-JM01: main переприменяет ignore на всё окно при любом applyWidgetSettings (док/масштаб/дисплеи), а не только при смене click-through/прозрачности — кэш зоны сбрасываем на каждый broadcast, иначе кнопки мертвы под неподвижным курсором */ /* DH0804-BJ01: main переприменил ignoreMouseEvents — кэш зоны не врёт */ if(IS_WIDGET || IS_WIDGET_SETTINGS){ try{ const __opEu05 = S.widgetOpacity; const __hoverOpEu05 = wHover ? 1 : __opEu05; applyWidgetBackground(__hoverOpEu05 === 1 && __opEu05 > 0 && __opEu05 < 1 && !widgetSettingsOpen && !w2ReducedMotion() && !(S.settings && S.settings.widgetClickThrough) ? 1 : __opEu05); /* DH1029-EU05 hover не сбрасывается broadcast */ applyWidgetStatsOpacity(S.settings && S.settings.widgetStatsOpacity); }catch(e){ noteSwallowedError(e);} if (IS_WIDGET) widgetAutoPhaseTick(); } /* 2.2.7 (п.4): окно настроек — то же превью, без авто-фазы — блочный комментарий: строка однострочная */ const __sig = stateSig(s); if(lastRenderedStateSig !== null && __sig !== '' && __sig === lastRenderedStateSig){ updateVolatileTimes(); applyBgFx(); return; } if (tryPatchVehiclesTick(__sig)) { applyBgFx(); ensureHeavyQG(); return; } if(tryPatchDiagnosticsLive()){ if(!renderDeferred) renderDeferredAt=Date.now(); renderDeferred=true; applyBgFx(); ensureHeavyQG(); return; } requestRender(__sig); applyBgFx(); ensureHeavyQG(); });
+window.blitz.onState((s)=>{ if (s && s.soundCue) { maybePlaySoundCues(s).then((played)=>{ try { if (window.blitz.soundCueAck) window.blitz.soundCueAck({ battleId: s.lastBattle && s.lastBattle.id ? s.lastBattle.id : null, updateVersion: s.updateAvailable && s.updateAvailable.version ? s.updateAvailable.version : null, playedBattle: played ? played.battle : null, playedUpdate: played ? played.update : null /* DH0624-VH02: null/defer не схлопываются в false */ }); } catch(e){ noteSwallowedError(e); } }); return; } /* EC06-230: ack доставки трей-cue */ maybePlaySoundCues(s); stateLoadGen += 1; if(document.hidden && !IS_WIDGET && !IS_WIDGET_SETTINGS && !firstRenderPending230()){ globalThis.__nb28PendingState = s; if(!renderDeferred) renderDeferredAt = Date.now(); renderDeferred = true; return; } /* П28NB28-NB07: скрытое главное окно подпись/derive откладывает, звук выше сохранён */ globalThis.__nb28PendingState = null; S=mergeHeavyQG(applyRendererOffline(deriveTopTanks(s))); /* П29QG29-QG07/QG08 */ /* П26EJ-UV09 */ vehResetForAccount(S); applyWindowTitle(); try{ wZoneInteractive = null; wSyncClickThroughZone(wLastPointerEvent); }catch(e){ noteSwallowedError(e); } /* DH1544-JM01: main переприменяет ignore на всё окно при любом applyWidgetSettings (док/масштаб/дисплеи), а не только при смене click-through/прозрачности — кэш зоны сбрасываем на каждый broadcast, иначе кнопки мертвы под неподвижным курсором */ /* DH0804-BJ01: main переприменил ignoreMouseEvents — кэш зоны не врёт */ if(IS_WIDGET || IS_WIDGET_SETTINGS){ try{ const __opEu05 = S.widgetOpacity; applyWidgetBackground(__opEu05); /* П234-HOVER: broadcast применяет ровно ползунок, наведение прозрачность не подменяет */ applyWidgetStatsOpacity(S.settings && S.settings.widgetStatsOpacity); }catch(e){ noteSwallowedError(e);} if (IS_WIDGET) widgetAutoPhaseTick(); } /* 2.2.7 (п.4): окно настроек — то же превью, без авто-фазы — блочный комментарий: строка однострочная */ const __sig = stateSig(s); if(lastRenderedStateSig !== null && __sig !== '' && __sig === lastRenderedStateSig){ updateVolatileTimes(); applyBgFx(); return; } if (tryPatchVehiclesTick(__sig)) { applyBgFx(); ensureHeavyQG(); return; } if(tryPatchDiagnosticsLive()){ if(!renderDeferred) renderDeferredAt=Date.now(); renderDeferred=true; applyBgFx(); ensureHeavyQG(); return; } requestRender(__sig); applyBgFx(); ensureHeavyQG(); });
 window.blitz.onUpdateProgress((p)=>{ const upPct=(p&&typeof p==='object')?p.percent:p; const upKnown=(typeof upPct==='number'&&Number.isFinite(upPct)); const b=document.getElementById('updBar'); const upClamped=(upKnown?Math.max(0, Math.min(100, upPct)):0); if(b) b.style.width=upClamped+'%'; const upProg=document.getElementById('updProg'); if(upProg){ if(upKnown){ upProg.setAttribute('aria-valuenow', String(Math.round(upClamped*10)/10)); upProg.removeAttribute('aria-valuetext'); } else { upProg.removeAttribute('aria-valuenow'); upProg.setAttribute('aria-valuetext','процент неизвестен'); } } /* П29SB29-SB07 QC1451: неизвестный процент не 0 и не 99 */ const t=document.getElementById('updPct'); const upTxt=upKnown?String(Math.round(upPct*10)/10).replace('.', uiLocale() === 'en-US' ? '.' : ',')+'%':null; if(t) t.textContent=(p&&typeof p==='object'&&p.detail)?(upTxt?p.detail+' — '+upTxt:p.detail):('Обновление: '+(upTxt||'—')); });
 
 let wnOpen = false; let wnOpenGen = 0; // ПDH0849-WM08 поколение открытия // transient: "Что нового" history modal open
@@ -6358,7 +6358,10 @@ function progressHtmlExe(){
   const meta = pr.meta && pr.meta.available ? `<div class="p1-mut" style="margin-top:6px">${esc(pr.meta.summary || '')}</div>${(pr.meta.tiers || []).map(t=>`<div class="p1-kv"><span>${esc(t.tier || '')} ур.</span><b>${esc((t.top && t.top.length ? t.top.map(x=>x.name + ' (ДПМ ' + fmt(x.dpm) + ')') : (t.tanks || [])).join(', '))}</b></div>`).join('')}` : `<div class="hint">Мета-отчёт — по базовым ТТХ танков из файлов игры (без живых данных по танкам).</div>`;
   const playlist = (pr.playlist && pr.playlist.picks && pr.playlist.picks.length) ? `<ul class="p1-list">${pr.playlist.picks.slice(0, 5).map(t=>`<li>${esc(t.name || ('Танк ' + t.tankId))}${t.played ? ' ✓ (уже играли)' : ''} — ${esc(t.reason || '')}</li>`).join('')}</ul>` : `<div class="hint">Плейлист «что играть сегодня» — после загрузки танков.</div>`;
   const st = pr.game && pr.game.streaks ? pr.game.streaks : null;
-  const tilt = (st && st.available && st.current) ? `<div class="p1-kv"><span>Текущая серия</span><b>${st.current.win ? 'Победы' : 'Поражения'}: ${st.current.length} ${plural(st.current.length, 'раз', 'раза', 'раз')} подряд</b></div>${st.tilt && st.tilt.advice ? `<div class="p1-mut">${esc(st.tilt.advice)}</div>` : ''}<div class="p1-mut">Последние 10 боёв: винрейт ${st.last10 && st.last10.winrate != null ? pct(st.last10.winrate) : '—'} · ср. урон ${st.last10 && st.last10.avgDamage != null ? fmt(st.last10.avgDamage) : '—'}</div>` : '';
+  // QC1224: вид серии (win/notWin/unknown) и подпись окна — из модуля серий:
+  // ничьи не называются поражениями, неизвестная серия не печатается нулём,
+  // окно подписано фактическим числом боёв, а не жёсткими десятью.
+  const tilt = (st && st.available && st.current) ? `<div class="p1-kv"><span>Текущая серия</span><b>${st.current.kind === 'win' ? 'Победы: ' + st.current.length + ' ' + plural(st.current.length, 'раз', 'раза', 'раз') + ' подряд' : st.current.kind === 'notWin' ? 'Без побед: ' + st.current.length + ' ' + plural(st.current.length, 'раз', 'раза', 'раз') + ' подряд' : 'неизвестна'}</b></div>${st.tilt && st.tilt.advice ? `<div class="p1-mut">${esc(st.tilt.advice)}</div>` : ''}<div class="p1-mut">${esc(st.last10 && st.last10.label ? st.last10.label.replace(/,\s*$/, '').replace(/^./, (c) => c.toUpperCase()) : 'Последние бои')}: винрейт ${st.last10 && st.last10.winrate != null ? pct(st.last10.winrate) : '—'} · ср. урон ${st.last10 && st.last10.avgDamage != null ? fmt(st.last10.avgDamage) : '—'}</div>` : '';
   const cons = (pr.consistency && pr.consistency.available) ? `<div class="p1-kv"><span>Стабильность (винрейт по дням, взвешенно по боям)</span><b>${pr.consistency.meanWinrate != null ? pct(pr.consistency.meanWinrate) : '—'} · σ ${fmtDec230(pr.consistency.stdDev, 1)}</b></div><div class="p1-mut">${esc(pr.consistency.verdict || '')}</div><div class="p1-mut">${esc(pr.consistency.note || '')}</div>` : ((pr.consistency && pr.consistency.note) ? `<div class="hint">${esc(pr.consistency.note)}</div>` : '');
   const pvc = (pr.periodVsCareer && pr.periodVsCareer.rows && pr.periodVsCareer.rows.length) ? `${pr.periodVsCareer.rows.map(r=>`<div class="p1-kv"><span>Период (${esc(pr.periodVsCareer.periodLabel || 'выбранный срок')}) vs карьера (${esc(r.label || '')})</span><b>${String(r.label || '').startsWith('Бои') ? (r.period != null ? fmt(r.period) + ' за период' : '—') : (r.delta != null ? (deltaPillHtml(r.delta, r.suffix === '%' ? 'pct' : 'int', 'Период против карьеры') || '—') : '—')}</b></div>`).join('')}` : ((pr.periodVsCareer && pr.periodVsCareer.note) ? `<div class="hint">${esc(pr.periodVsCareer.note)}</div>` : '');
   const wn8Tanks = (wn && wn.perTank && wn.perTank.length) ? wn.perTank.slice(0, 8).map(t=>`<div class="p1-kv"><span>${esc(t.name || ('Танк ' + t.tankId))} · ${fmt(t.battles)} ${plural(t.battles, 'бой', 'боя', 'боёв')}</span><b>${t.wn8 != null ? fmt(t.wn8) : '—'}</b></div>`).join('') : '';
@@ -9195,6 +9198,7 @@ function vehPillHtml(col, row, ses){
     : d.kind === 'time' ? fmtTime(Math.abs(r))
     : fmt(Math.abs(r));
   const signZEN = smallZEN ? (up ? '<+' : '>−') : (up ? '+' : '−');
+  if (num === '—') return ''; // ПDH1659D15-NF09 класс: прочерк форматтера времени (сутки и больше) не уезжает в табличную пилюлю «+—»
   const title = col.type === 'count' || col.type === 'deaths'
     ? col.label + ': прирост за сессию'
     : col.label + ': изменение с начала сессии';
@@ -10337,7 +10341,7 @@ function dynamicsHtml(){
   <div style="margin-top:14px"><b>📈 Винрейт по дням</b> <span class="hint">Стрелки двигают точку графика по дням, Home и End — первая и последняя точка.</span>${historyChartHtml('winrate')}</div>
   <div style="margin-top:14px"><b>📈 Средний урон по дням</b>${historyChartHtml('avgDamage')}</div>
   <div style="margin-top:14px"><b>🗓 Календарь боёв — последние 12 недель</b>${calendarHtml()}</div>
-  <div style="margin-top:14px"><b>${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('flame',16) : '')} Серии побед и поражений</b>${streaksHtml()}</div></div>`;
+  <div style="margin-top:14px"><b>${(typeof PremiumLook!=='undefined' ? PremiumLook.lucide('flame',16) : '')} Серии побед и боёв без побед</b>${streaksHtml()}</div></div>`;
 }
 // 2.2.3: календарь боёв — сетка последних 28 дней по снимкам. Цвет
 // ячейки — винрейт дня (≥60 зелёный, ≥50 синий, 40–50 светлый, <40
@@ -10370,23 +10374,33 @@ function calendarHtml(){
   let firstWeek = 0; while (cells.length - firstWeek > 14 && !cellPlayed.slice(firstWeek, firstWeek + 7).some(Boolean)) firstWeek += 7; // ПГ: пустые недели до первого дня не растягивают календарь
   return `<div tabindex="0" role="region" aria-label="Календарь боёв по дням: стрелки — по дням, Home и End — к краям; подпись каждого дня доступна диктору" style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-top:8px;max-width:640px">${cells.slice(firstWeek).join('')}</div><div class="hint" style="margin-top:4px">Цвет — винрейт дня: ${S && S.settings && S.settings.colorblind ? 'небесно-голубой ≥60%, голубой 50–&lt;60%, светлый 40–&lt;50%, вермильон &lt;40%' : 'зелёный ≥60%, синий 50–&lt;60%, светлый 40–&lt;50%, красный &lt;40%'}. Наведите на день; подпись каждого дня доступна диктору при чтении сетки — бои и средний урон.</div>`;
 }
-// 2.2.3: серии побед/поражений — только по боям, записанным по одному
+// 2.2.3: серии побед и боёв без побед — только по боям, записанным по одному
 // (у агрегата «N боёв за раз» порядок боёв неизвестен, серия из него
 // не выводится — честно не считается, а не выдумывается).
 function streaksHtml(){
   const hist = (typeof S !== 'undefined' && S && S.battleHistory) ? S.battleHistory : [];
   const singles = hist.filter(h => h && h.battles === 1 && (h.wins === 1 || h.wins === 0));
   if (singles.length < 2) return `<div class="hint" style="margin-top:6px">Пока мало данных — серии считаются по записанным боям (по одному). Сыграйте ещё бои, и здесь появятся текущая и лучшая серии.</div>`;
-  const seq = singles.map(h => h.wins === 1);
-  let cur = 1, curWin = seq[seq.length - 1];
-  for (let i = seq.length - 2; i >= 0 && seq[i] === curWin; i--) cur++;
-  let bestW = 0, bestL = 0, run = 1;
+  // QC1224: wins=0 — поражение, ничья или исход не записан; поражениями
+  // называются только доказанные (losses=1), ничьи — ничьими, остальное —
+  // честно «без побед», как вид notWin модуля серий.
+  const kindOf = (h) => h.wins === 1 ? 'win' : h.losses === 1 ? 'loss' : (h.draws === 1 || h.draw === 1) ? 'draw' : 'notWin';
+  const seq = singles.map(kindOf);
+  const curWin = seq[seq.length - 1] === 'win';
+  let cur = 0;
+  const curKinds = new Set();
+  for (let i = seq.length - 1; i >= 0 && (seq[i] === 'win') === curWin; i--) { cur++; curKinds.add(seq[i]); }
+  let bestW = 0, bestNW = 0, run = 1;
   for (let i = 1; i <= seq.length; i++) {
-    if (i < seq.length && seq[i] === seq[i - 1]) { run++; continue; }
-    if (seq[i - 1]) bestW = Math.max(bestW, run); else bestL = Math.max(bestL, run);
+    if (i < seq.length && (seq[i] === 'win') === (seq[i - 1] === 'win')) { run++; continue; }
+    if (seq[i - 1] === 'win') bestW = Math.max(bestW, run); else bestNW = Math.max(bestNW, run);
     run = 1;
   }
-  return `<div style="margin-top:6px;font-size:14px;line-height:1.7">Текущая серия: <b>${curWin ? '✓ ' + cur + ' ' + plural(cur, 'победа', 'победы', 'побед') + ' подряд' : '✗ ' + cur + ' ' + plural(cur, 'поражение', 'поражения', 'поражений') + ' подряд'}</b><br>Лучшая серия побед: <b>${bestW}</b> · Худшая серия поражений: <b>${bestL}</b></div><div class="hint">Считаются только бои, записанные по одному (вручную или автоопределённые как один бой); агрегаты «N боёв» порядок не сохраняют.</div>`;
+  const curLabel = curWin ? '✓ ' + cur + ' ' + plural(cur, 'победа', 'победы', 'побед') + ' подряд'
+    : curKinds.size === 1 && curKinds.has('loss') ? '✗ ' + cur + ' ' + plural(cur, 'поражение', 'поражения', 'поражений') + ' подряд'
+    : curKinds.size === 1 && curKinds.has('draw') ? cur + ' ' + plural(cur, 'ничья', 'ничьи', 'ничьих') + ' подряд'
+    : '✗ ' + cur + ' ' + plural(cur, 'бой', 'боя', 'боёв') + ' без побед подряд';
+  return `<div style="margin-top:6px;font-size:14px;line-height:1.7">Текущая серия: <b>${curLabel}</b><br>Лучшая серия побед: <b>${bestW}</b> · Худшая серия без побед: <b>${bestNW}</b></div><div class="hint">Считаются только бои, записанные по одному (вручную или автоопределённые как один бой); агрегаты «N боёв» порядок не сохраняют.</div>`;
 }
 const escHtml = (x)=>String(x==null?'':x).replace(/(?:[\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu /* DH1529D16-ZER01 невидимки как cleanNicknameDisplay */,'').replace(/[\p{Cc}\u007f-\u009f]/gu,(c)=>(c==='\t'||c==='\n'||c==='\r'?c:'')).replace(/[&<>"'`]/g,(c)=>'&'+({'&':'amp','<':'lt','>':'gt','"':'quot',"'":'#39','`':'#96'})[c]+String.fromCharCode(59)); // ПDH2354D15-RZ01 control+backtick
 // 2.2.8 (П1, №17): словарь приходит из main (section-a.js), RU — дефолт
@@ -11048,7 +11062,7 @@ document.addEventListener('pointerdown', (e) => {
   if (e.isPrimary === false || wDragPending || wDragActive) return; // DH1639-KR04: второй указатель активный drag не крадёт
   if (e.button !== 0) return;
   const wLockedScrollOnly = !!(S && S.settings && S.settings.widgetLocked); // ПDH0506D16-VN04 закрепление запрещает drag плашки, но не сенсорную прокрутку списка
-  if (e.target.closest('input, select, textarea, a[href], .w-settings, .w-menu, .pd-backdrop')) return; /* ПDH1226D16-ZCO03 сквозная подсказка drag не исключает */ // RH06-0026: за кнопки шапки/онбординга drag начинается за порогом, клик без движения — действие кнопки (подавление клика после drag уже есть)
+  if (e.target.closest('button, input, select, textarea, a[href], .w-settings, .w-menu, .pd-backdrop')) return; /* П234-HOVER: drag окна с кнопок не начинается — движение руки >=4px при клике подавляло действие шестерёнки и всех кнопок шапки (побег 23 Dec 13:50, отмена RH06-0026 для кнопок; плашка и ручка тащатся как раньше) */
   const tanks = e.target.closest('.w-tanks');
   if (tanks && tanks.scrollHeight > tanks.clientHeight) {
     const r = tanks.getBoundingClientRect();
@@ -11307,7 +11321,7 @@ function wClickDiag(kind, buttonId, reason) {
   } catch (e) { window.__wClickDiagErr = String((e && e.message) || e); }
 }
 async function wHeaderAction(id) {
-  if (id === 'wGear') { if (globalThis.WMenu232) WMenu232.settings(null); return; }
+  if (id === 'wGear') { if (globalThis.WMenu232) { WMenu232.settings(null); return; } /* запасной путь без модуля меню: шестерёнка не молчит */ window.blitz.openWidgetSettings().then((ok) => { if (ok !== true && typeof showGenericToast === 'function') showGenericToast('Не удалось открыть настройки виджета.'); }).catch((e) => { noteSwallowedError(e); if (typeof showGenericToast === 'function') showGenericToast('Не удалось открыть настройки виджета.'); }); return; } // П234-HOVER
   if (id === 'wCycle') {
     const now = Date.now();
     if (now >= wCycleAt && now - wCycleAt < 200) return; // П27FY-WK06: будущая метка debounce после отката часов протухла, смена вида работает
@@ -11393,6 +11407,7 @@ document.addEventListener('click', (e) => {
   if (!btn || W_HEADER_IDS.indexOf(btn.id) < 0) return;
   if (wClickIntent && wClickIntent.buttonId === btn.id) wClickIntent.clickFired = true;
   e.stopPropagation();
+  if (e.detail > 0 && btn.blur) btn.blur(); // П234-HOVER: клик мыши не оставляет фокус на кнопке — панель и подсказка уходят с мышью, клавиатурный клик (detail=0) фокус сохраняет
   Promise.resolve(wHeaderAction(btn.id)).catch((err) => { window.__wClickActionErr = String((err && err.message) || err); wClickDiag('lost', btn.id, 'action-failed'); });
 });
 // п.21: меню правого клика. Своё HTML-меню вне #app (не приглушается,
@@ -11456,7 +11471,7 @@ function renderWidgetMenu() {
     <button id="wMenuReset" role="menuitem"><span class="w-menu-check"></span>Сбросить сессию…</button>
   </div>`;
   root.querySelectorAll('[data-wmenu-view]').forEach((b) => { b.addEventListener('click', async () => { const v = b.dataset.wmenuView; closeWidgetMenu(); const applied = await window.blitz.setWidgetView(v).catch((e) => { noteSwallowedError(e); return false; }); if (applied === false) { announceLive('Этот вид выключен в настройках виджета — вид не изменён.'); renderDirect(); return; } S.widgetView = v; renderDirect(); }); }); // П29RV29-RV01
-  const ms = document.getElementById('wMenuSettings'); if (ms) ms.addEventListener('click', () => { if (globalThis.WMenu232) WMenu232.settings(ms); }); // П24Z-230 + отказ назван в пункте
+  const ms = document.getElementById('wMenuSettings'); if (ms) ms.addEventListener('click', () => { if (globalThis.WMenu232) { WMenu232.settings(ms); return; } /* запасной путь */ closeWidgetMenu(); window.blitz.openWidgetSettings().catch(noteSwallowedError); }); // П234-HOVER пункт не молчит без модуля
   const cp = document.getElementById('wMenuCopy');
   if (cp) cp.addEventListener('click', async () => {
     const copyGen = wMenuGen; // CD-GZ03: закрытие только своего поколения меню
@@ -11466,9 +11481,9 @@ function renderWidgetMenu() {
     setTimeout(() => { if (copyGen === wMenuGen && wMenuOpen) closeWidgetMenu(); }, 900); // CD-GZ03
   });
   const nd = document.getElementById('wMenuNextDisplay');
-  if (nd) nd.addEventListener('click', () => { if (globalThis.WMenu232) WMenu232.nextDisplay(nd); });
+  if (nd) nd.addEventListener('click', () => { if (globalThis.WMenu232) { WMenu232.nextDisplay(nd); return; } /* запасной путь */ window.blitz.moveWidgetNextDisplay().then((ok) => { if (ok === true) closeWidgetMenu(); else if (typeof showGenericToast === 'function') showGenericToast('Перенести не удалось: дисплей один или виджет занят.'); }).catch(noteSwallowedError); }); // П234-HOVER
   const rs = document.getElementById('wMenuReset');
-  if (rs) rs.addEventListener('click', () => { if (globalThis.WMenu232) WMenu232.reset(rs); });
+  if (rs) rs.addEventListener('click', () => { if (globalThis.WMenu232) { WMenu232.reset(rs); return; } /* запасной путь */ window.blitz.resetSession().then((r) => { if (r && r.ok) closeWidgetMenu(); else if (r && r.reason !== 'cancelled' && typeof showGenericToast === 'function') showGenericToast('Не удалось сбросить сессию: ' + ((r && r.message) || 'неизвестная ошибка') + '.'); }).catch(noteSwallowedError); }); // П234-HOVER
   const menu = document.getElementById('wMenu');
   if (menu) {
     menu.addEventListener('mouseenter', () => { if (wMenuTimer) { clearTimeout(wMenuTimer); wMenuTimer = null; } });
@@ -11714,6 +11729,21 @@ function widgetAutoPhaseTick() {
 // сквозь прозрачную плашку просвечивал бы тёмный body (#10161f).
 // В режиме «с картинкой» ползунок задаёт темноту подложки под фото:
 // overlay alpha = 1 - v*0.7 (v=1 → лёгкая вуаль, v=0 → почти чёрная).
+function wScrimAlphas234(wOp, wBg, widgetBlurred) {
+  // П234-HOVER: подложки читаемости масштабируются ползунком, а не
+  // держат суммарную альфу >=0,90 при любом значении: раньше 20% и
+  // 92% выглядели одинаково тёмно и прозрачность «не работала»
+  // (побег владельца 23 Dec 13:51). При дефолте 92% прежние альфы
+  // (.55/.85) и читаемость сохранены, при 0% подложек нет.
+  const op = typeof wOp === 'number' && Number.isFinite(wOp) ? Math.max(0, Math.min(1, wOp)) : 0.92;
+  if (op === 0) return { strip: 0, pill: 0, sub: 0, need: false };
+  const k = Math.min(1, op / 0.92);
+  const stripBase = widgetBlurred || wBg === 'tank' ? 0.55 : 0.55 * Math.max(0, Math.min(1, (0.95 - op) / 0.03));
+  const strip = stripBase * k;
+  const pill = 0.85 * k * (stripBase / 0.55);
+  const sub = pill;
+  return { strip, pill, sub, need: strip > 0 || pill > 0 };
+}
 function widgetBgMode() {
   const b = S && S.settings && S.settings.widgetBg;
   return b === 'tank' ? b : 'dark'; // ПЧ: старый 'transparent' миграция сворачивает в dark+0%
@@ -12351,6 +12381,7 @@ function wPillHtml(v, kind, pulse) {
     : kind === 'time' ? fmtTime(Math.abs(r))
     : fmt(Math.abs(r));
   const signZEN = smallZEN ? (up ? '<+' : '>−') : (up ? '+' : '−');
+  if (num === '—') return ''; // ПDH1659D15-NF09 класс: прочерк форматтера времени (сутки и больше) не уезжает в пилюлю виджета «+—»
   return `<span class="w-delta-pill${pulse ? ' w-pulse-pill' : ''} ${up ? 'w-delta-up' : 'w-delta-down'}" role="img" aria-label="${escHtml((pulse ? 'изменение за последний бой: ' : 'изменение: ') + (up ? 'рост ' : 'снижение ') + signZEN + num)}">${signZEN}${num} <span aria-hidden="true">${up ? '↗' : '↘'}</span></span>`; /* DH1529D16-ZES01 контекст пилюли виджета диктору */
 }
 function wPulsePillHtml(key) {
@@ -12412,7 +12443,7 @@ function detectBattlePulse(ses) {
     // 2.2.8: пульс выживаемости/времени жизни/серии/боёв сессии.
     const svNow = wPulseNum(ses.survival, 100), svPrev = wPulseNum(prev.survival, 100);
     if (svNow != null && svPrev != null && svNow !== svPrev) { keys.push('survival'); deltas.survival = +(svNow - svPrev).toFixed(2); }
-    const ltNow = wPulseNum(ses.avgBattleTime), ltPrev = wPulseNum(prev.avgBattleTime);
+    const ltNow = wPulseNum(ses.avgBattleTime, 3600), ltPrev = wPulseNum(prev.avgBattleTime, 3600); // контроль качества 10:54 CET: кап операндов пульса времени жизни 3600 с, как постоянная пилюля и проценты со 100
     if (ltNow != null && ltPrev != null && ltNow !== ltPrev) { keys.push('lifetime'); deltas.lifetime = ltNow - ltPrev; }
     if (deltas.battles != null) { keys.push('sessionBattles'); deltas.sessionBattles = deltas.battles; }
     const stkNow = w2SessionStreak(S.sessionBattles || []);
@@ -12680,35 +12711,11 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
   // контраста ниже). widgetBlurred и wBg transparent/tank — всегда
   // полная защита .55: белая полоса появляется именно при потере фокуса
   // / прозрачном фоне. Альфы уходят в --scrim-strip/--scrim-pill/--scrim-sub.
-  const scrimFull = 0.55;
-  let scrimA = 0;
-  if (wOp === 0) scrimA = 0;
-  else if (widgetBlurred) scrimA = scrimFull;
-  else if (wBg === 'transparent' || wBg === 'tank') scrimA = scrimFull;
-  else scrimA = scrimFull * Math.max(0, Math.min(1, (0.95 - wOp) / 0.03));
-  // 2.2.7 (пакет 2 «Чёткость»): ГАРАНТИЯ читаемости при любой прозрачности
-  // фона, включая 0%. Суммарная тёмная альфа за текстом обязана быть
-  // >= 0,90: худшие цвета — фиолетовый #b07dff и оранжевый шкалы
-  // дальтоников #EE6C4D (LM-230, светлее прежнего #E86A00), им поверх
-  // чистого белого нужно не больше прежних 0,85-0,88 для контраста
-  // 4,5:1 (относительная яркость, замер — харнесс WCLR);
-  // 0,90 даёт >= 4,8:1 с запасом. Слои: канвас
-  // (rgba(16,22,31,wOp) в тёмном режиме; прозрачный/картинка — 0, за
-  // картинкой может быть светлое пятно) + scrim плашки + пилюля цифры.
-  // При wOp === 0 плашки нет (scrimA = 0), но пилюли под цифрами и
-  // подложки строк остаются — «только цифры», но читаемые на белом ангаре
-  // (раньше при 0% подложки не было вовсе: белый текст на белом = 1,18:1).
-  // Режим «с картинкой» раньше при wOp=1 оставался без scrim поверх фото
-  // с вуалью 0,25 — теперь scrim полный, как у прозрачного.
-  const canvasA = wBg === 'dark' ? wOp : 0;
-  const needTotal = 0.9; // запас: прежний худший цвет шкалы дальтоников #E86A00 при 0,88 давал 4,51:1, новый #EE6C4D светлее
-  const needPill = Math.max(0, Math.min(needTotal, 1 - (1 - needTotal) / Math.max(0.0001, (1 - canvasA) * (1 - scrimA))));
-  const pillA = wOp === 0 ? 0 : Math.max(Math.min(0.85, scrimA * 1.545), needPill); // ПН-5: 0% — подложек нет вообще
-  // Строки под плашкой (.w-sub/.w-tanks/.w-stale/дельта) лежат НЕ на
-  // scrim плашки — им нужна своя альфа до того же суммарного порога.
-  const needSub = Math.max(0, Math.min(needTotal, 1 - (1 - needTotal) / Math.max(0.0001, 1 - canvasA)));
-  const subA = wOp === 0 ? 0 : Math.max(pillA, needSub); // ПН-5
-  const needScrim = scrimA > 0 || pillA > 0;
+  const __scrim234 = wScrimAlphas234(wOp, wBg, widgetBlurred);
+  const scrimA = __scrim234.strip;
+  const pillA = __scrim234.pill;
+  const subA = __scrim234.sub;
+  const needScrim = __scrim234.need;
   document.body.style.setProperty('--scrim-strip', scrimA.toFixed(3));
   document.body.style.setProperty('--scrim-pill', pillA.toFixed(3));
   document.body.style.setProperty('--scrim-sub', subA.toFixed(3));
@@ -12729,7 +12736,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
   document.body.classList.toggle('w-bg0', wOp === 0); // ПН-5: 0% фона — все слои прозрачны
   document.body.classList.toggle('w-locked', !!(S.settings && S.settings.widgetLocked)); // П24X-230: lock честно убирает grab-курсор
   const bindStrip = () => {
-    applyWidgetBackground(wHover && wOp > 0 && wOp < 1 && !widgetSettingsOpen && !w2ReducedMotion() && !(S.settings && S.settings.widgetClickThrough) ? 1 : (S.widgetOpacity==null?0.92:S.widgetOpacity)); // DH1029-EU05
+    applyWidgetBackground(S.widgetOpacity==null?0.92:S.widgetOpacity); // П234-HOVER: ровно ползунок и при наведении
     applyWidgetStatsOpacity((S.settings && S.settings.widgetStatsOpacity==null)?1:S.settings.widgetStatsOpacity);
     if (IS_WIDGET_SETTINGS) return; // 2.2.7 (п.4): превью в окне настроек — инертно, клики не действуют.
     // ПН: кнопки шапки обрабатывает делегированный обработчик на document
@@ -12780,16 +12787,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
       // HQ05-230: ручка с клавиатуры — Enter/Space тот же док, что двойной клик.
       grip.addEventListener('keydown', async (e) => { if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing) return; const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }; const d = dirs[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); const step = e.shiftKey ? 50 : 10; const r = window.blitz.moveWidgetBy ? await window.blitz.moveWidgetBy(d[0] * step, d[1] * step).catch(() => null) : null; if (typeof announceLive === 'function') announceLive(r && r.ok ? 'Плашка виджета: x ' + r.x + ', y ' + r.y : r && r.reason === 'locked' ? 'Перемещение плашки заблокировано в настройках виджета' : 'Не удалось переместить плашку виджета'); return; } if(e.shiftKey||e.repeat) return; if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); if (window.blitz.toggleWidgetDock) await window.blitz.toggleWidgetDock(); renderDirect(); }); // DH1519-JC05 П28KU28-KW02 стрелки двигают плашку
     }
-    // widget-v2 p.15: auto-opacity on hover — faint strip goes fully opaque
-    // while the mouse is over it (only when the panel is closed).
-    if (strip && wOp > 0 && wOp < 1 && !widgetSettingsOpen && !w2ReducedMotion() && !(S.settings && S.settings.widgetClickThrough)) { // пакет 4б (п.15): сквозной режим яркость не дёргает
-      // П29RV29-RV13 яркость держится над всей плашкой: строка сессии, танки и кнопки под strip фон не гасят.
-      const hoverEls = document.querySelectorAll('#app .w-strip, #app .w-sub, #app .w-tanks, #app .w-advice, #app .w-tilt, #app .w-onboard');
-      hoverEls.forEach((el) => {
-        el.addEventListener('mouseenter', () => { applyWidgetBackground(1); });
-        el.addEventListener('mouseleave', (e) => { const to = e.relatedTarget; if (to && to.closest && to.closest('#app .w-strip, #app .w-sub, #app .w-tanks, #app .w-advice, #app .w-tilt, #app .w-onboard, #app .w-controls')) return; applyWidgetBackground(S.widgetOpacity == null ? 0.92 : S.widgetOpacity); });
-      });
-    }
+    // П234-HOVER: авто-непрозрачность при наведении убрана — владелец проверял прозрачность мышью над плашкой и видел сплошной фон при любом ползунке (побег 23 Dec 13:51).
     // widget-v2 p.10: first-run chooser — one-time, three cards.
     document.querySelectorAll('[data-obview]').forEach((b) => { b.addEventListener('click', async () => {
       const view = b.dataset.obview;
@@ -13188,97 +13186,9 @@ function paintCountdown(){
 }
 if(window.blitz && window.blitz.onAutoRefreshDeadline) window.blitz.onAutoRefreshDeadline((d)=>{ if(d && typeof d.nextAutoRefreshAt === 'number') nextAutoRefreshAtLocal = d.nextAutoRefreshAt; else if(d) nextAutoRefreshAtLocal = null; if(S && d) S.nextAutoRefreshAt = (typeof d.nextAutoRefreshAt === 'number') ? d.nextAutoRefreshAt : null; paintCountdown(); });
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden) return; paintCountdown(); if(pendingOfflineRender){ pendingOfflineRender = false; if(S){ try{ render(); }catch(e){ noteSwallowedError(e); } } load(); } /* П28OI28DH-OI02 */ if(pendingOnlineCatchUp && navigator.onLine !== false){ pendingOnlineCatchUp = false; refreshAfterOnline230(); } /* П28OI28DH-OI01: отложенный online-догон при возврате */ });
-// 1 s local tick: перекраска отсчёта от дедлайна (см. выше), метка
-// «данные на HH:MM»/истечение совета виджета и живые часы сессии.
-// API тик не дёргает (кроме страховки в paintCountdown).
-setInterval(()=>{
-  window.__blitzTickCount = (window.__blitzTickCount || 0) + 1; // диагностика/харнесс: жив ли тик скрытого окна
-  if (typeof widgetSleeping !== 'undefined' && widgetSleeping) return; // DH1029D16-ZAY06 скрытый виджет тик целиком пропускает
-  paintCountdown(); // П27GA-XD03: страховка автообновления работает и в скрытом окне/трее (Chromium душит тик ~до раза в минуту — одного восстановительного обновления достаточно), мёртвый планировщик main не остаётся без сторожа
-  if(document.hidden) return; // AF6: скрытое окно не красит DOM; visibilitychange обновит при возврате
-  paintFreshnessBanner(); // СВЕЖЕСТЬ230: баннер по возрасту опроса даже без broadcast
-  // 2.2.7 (пакет 1): пометка «данные на HH:MM» появляется/исчезает по
-  // времени, даже если broadcast не приходил (API лёг — broadcast может не быть).
-  if (IS_WIDGET && S && !widgetSleeping) {
-    const staleLbl = (widgetStaleInfo() || {}).label || '';
-    if (staleLbl !== (window.__wStaleLabel || '')) renderDirect();
-    // 2.2.7 (пакет 3): совет исчезает по истечении срока, даже если
-    // broadcast не приходил; окно уменьшается через reportWidgetHeight.
-    if (window.__wAdviceExpiresAt && Date.now() > window.__wAdviceExpiresAt && document.querySelector('.w-advice')) renderDirect();
-  }
-  const sc=document.getElementById('sesClock');
-  // ПDH0206D16-TM04: запись DOM только при изменении текста, как web.
-  if(sc && S && S.session && S.session.startedAt){ const scTxt = fmtDur((Date.now()-new Date(S.session.startedAt).getTime())/1000); if (sc.textContent !== scTxt) sc.textContent = scTxt; }
-},1000);
+// П23TICK232: секундный тик живёт в renderer/local-tick232.js (inline только вниз).
 load();
-// Floating «Наверх» button (2.1.9): appears after scrolling down the main
-// window; hidden in the widget (body.widget). One-time binding — render()
-// rebuilds #app, but #btnTop lives outside it.
-(function(){ const b=document.getElementById('btnToTop'); if(!b) return; const onScroll=()=>{ b.classList.toggle('show', window.scrollY>600); }; window.addEventListener('scroll', onScroll, {passive:true}); onScroll(); b.onclick=()=>{ window.scrollTo({top:0, behavior:scrollBehavior()}); const app=document.getElementById('app'); if(app) app.focus(); }; // П25CX-QU06: фокус к началу, кнопка прячется не из-под фокуса
-  // 2.2.7: живой огонь — canvas slice-warp (ФИНАЛ, без SVG-фильтра):
-  // картинка рисуется горизонтальными полосками 5px; каждая полоска
-  // сдвигается по X синусом от времени и высоты — амплитуда больше
-  // сверху, где языки пламени, и меньше у кнопки. Плюс мерцание
-  // яркости (CSS toTopFlicker на canvas) и взлетающие искры-частицы.
-  // При наведении пламя усиливается: больше амплитуда сдвига и чаще
-  // искры (мерцание ускоряется CSS :hover). Один requestAnimationFrame,
-  // рисуем только пока кнопка видна; при prefers-reduced-motion —
-  // статичная картинка без цикла.
-  try {
-    const cv=document.getElementById('toTopFire');
-    const ctx=cv ? cv.getContext('2d') : null; // П23BU-GM09: без контекста цикл не запускаем
-    if (cv && ctx) {
-      const W=cv.width, H=cv.height;
-      const img=new Image(); /* ПDH0244D16-TY02 огонь грузится лениво только когда кнопка реально показана, не в виджете и не при старте */
-      let fireRetryAt230=0;
-      const loadFire=()=>{ if (IS_WIDGET || img.src || Date.now()<fireRetryAt230) return; img.decoding='async'; img.src='../assets/scrolltop-fire.png', img.decode && img.decode().catch((_e) => { noteSwallowedError(_e); }); };
-      img.onerror=()=>{ fireRetryAt230=Date.now()+30000; img.removeAttribute('src'); }; // ПDH1939D16-ZHQ06 битая картинка огня не блокирует загрузку навсегда: guard снимается, повтор при следующем показе не чаще раза в 30 с
-      const maybeLoadFire=()=>{ if (window.scrollY>600) loadFire(); };
-      window.addEventListener('scroll', maybeLoadFire, {passive:true}); b.addEventListener('mouseenter', loadFire); b.addEventListener('focus', loadFire); maybeLoadFire();
-      const CX=W/2, CY=H/2, R=W/4, SLICE=5, TOP=CY-R, IMG_H=2*R;
-      let sparks=[], hover=false, lastSpawn=0, lastSparkT=0;
-      b.addEventListener('mouseenter', ()=>{ hover=true; });
-      b.addEventListener('mouseleave', ()=>{ hover=false; });
-      const drawWarp=(t)=>{ if(!img.naturalWidth) return;
-        // языки пламени — в верхней половине картинки: амплитуда сдвига
-        // убывает от верха (TOP) к низу картинки (TOP+IMG_H).
-        const amp0=hover?7:4;
-        ctx.save();
-        ctx.beginPath(); ctx.arc(CX,CY,R,0,6.2832); ctx.clip();
-        for(let y=TOP; y<TOP+IMG_H; y+=SLICE){
-          const f=(TOP+IMG_H-y)/IMG_H; // 1 сверху -> 0 снизу
-          const dx=(amp0*f+0.6)*Math.sin(t*0.0022+y*0.045)+amp0*0.45*f*Math.sin(t*0.0037+y*0.09+1.3);
-          const sy=(y-TOP)/IMG_H*img.naturalHeight, sh=SLICE/IMG_H*img.naturalHeight;
-          ctx.drawImage(img, 0, sy, img.naturalWidth, sh, CX-R+dx, y, 2*R, SLICE);
-        }
-        ctx.restore();
-      };
-      const spawnSpark=()=>{ const n=hover?3:1; for(let i=0;i<n;i++) sparks.push({x:CX+(Math.random()-0.5)*R*1.1, y:CY+R*0.7-Math.random()*8, vy:-(0.5+Math.random()*0.9), vx:(Math.random()-0.5)*0.4, r:1+Math.random()*2, life:1, decay:0.01+Math.random()*0.014, g:120+Math.round(Math.random()*60)}); };
-      const drawSparks=(t)=>{ const dtK=Math.max(0,Math.min(3,lastSparkT?((t-lastSparkT)/16.667):1)); lastSparkT=t; sparks=sparks.filter((pt)=>pt.life>0 && pt.y>-4); for(const pt of sparks){ pt.x += pt.vx*dtK; pt.y += pt.vy*dtK; pt.vy -= 0.005*dtK; pt.life -= pt.decay*dtK; const a=Math.max(0,pt.life); ctx.beginPath(); ctx.arc(pt.x,pt.y,pt.r,0,6.2832); ctx.fillStyle='rgba(255,'+pt.g+',40,'+a.toFixed(2)+')'; ctx.fill(); } };
-      // П25CY-QY04: битая картинка не бросает InvalidStateError (комментарий не глотает хвост — П25CX parse-гейт).
-      const drawStatic=()=>{ if(!img.naturalWidth) return; ctx.clearRect(0,0,W,H); ctx.save(); ctx.beginPath(); ctx.arc(CX,CY,R,0,6.2832); ctx.clip(); ctx.drawImage(img, CX-R, TOP, 2*R, IMG_H); ctx.restore(); };
-      const fireMq = window.matchMedia('(prefers-reduced-motion: reduce)');
-      // ПBKL1-230: цикл огня живёт только пока кнопка видна, окно не
-      // скрыто и это не виджет поверх игры. Локальный requestAnimationFrame
-      // — гейт: tick перепланирует себя через него, и при закрытом гейте
-      // кадр не ставится вовсе (60fps wake навсегда больше нет).
-      let fireRaf=0, fireRunning=false;
-      const fireOn=()=>!fireMq.matches && !IS_WIDGET && !document.hidden && (!document.hasFocus || document.hasFocus()) && b.classList.contains('show'); // П23BJ-FI02: без фокуса (игра поверх) огонь не рисуется
-      const requestAnimationFrame=(cb)=>{ if(!fireOn()){ fireRunning=false; fireRaf=0; return 0; } fireRaf=window.requestAnimationFrame(cb); return fireRaf; };
-      const tick=(t)=>{ requestAnimationFrame(tick); if(fireMq.matches){ if(img.complete && img.naturalWidth) drawStatic(); return; } if(!b.classList.contains('show')){ if(sparks.length || tick.drew){ sparks=[]; ctx.clearRect(0,0,W,H); tick.drew=false; } return; } ctx.clearRect(0,0,W,H); if(img.complete && img.naturalWidth){ drawWarp(t); tick.drew=true; } if(t-lastSpawn>90){ lastSpawn=t; spawnSpark(); } drawSparks(t); };
-      const fireSync=()=>{ if(fireOn()){ if(!fireRunning){ fireRunning=true; fireRaf=window.requestAnimationFrame(tick); } }
-        else { if(fireRaf) cancelAnimationFrame(fireRaf); fireRaf=0; fireRunning=false; sparks=[]; lastSparkT=0; ctx.clearRect(0,0,W,H); if(fireMq.matches){ if(img.complete && img.naturalWidth) drawStatic(); else { if(b.classList.contains('show')) loadFire(); img.onload=()=>{ if(fireMq.matches && img.naturalWidth) drawStatic(); }; } } } };
-      window.addEventListener('scroll', fireSync, {passive:true});
-      document.addEventListener('visibilitychange', fireSync);
-      window.addEventListener('blur', fireSync);
-      window.addEventListener('focus', fireSync);
-      if (fireMq.addEventListener) fireMq.addEventListener('change', fireSync);
-      if (fireMq.matches) { if (img.complete && img.naturalWidth) drawStatic(); else img.onload=()=>{ if(img.naturalWidth) drawStatic(); }; } // П25CY-QY04
-      fireSync();
-    }
-  } catch(e){ noteSwallowedError(e); /* огонь — украшение, никогда не роняет кнопку */ }
-})();
-
+// П23TOTOP232: кнопка «Наверх» с огнём живёт в renderer/to-top-fire232.js (inline только вниз).
 // П23CMDK232: runPremiumCommand живёт в renderer/cmdk-palette232.js (inline только вниз).
 
-</script><script src="widget-menu232.js"></script><script src="cmdk-palette232.js"></script><script src="drop-import230.js"></script></body></html>
+</script><script src="to-top-fire232.js"></script><script src="widget-menu232.js"></script><script src="cmdk-palette232.js"></script><script src="drop-import230.js"></script><script src="local-tick232.js"></script></body></html>

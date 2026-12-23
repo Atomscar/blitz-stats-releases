@@ -128,7 +128,7 @@ function createLatestYml(deps) {
         .replace(/([{,]\s*(?:(?:!!?\S+|&\S+)\s+){0,2})"((?:[^"\\]|\\.)*)"(\s*:)/g, dqKey),
     );
     const nbspStagingZJZ =
-      /(?:^|[{,])[ \t]*(?:(?:!!?\S+|&\S+)[ \t]+){0,2}['"]?stagingPercentage['"]?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]|[ \t]*:[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+['"]?stagingPercentage|^[ \t]*\?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+|[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+)['"]?stagingPercentage|(?:^|[{,])[ \t]*<<(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*"[^"]*staging[^"]*"[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]/m.test(
+      /(?:^|[{,])[ \t]*(?:(?:!!?\S+|&\S+)[ \t]+){0,2}['"]?stagingPercentage['"]?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]|[ \t]*:[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+['"]?stagingPercentage|^[ \t]*\?(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+|[ \t]+(?:!!?\S+|&\S+)[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+)['"]?stagingPercentage|(?:^|[{,])[ \t]*<<(?:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]+:|[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF])|^[ \t]*\"[^\"]*staging[^\"]*\"[ \t]*:[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\uFEFF]/m.test(
         lines.join('\n'),
       ); /* DH2246D16-ZJZ05 NBSP-разделитель staging: паритет гейта/js-yaml, staging не изобретается */
     const out = {
@@ -732,8 +732,7 @@ function createLatestYml(deps) {
       out.path = null;
       entryShaSeen = true;
     } // П28NG28-NG03
-    // П29QZ29-QZ05: дубль files/sha512 js-yaml отвергает целиком —
-    // идентичность установщика из такого манифеста не доверяется.
+    // П29QZ29-QZ05: дубль files/sha512 js-yaml отвергает целиком — идентичность установщика из такого манифеста не доверяется.
     if (dupTopKey || dupEntryKey) {
       /* DH1426D16-ZDZ03 */
       out.version =

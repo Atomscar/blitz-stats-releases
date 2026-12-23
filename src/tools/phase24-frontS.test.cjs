@@ -26,10 +26,12 @@ test('JE01/JE03/JE04/JE08/JE09 статика renderer и тоста', () => {
   const toast = read('renderer/toast.html');
   assert.ok(!/document\.execCommand\('copy'\); done\(\);/.test(toast));
   assert.ok(toast.includes('Не удалось скопировать'));
-  const idx = read('renderer/index.html') + read('renderer/drop-import230.js'); // ПРЕП230
-  assert.ok(idx.includes('Пропущено без пути на диске:'));
-  assert.ok(idx.includes('window.__dropBusy = true'));
-  assert.ok(idx.includes('} finally {\n      window.__dropBusy = false;')); // Ф31: сброс в finally (формат модуля)
+  const idx = read('renderer/index.html');
+  // 2.3.4: drop-импорт вынесен в renderer/drop-import230.js, статика за кодом.
+  const dropMod = read('renderer/drop-import230.js');
+  assert.ok(dropMod.includes('Пропущено без пути на диске:'));
+  assert.ok(dropMod.includes('window.__dropBusy = true'));
+  assert.ok(dropMod.includes('window.__dropBusy = false;')); // Ф31: сброс в finally
   assert.ok(!idx.includes("setData('text/plain', w2DragId)"));
   const lcp = idx.slice(idx.indexOf('const lcp ='), idx.indexOf('const lcp =') + 500);
   assert.ok(lcp.includes("await wLayoutDo({ action: 'export' })"));

@@ -295,14 +295,24 @@ test('все пути публикации канала потребляют evi
   };
   // Ручной путь назван в плане публикации одним входом publish.
   const plan = read('OTA-GITHUB-PLAN.md');
-  if (plan) assert.match(plan, /av-gate232\.cjs publish/);
+  assert.ok(plan, 'OTA-GITHUB-PLAN.md отсутствует: ручной путь публикации не проверен');
+  assert.match(plan, /av-gate232\.cjs publish/);
   // Workflow-пути репозитория канала: шаг гейта раньше коммита канала.
+  // 23 Dec 2026 12:34 CET: молчаливый пропуск отсутствующего workflow
+  // давал зелень без проверки. В раскладке репозитория канала (нет
+  // src-build) оба workflow обязаны лежать поименно; в дереве
+  // приложения их нет по построению, там пути сторожит детектор ниже
+  // по фактически лежащим workflow.
+  const repoLayout = !fs.existsSync(path.join(root, 'src-build'));
   for (const [rel, commitMark] of [
     ['.github/workflows/build-release.yml', 'Commit latest.yml to main'],
     ['.github/workflows/beta-channel.yml', 'Опубликовать только beta-файлы'],
   ]) {
     const wf = read(rel);
-    if (!wf) continue;
+    if (!wf) {
+      assert.ok(!repoLayout, rel + ': workflow публикации канала отсутствует в репозитории канала');
+      continue;
+    }
     const gateAt = wf.indexOf('av-gate232.cjs channel');
     const commitAt = wf.indexOf(commitMark);
     assert.ok(gateAt >= 0, rel + ': нет шага потребления evidence');
@@ -1110,4 +1120,95 @@ test('05:38 CET: регистр хэшей гейта не меняет верд
   });
   assert.equal(sameV.ok, false);
   assert.match(sameV.problems.join(' '), /SHA-256 файлов setup и portable одинаковые/);
+});
+
+// Контроль качества 23 Dec 2026 12:34 CET: одноразовые workflow
+// пропуска гейта для 2.3.2 и 2.3.3 остались ручными кнопками
+// понижения живого канала без evidence и без защиты от понижения;
+// прецедент уже был — повторный запуск пропуска 2.3.2 вернул канал
+// с 2.3.3 на 2.3.2. Одноразовый пропуск после исполнения удаляется
+// поименно, а любой workflow, двигающий канал (коммит latest.yml
+// или продвижение релиза в Latest), обязан потреблять evidence
+// гейта репутации. Единственное исключение — channel-stop.yml: он
+// только ставит stagingPercentage: 0, Latest не продвигает и версию
+// канала не меняет. Будущий пропуск владельца, если владелец снова
+// прикажет, вводится только отдельным reviewed-изменением вместе с
+// этим детектором, а не возвратом старой кнопки.
+function channelWorkflowProblems(files) {
+  const problems = [];
+  for (const { name, text } of files) {
+    if (/owner-override/.test(name)) {
+      problems.push(
+        name +
+          ': одноразовый workflow пропуска гейта остался кнопкой отката канала, удалить после исполнения',
+      );
+    }
+    const promotesLatest = /gh release edit[^\n]*--latest(?![-\w])/.test(text);
+    const commitsLatest = /git add[^\n]*\blatest\.yml\b/.test(text);
+    if (!promotesLatest && !commitsLatest) continue;
+    const consumesEvidence = /av-gate232\.cjs channel/.test(text) && /av-gate-evidence/.test(text);
+    if (consumesEvidence) continue;
+    const stopOnly =
+      name === 'channel-stop.yml' &&
+      !promotesLatest &&
+      /stagingPercentage: 0/.test(text) &&
+      !/--prerelease=false/.test(text);
+    if (stopOnly) continue;
+    problems.push(name + ': двигает канал (latest.yml/Latest) без evidence гейта репутации');
+  }
+  return problems;
+}
+
+test('12:34 CET: кнопок отката канала не осталось, пути канала только с evidence', () => {
+  const root = path.join(__dirname, '..', '..');
+  const dir = path.join(root, '.github', 'workflows');
+  const files = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.yml'))
+    .map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8') }));
+  assert.ok(files.length > 0, 'нет workflow для проверки путей канала');
+  assert.deepEqual(channelWorkflowProblems(files), []);
+  // Seeded: возврат одноразового пропуска 2.3.2 красный поименно дважды.
+  const seededOverride = channelWorkflowProblems([
+    {
+      name: 'publish-channel-232-owner-override.yml',
+      text:
+        'on:\n  workflow_dispatch:\n' +
+        '          git add latest.yml latest.yml.sig\n' +
+        '          gh release edit v2.3.2 --prerelease=false --latest\n',
+    },
+  ]);
+  assert.match(seededOverride.join('\n'), /publish-channel-232-owner-override\.yml: одноразовый/);
+  assert.match(seededOverride.join('\n'), /publish-channel-232-owner-override\.yml: двигает канал/);
+  // Seeded: путь канала без evidence под обычным именем красный поименно.
+  const seededPlain = channelWorkflowProblems([
+    { name: 'publish-channel.yml', text: '          git add latest.yml\n' },
+  ]);
+  assert.match(seededPlain.join('\n'), /publish-channel\.yml: двигает канал/);
+  // Seeded: channel-stop с продвижением Latest исключением не является.
+  const seededStop = channelWorkflowProblems([
+    {
+      name: 'channel-stop.yml',
+      text:
+        'stagingPercentage: 0\n          git add latest.yml\n' +
+        '          gh release edit v2.3.2 --prerelease=false --latest\n',
+    },
+  ]);
+  assert.match(seededStop.join('\n'), /channel-stop\.yml: двигает канал/);
+  // Честные пути зелёные: evidence до коммита и стоп только в ноль.
+  assert.deepEqual(
+    channelWorkflowProblems([
+      {
+        name: 'build-release.yml',
+        text:
+          'av-gate-evidence-final\nnode src/tools/av-gate232.cjs channel evidence.json\n' +
+          '          git add latest.yml\n          gh release edit v2.3.4 --latest\n',
+      },
+      {
+        name: 'channel-stop.yml',
+        text: 'stagingPercentage: 0\n          git add latest.yml latest.yml.sig flags.json\n',
+      },
+    ]),
+    [],
+  );
 });

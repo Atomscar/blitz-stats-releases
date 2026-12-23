@@ -1,6 +1,5 @@
-// Blitz Stats — свои достижения/квесты (идея №13). Свои значки за вехи внутри трекера — НЕ знаки классности WG («Мастер» и т.п.), свой стиль и свои названия, чтобы не путать. Всё считается из уже имеющихся данных: карьера, сессия, топ танков. Чистые функции: evaluateQuests(data) -> [{id, title, desc, icon, done, progress, target, unlockedAt}] Хранение прогресса — в store (см. WIRING): {questId: ISO-дата открытия}.
+// Blitz Stats — свои достижения/квесты (идея №13). Свои значки за вехи внутри трекера…
 
-const { normalizeResult } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 // LA30-230: бросающий хук диагностики не роняет evaluateQuests.
 function noteSwallowed(e) {
   try {
@@ -18,9 +17,7 @@ function safeGet(o, k) {
     return undefined;
   }
 }
-// П29TL29-TL06: один канон ID аккаунта на квесты и ленту сессии:
-// +123, 123.0, ведущие нули и 0x-форма — один владелец; мусор fail-closed.
-// П29TL29-TL05: канон ID танка — первая валидная форма tankId/tank_id/id.
+// П29TL29-TL06: один канон ID аккаунта на квесты и ленту сессии: +123, 123.0, ведущие нули и 0x-форма — один владелец; мусор fail-closed. П29TL29-TL05: канон ID танка — первая валидная форма tankId/tank_id/id.
 function canonAccountIdQ(v) {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? String(v) : null;
   if (typeof v === 'bigint') return v > 0n ? v.toString() : null;
@@ -99,21 +96,52 @@ function outcomeParts(b) {
         ? false
         : null;
   const r = typeof result === 'string' ? result.trim().toLowerCase() : null;
-  const res =
-    normalizeResult(r) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
-      ? true
-      : normalizeResult(r) === 'loss' /* DH0026D17-ZKY02 */
-        ? false
-        : null;
+  const res = [
+    'win',
+    'wins',
+    'won',
+    'victory',
+    'победа',
+    'победы',
+    'побед',
+    'победил',
+    'выиграл',
+    'перемога',
+    'перемоги',
+    'перемог',
+    'виграв',
+  ].includes(r) /* DH0026D17-ZKY02 словарь исхода ядра */
+    ? true
+    : [
+          'loss',
+          'losses',
+          'defeat',
+          'lost',
+          'lose',
+          'поражение',
+          'поражения',
+          'поражений',
+          'проиграл',
+          'поразка',
+          'поразки',
+          'поразок',
+          'програв',
+        ].includes(r) /* DH0026D17-ZKY02 */
+      ? false
+      : null;
   return { w: w, r: r, res: res };
 }
 function battleOutcome(b) {
   const p = outcomeParts(b);
   if (!p) return null;
   if (p.w != null && p.res != null && p.w !== p.res) return null; // FV21 конфликт
-  if (normalizeResult(p.r) === 'draw' && p.w === true)
+  if (
+    ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(p.r) &&
+    p.w === true
+  )
     return null; /* DH0026D17-ZKY02 */ /* DH1749D16-ZGB02 ничья с win:false согласована, как outcomeOf карантина */
-  if (normalizeResult(p.r) === 'draw') return 'draw'; /* DH0026D17-ZKY02 */
+  if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(p.r))
+    return 'draw'; /* DH0026D17-ZKY02 */
   return p.w != null ? p.w : p.res;
 }
 // JN16-230: конфликт win/result — карантин боя целиком.
@@ -122,7 +150,8 @@ function battleConflict(b) {
   return (
     !!p &&
     ((p.w != null && p.res != null && p.w !== p.res) ||
-      (normalizeResult(p.r) === 'draw' && p.w === true)) /* DH0026D17-ZKY02 */ /* DH1749D16-ZGB02 */
+      (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(p.r) &&
+        p.w === true)) /* DH0026D17-ZKY02 */ /* DH1749D16-ZGB02 */
   );
 }
 function sessionList(d) {
@@ -454,7 +483,7 @@ function sessionList(d) {
   out.excludedNonNormalQ = excludedNonNormalQ; /* DH1749D16-ZGB01 */
   return out;
 }
-// ПАГ1-230: первое ВАЛИДНОЕ значение из альтернатив поля. Битый totalBattles:'50000' не касует живой regularBattles:50000, битый recordDamage не касует max_damage. cap — физический предел рекорда за бой (урон <=50000 П28LD28-LD02, фраги <=7 в бою 7x7): невозможное — не рекорд.
+// ПАГ1-230: первое ВАЛИДНОЕ значение из альтернатив поля.…
 function pickNum(cap, ...vals) {
   // CI10: 0 — placeholder, а не значение: не блокирует живую альтернативу (totalBattles:0 при regularBattles:50000).
   let sawZero = false;
@@ -490,7 +519,7 @@ function careerAll(data) {
     'recordDamage max_damage recordFrags max_frags lastBattleTime';
   for (const f of careerFields.split(' '))
     a[f] = safeGet(rawA, f) ?? (rawA === c ? undefined : safeGet(c, f)); // JB04 fallback снаружи
-  // 2.2.7: buildCareer НЕ даёт полей `battles` / `max_damage` / `max_frags` / `survived_battles` / `shots` / `hits` — у карьеры есть totalBattles, recordDamage / recordFrags, survival и hitRate (уже в процентах). Нормализуем здесь, чтобы прогресс квестов считался из карьерного итога, а не из несуществующих полей (иначе все квесты на бои — 0). FV17: total < regular — противоречие: итог не меньше обычных боёв, прогресс считается от regular, а не от битого total.
+  // 2.2.7: buildCareer НЕ даёт полей `battles` / `max_damage` / `max_frags` / `survived_battle…
   const totalRaw = pickNum(1000000, a.totalBattles); // LA31-230
   const regularForTotal = pickNum(1000000, a.regularBattles);
   const battles =
@@ -614,8 +643,7 @@ function winStreak(battles) {
           v.trim(),
         )
       ) {
-        // ПDH0054D16-SP03: реальный календарь и смещение -12..+14 —
-        // 31 февраля не уезжает Date.parse в март и не меняет серию.
+        // ПDH0054D16-SP03: реальный календарь и смещение -12..+14 — 31 февраля не уезжает Date.parse в март и не меняет серию.
         const dm =
           /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?([Zz]|[+-]\d{2}:?\d{2}))?$/.exec(
             v.trim(),
@@ -736,8 +764,7 @@ function tankBattlesMax(d, ctx) {
     }
   }
   // biome-ignore format: компактно, модуль не раздуваем; ПDH1129D15-ZL01 нет строк техники и карьера не доказывает 0 боёв — максимум неизвестен, не выдуманный 0
-  // П29RJ29-RJ07 (остаток WT09): бои танка выше карьеры — противоречие
-  // null («—»), не кламп в карьеру, как победы выше боёв.
+  // П29RJ29-RJ07 (остаток WT09): бои танка выше карьеры — противоречие null («—»), не кламп в карьеру, как победы выше боёв.
   const result = !tankKnownZL ? (career.battlesKnown && careerBattles === 0 ? 0 : null) : career.battlesKnown ? (m <= careerBattles ? m : null) : m;
   if (ctx) ctx.tankMax = result;
   return result;
@@ -804,8 +831,7 @@ const QUESTS = [
   quest('wins-10000', '◆', 'Десять тысяч побед', '10 000 побед всего', 10000, (d, ctx) => {
     const a = careerOf(d, ctx);
     if (!a.winsKnown) return null; // ПDH1129D15-ZL01 победы не загружены — не 0
-    // ZDO05: победы — обычные бои; без известных обычных боёв прогресс
-    // неизвестен, сравнение с total (рейтинговые+турнирные) квест не открывает.
+    // ZDO05: победы — обычные бои; без известных обычных боёв прогресс неизвестен, сравнение с total (рейтинговые+турнирные) квест не открывает.
     if (a.regularBattles == null) return null;
     const base = a.regularBattles;
     // ПDH0919-WT09: побед больше боёв — противоречие, прогресс неизвестен (null -> «—»), а не выдуманный 0.
@@ -824,8 +850,7 @@ const QUESTS = [
     'Живучий',
     'Выживаемость 60%+ при 1 000+ обычных боёв',
     60,
-    // ПDH0919-WT07 + П28OJ28 OJ01: прогресс — только известный процент
-    // careerAll; fallback из дефолтного survived=0 выдумывал 0%.
+    // ПDH0919-WT07 + П28OJ28 OJ01: прогресс — только известный процент careerAll; fallback из дефолтного survived=0 выдумывал 0%.
     (d, ctx) => careerOf(d, ctx).survivalPct,
     (d, ctx) => {
       const a = careerOf(d, ctx);
@@ -838,8 +863,7 @@ const QUESTS = [
     'Снайпер',
     'Точность 85%+ при 1 000+ обычных боёв',
     85,
-    // П28OJ28 OJ01 класс: тот же канон для точности — fallback из
-    // дефолтного hits=0 при известных выстрелах выдумывал 0%.
+    // П28OJ28 OJ01 класс: тот же канон для точности — fallback из дефолтного hits=0 при известных выстрелах выдумывал 0%.
     (d, ctx) => careerOf(d, ctx).hitRatePct,
     (d, ctx) => {
       const a = careerOf(d, ctx);
@@ -852,10 +876,7 @@ QUESTS.forEach((q) => {
   Object.freeze(q);
 });
 Object.freeze(QUESTS);
-// П29QC29-QC03: физический кап observed по метрике вехи: проценты
-// <=100, рекорд урона <=50000, фраги <=14, счётчики карьеры/сессии
-// <=1e6. Невозможное наблюдение — не факт: оно не сохраняется и не
-// блокирует свежее открытие тихим baseline.
+// П29QC29-QC03: физический кап observed по метрике вехи: проценты <=100, рекорд урона <=50000, фраги <=14, счётчики карьеры/сессии <=1e6. Невозможное наблюдение — не факт: оно не сохраняется и не блокирует свежее открытие тихим baseline.
 function observedCapQC(id) {
   if (id === 'survival-60' || id === 'accuracy-85') return 100;
   if (id === 'damage-5000' || id === 'damage-10000') return 50000;
@@ -866,7 +887,7 @@ function validObservedQC(id, v) {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= observedCapQC(id) ? v : null;
 }
 
-// 2.2.8 (П4б): полученное достижение необратимо. Запись в unlocked — факт получения навсегда: падение текущего прогресса (сброс сессии, точность ниже порога) достижение НЕ отзывает, дата сохраняется. Baseline-запись: веха была достигнута до начала учёта (первый запуск
+// 2.2.8 (П4б): полученное достижение необратимо. Запись в unlocked…
 // ветерана) — честно без выдуманной даты: unlockedAt=null, baseline=true, UI показывает «открыто ранее».
 const BASELINE_MARK = 'earlier';
 
@@ -958,8 +979,7 @@ function evaluateQuests(data, unlocked) {
       noteSwallowed(e);
       p = 0;
     }
-    // ПDH0919-WT09: null — неизвестный/противоречивый прогресс («—»),
-    // мусор по-прежнему 0 (пакет 5б).
+    // ПDH0919-WT09: null — неизвестный/противоречивый прогресс («—»), мусор по-прежнему 0 (пакет 5б).
     if (p !== null && (!Number.isFinite(p) || p < 0)) p = 0;
     let eligible = true;
     try {
@@ -1011,16 +1031,11 @@ function planUnlocks(data, unlocked, opts) {
     const seenRaw = observed && typeof observed === 'object' ? safeGet(observed, q.id) : undefined;
     const seen = validObservedQC(q.id, seenRaw); // П29QC29-QC03 невозможное = не видели
     const seenBelow = seen != null && seen < q.target;
-    // ПDH1029D15-YL07: у квеста с порогом (gate) наблюдение выше цели
-    // при закрытом пороге — не виденное достижение: eligible-достижение
-    // в том цикле было бы записано, поэтому открытие порога — свежее,
-    // а не тихий baseline.
+    // ПDH1029D15-YL07: у квеста с порогом (gate) наблюдение выше цели при закрытом пороге — не виденное достижение: eligible-достижение в том цикле было бы записано, поэтому открытие порога — свежее, а не тихий baseline.
     const gatedSeenAbove =
       QUESTS.some((x) => x.id === q.id && x.gate) && seen != null && seen >= q.target;
     if (!baselineMode && (seenBelow || gatedSeenAbove))
-      // DH1009D16-ZAS01: нет observed по квесту — первое наблюдение
-      // достигнутой вехи это тихий baseline независимо от seeded:
-      // поздний источник не даёт фанфар за давнюю веху.
+      // DH1009D16-ZAS01: нет observed по квесту — первое наблюдение достигнутой вехи это тихий baseline независимо от seeded: поздний источник не даёт фанфар за давнюю веху.
       fresh.push(q.id);
     else baseline.push(q.id);
   }
@@ -1029,22 +1044,17 @@ function planUnlocks(data, unlocked, opts) {
 function newlyUnlocked(data, unlocked, opts) {
   return planUnlocks(data, unlocked, opts).fresh;
 }
-// П24AB: снимок наблюдённого прогресса аккаунта (максимум по квесту). Источник не загружен (нет топа танков, рекордов, карьеры) —
-// прогресс НЕ наблюдается: ноль из пустых данных не превращает позднее прибытие полных данных в «новое достижение».
+// П24AB: снимок наблюдённого прогресса аккаунта (максимум по квесту). Источник не загружен (нет топа танков, рекордов, карьеры) — прогресс НЕ наблюдается: ноль из пустых данных не превращает позднее прибытие полных данных в «новое достижение».
 function observeQuests(data, unlocked, observed) {
   const out = {};
   const prev = observed && typeof observed === 'object' && !Array.isArray(observed) ? observed : {};
-  // П25CC-ON01/ON02: известные источники — тем же careerAll/нормализатором,
-  // что evaluate (форма career.all и fallback снаружи), все чтения через
-  // safeGet снимком один раз: бросающий геттер не роняет цикл квестов.
+  // П25CC-ON01/ON02: известные источники — тем же careerAll/нормализатором, что evaluate (форма career.all и fallback снаружи), все чтения через safeGet снимком один раз: бросающий геттер не роняет цикл квестов.
   const careerSnap = careerAll({ career: safeGet(data, 'career') });
   const careerKnown = careerSnap.battlesKnown === true;
   // biome-ignore format: компактно, модуль не раздуваем; ПDH1029D15-YL06 источник известен по валидности: топ — хоть одна своя строка с боями в капе (П28NS28-NS03), мусорный источник прогресс 0 не наблюдает
   const tanksKnown = [safeGet(data, 'topTanks'), safeGet(data, 'perTank')].some((v) => Array.isArray(v) && arrayIndices(v).some((idx) => { const t = safeGet(v, idx); return t && typeof t === 'object' && canonTankIdQ(t) != null && !foreignTankNS(data, t) && pickNum(1000000, safeGet(t, 'battles')) != null; })); // П29TL29-TL05 известность тем же каноном id
   const sessionBattles = safeGet(data, 'sessionBattles');
-  // ПDH1059D15-YU04: известность сессии — по боям владельца, как
-  // прогресс evaluate: один чужой бой не делает источник известным и
-  // не пишет observed=0 текущему аккаунту.
+  // ПDH1059D15-YU04: известность сессии — по боям владельца, как прогресс evaluate: один чужой бой не делает источник известным и не пишет observed=0 текущему аккаунту.
   const ownSession = Array.isArray(sessionBattles)
     ? sessionList({
         sessionBattles,
@@ -1105,16 +1115,13 @@ function observeQuests(data, unlocked, observed) {
 // только аккаунт, явно названный его владельцем (questsLegacyClaimedBy), и даже он — с seeded=false: недостающие вехи уйдут в
 // тихий baseline, а не в фанфары с сегодняшней датой.
 function accountQuestRecord(settings, accountId, create, region) {
-  // П25CV-QO02: запись квестов — пара ID+регион; legacy запись по
-  // голому ID усыновляется только первым регионом-владельцем.
+  // П25CV-QO02: запись квестов — пара ID+регион; legacy запись по голому ID усыновляется только первым регионом-владельцем.
   const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
   const accId = canonAccountIdQ(accountId) || ''; // П29TL29-TL06 +123/123.0 — тот же владелец
   const empty = { unlocked: {}, observed: {}, seeded: false, accId: accId, rec: null };
   if (!accId || !plain(settings)) return empty;
   if (!plain(settings.questsByAccount)) {
-    // ПDH1029D15-YL08: присутствующая битая форма (массив/строка с
-    // записями) молча не затирается пустым объектом — честный отказ,
-    // данные остаются на месте для восстановления.
+    // ПDH1029D15-YL08: присутствующая битая форма (массив/строка с записями) молча не затирается пустым объектом — честный отказ, данные остаются на месте для восстановления.
     if (settings.questsByAccount != null) return empty;
     if (!create) return empty;
     try {
@@ -1122,20 +1129,15 @@ function accountQuestRecord(settings, accountId, create, region) {
     } catch (_e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
     }
-    // П27FI-WA07: замороженные settings запись не принимают —
-    // честное отсутствие вместо живой на вид записи.
+    // П27FI-WA07: замороженные settings запись не принимают — честное отсутствие вместо живой на вид записи.
     if (!plain(settings.questsByAccount)) return empty;
   }
   const regRaw = typeof region === 'string' ? region.trim().toLowerCase() : '';
   const regNorm = regRaw === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(regRaw) ? regRaw : null; // П26DP-SO04: com канонизируется в na, как везде
-  // П25DA-RG02: неизвестный регион (отсутствует/мусор) голую
-  // legacy-запись не читает и не усыновляет — владелец неизвестен.
+  // П25DA-RG02: неизвестный регион (отсутствует/мусор) голую legacy-запись не читает и не усыновляет — владелец неизвестен.
   if (!regNorm) return empty;
   const recKey = accId + ':' + regNorm;
-  // П28ME28 ME08: конфликт алиасов одного владельца разрешается
-  // одинаково в read-only и create и не зависит от порядка ключей:
-  // 'earlier' (baseline) раньше любой даты, даты — самая ранняя,
-  // мусор уступает валидному, два мусора — минимум по строке.
+  // П28ME28 ME08: конфликт алиасов одного владельца разрешается одинаково в read-only и create и не зависит от порядка ключей: 'earlier' (baseline) раньше любой даты, даты — самая ранняя, мусор уступает валидному, два мусора — минимум по строке.
   // biome-ignore format: компактно, модуль не раздуваем (ПDH1714D15-NJ)
   const unlockedRankME = (v) => { const r = recordedAt({ x: typeof v === 'string' ? v.trim() : v }, 'x'); return r.baseline ? -Infinity : r.recorded ? Date.parse(v.trim()) : null; }; // ПDH1714D15-NJ01 та же валидация, что recordedAt
   // biome-ignore format: компактно, модуль не раздуваем (ПDH1714D15-NJ)
@@ -1166,9 +1168,7 @@ function accountQuestRecord(settings, accountId, create, region) {
     }
     return target;
   };
-  // П23QP232: недоставленные тосты достижения сливаются из алиасов
-  // поименно (контроль 09:19 CET): объединение без дублей, только
-  // известные квесты каталога; пустой список поле не оставляет.
+  // П23QP232: недоставленные тосты достижения сливаются из алиасов поименно (контроль 09:19 CET): объединение без дублей, только известные квесты каталога; пустой список поле не оставляет.
   const mergePendingQP = (target, src) => {
     const cur = Array.isArray(target.questNotifyPending) ? target.questNotifyPending : [];
     const add = plain(src) && Array.isArray(src.questNotifyPending) ? src.questNotifyPending : [];
@@ -1184,10 +1184,7 @@ function accountQuestRecord(settings, accountId, create, region) {
   // усыновляют и не сливают, запись остаётся владельцу eu.
   const bareLegacyEuKC28 = regNorm === 'eu';
   const aliasKeysYU = Object.keys(settings.questsByAccount).filter((key) => {
-    // ПDH1129D15-ZL03: регистр региона и пробелы вокруг ключа/двоеточия —
-    // тот же владелец («123:EU», «123:eu », « 123 : eu»), не осиротевшая запись.
-    // ZDO04: алиасы ключей тем же каноном ID, что владелец: 0b/0o/0x,
-    // экспонента и 123.0 — та же запись, не осиротевшая.
+    // ПDH1129D15-ZL03: регистр региона и пробелы вокруг ключа/двоеточия — тот же владелец («123:EU», «123:eu », « 123 : eu»), не осиротевшая запись. ZDO04: алиасы ключей тем же каноном ID, что владелец: 0b/0o/0x, экспонента и 123.0 — та же запись, не осиротевшая.
     const m =
       /^\s*([+]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)|[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*(?::\s*(eu|na|asia|com)\s*)?$/i.exec(
         key,
@@ -1204,9 +1201,7 @@ function accountQuestRecord(settings, accountId, create, region) {
   let rec = plain(settings.questsByAccount[recKey]);
   const bare = bareLegacyEuKC28 ? plain(settings.questsByAccount[accId]) : null; // П28KC28-KN01
   if (!create) {
-    // ПDH1029D15-YL08: чтение без create settings не мутирует —
-    // миграция/слияние legacy только на записи; здесь read-only вид
-    // (обе записи слиты копиями, битые поля — пустые без затирания).
+    // ПDH1029D15-YL08: чтение без create settings не мутирует — миграция/слияние legacy только на записи; здесь read-only вид (обе записи слиты копиями, битые поля — пустые без затирания).
     const src = rec || bare || aliasRecsYU[0] || null;
     if (!src) return empty;
     let unlocked = {};
@@ -1216,8 +1211,7 @@ function accountQuestRecord(settings, accountId, create, region) {
     let observed = plain(src.observed) || {};
     let seeded = src.seeded === true;
     if (aliasRecsYU.length || (rec && bare)) {
-      // ПDH1059D15-YU03: read-only вид сливает все алиасы копиями,
-      // каноническая запись побеждает, observed — максимумом.
+      // ПDH1059D15-YU03: read-only вид сливает все алиасы копиями, каноническая запись побеждает, observed — максимумом.
       const mergedUnlocked = {};
       const mergedObserved = {};
       let mergedSeeded = false;
@@ -1256,8 +1250,7 @@ function accountQuestRecord(settings, accountId, create, region) {
     return { unlocked, observed: cleanObservedNJ(observed), seeded, accId, rec: src }; // ПDH1714D15-NJ02
   }
   if (!rec && bare) {
-    // Одноразовая миграция legacy: первый регион забирает запись,
-    // голый ключ уходит, другой регион её уже не увидит.
+    // Одноразовая миграция legacy: первый регион забирает запись, голый ключ уходит, другой регион её уже не увидит.
     rec = bare;
     try {
       settings.questsByAccount[recKey] = rec;
@@ -1266,9 +1259,7 @@ function accountQuestRecord(settings, accountId, create, region) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
     }
   } else if (rec && bare) {
-    // П25DA-RG03: обе записи сразу — голая не осиротевает и не
-    // усыновляется другим регионом позже: сливается в региональную
-    // (открытые квесты и observed максимумом), голый ключ уходит.
+    // П25DA-RG03: обе записи сразу — голая не осиротевает и не усыновляется другим регионом позже: сливается в региональную (открытые квесты и observed максимумом), голый ключ уходит.
     try {
       if (!plain(rec.unlocked)) rec.unlocked = {};
       if (!plain(rec.observed)) rec.observed = {};
@@ -1287,8 +1278,7 @@ function accountQuestRecord(settings, accountId, create, region) {
     }
   }
   if (!rec && aliasRecsYU.length) {
-    // ПDH1059D15-YU03: только алиасы с ведущими нулями — первая запись
-    // становится канонической, остальные сливаются ниже.
+    // ПDH1059D15-YU03: только алиасы с ведущими нулями — первая запись становится канонической, остальные сливаются ниже.
     rec = aliasRecsYU[0];
     try {
       settings.questsByAccount[recKey] = rec;
@@ -1319,9 +1309,7 @@ function accountQuestRecord(settings, accountId, create, region) {
   }
   if (!rec) {
     if (!create) return empty;
-    // П26DS-TA02: владелец legacy-зеркала — пара ID+регион; голый ID
-    // из старых версий — регион eu (исторический дефолт приложения),
-    // тот же ID другого региона зеркало не забирает и не расходует.
+    // П26DS-TA02: владелец legacy-зеркала — пара ID+регион; голый ID из старых версий — регион eu (исторический дефолт приложения), тот же ID другого региона зеркало не забирает и не расходует.
     const claimedRaw =
       typeof settings.questsLegacyClaimedBy === 'string'
         ? settings.questsLegacyClaimedBy.trim().toLowerCase()
@@ -1351,9 +1339,7 @@ function accountQuestRecord(settings, accountId, create, region) {
   } catch (_e) {
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
   }
-  // П27FI-WA07: запись обязана реально лежать в settings под своим
-  // ключом (замороженная карта/запись, неудавшаяся миграция legacy) —
-  // иначе открытия молча терялись бы и фанфары повторялись.
+  // П27FI-WA07: запись обязана реально лежать в settings под своим ключом (замороженная карта/запись, неудавшаяся миграция legacy) — иначе открытия молча терялись бы и фанфары повторялись.
   try {
     rec.observed = cleanObservedNJ(rec.observed); // ПDH1714D15-NJ02
     mergePendingQP(rec, null); // П23QP232 своя запись чистится тем же каноном

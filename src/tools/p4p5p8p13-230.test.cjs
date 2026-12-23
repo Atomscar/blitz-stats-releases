@@ -493,7 +493,8 @@ test('main: wiring подключён, новые модули в build.files, �
   ]) {
     assert.ok(pkg.build.files.includes(name), name + ' в build.files');
   }
-  assert.equal(pkg.version, '2.3.3');
+  // Единый источник версии: первая запись changelog.json, не число.
+  assert.equal(pkg.version, JSON.parse(read('changelog.json'))[0].version);
   const preload = read('preload.js');
   assert.ok(preload.includes('battleCardPng'));
 });

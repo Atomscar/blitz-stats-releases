@@ -19,7 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Source = require('./replay-source230.js');
-const { scrubErr } = require('./diagnostics-core2.js'); // Ф38-A дедуп, Ф39-A дом канона
+const { scrubErr } = require('./diagnostics-core2.js'); // Ф39-A канон дедупа Ф38
 const { cleanStreamValue } = require('./replay-parser-core3.js'); // П28MU28-MU01
 // fillStreams подгружается лениво в refillPendingStreams: модуль
 // лёгкий и require-ится в main при старте, а пул воркеров/парсер
@@ -52,7 +52,6 @@ const canonIdZDL = (v) =>
           ? null
           : v.trim().replace(/^0+(?=\d)/, '')
         : null; /* DH1334D16-ZDL04 arena/account: ведущие нули и тип — один id */
-// JG12/JG16-230: ошибка fill/скана в результат/лог — только scrub+cap.
 function safeGet(o, k) {
   try {
     return o == null ? undefined : o[k];

@@ -33,7 +33,7 @@ test('downloadAndInstallUpdate: in-flight guard ставится синхрон�
 test('кнопки обновления дизейблятся и переживают перерисовку через общий флаг', () => {
   assert.match(renderer, /let updateDownloadInFlight = false;/);
   assert.equal(
-    (renderer.match(/updateDownloadInFlight\?' aria-disabled="true"':''/g) || []).length,
+    (renderer.match(/updateDownloadInFlight\?' aria-disabled=\"true\"':''/g) || []).length,
     3,
   ); // DH1649-KY01 aria-disabled без потери фокуса
   assert.equal((renderer.match(/updateDownloadInFlight=true;/g) || []).length, 3);

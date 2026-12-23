@@ -50,7 +50,9 @@ test('главное окно: reduced-motion живьём, шапка не дв
   assert.ok(fx.includes("reducedMq.addEventListener('change'"));
   assert.ok(fx.includes('if (!isEnabled()) return;'));
   // Огонь «Наверх» проверяет mq в каждом кадре, не только при инициализации.
-  assert.ok(index.includes('if(fireMq.matches){'));
+  // 2.3.4: код огня вынесен в renderer/to-top-fire232.js, статика за кодом.
+  const fire = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'to-top-fire232.js'), 'utf8');
+  assert.ok(fire.includes('if (fireMq.matches) {'));
   // Стабильная шапка: кнопки не сжимаются, отсчёт фиксированной ширины.
   assert.ok(index.includes('header .btn{flex:none}'));
   assert.ok(index.includes('#cd{display:inline-block;min-width:52px'));

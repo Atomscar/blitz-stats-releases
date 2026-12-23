@@ -22,6 +22,7 @@ const { trustedSystemRoot } = require('../system-root232.js'); // П22SYS232
 const path = require('node:path');
 const crypto = require('node:crypto');
 const https = require('node:https');
+const { pipeline } = require('node:stream/promises');
 const { spawnSync } = require('node:child_process');
 
 const GATE_TOOLS = {
@@ -93,9 +94,13 @@ function download(url, dest, redirects) {
           return;
         }
         const out = fs.createWriteStream(dest);
-        res.pipe(out);
-        out.on('finish', () => out.close(resolve));
-        out.on('error', reject);
+        // QC 12:04 класс ожиданий потоков: pipe не пробрасывает
+        // обрыв ответа в ожидание finish — pipeline отклоняется
+        // поименно по ошибке/преждевременному закрытию обоих концов.
+        pipeline(res, out).then(() => {
+          if (out.closed) resolve();
+          else out.once('close', resolve);
+        }, reject);
       })
       .on('error', reject);
   });
@@ -398,6 +403,7 @@ if (require.main === module) {
 
 module.exports = {
   GATE_TOOLS,
+  download,
   binaryPath,
   checkBinary,
   toolsRoot,

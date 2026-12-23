@@ -1,9 +1,7 @@
-// Blitz Stats 2.3.0 — авто-скриншоты: чистое ядро (без Electron). Владелец одобрил 11 Dec 2026: приложение само снимает экран результатов боя для OCR сессии и диагностический снимок своего окна. Здесь только решения и политика приватности; захват и запись
-// делает section-a13-main.js / main.js через инжектированные deps.  Приватность: кадр боя никуда не отправляется и удаляется после OCR; диагностический снимок — только окно самого приложения, хранится локально с лимитом количества и сроком, в отчёт прикладывается
+// Blitz Stats 2.3.0 — авто-скриншоты: чистое ядро (без Electron).…
+// делает section-a13-main.js / main.js через инжектированные deps.…
 // только при включённой отправке отчётов и подтверждённом возрасте.
 
-const { hideLabelledZJR230 } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп hideLabelled
-const { OCR_MIXED_FOLD } = require('./ocr-consensus230.js'); // Ф38-A дедуп OCR fold
 const GAME_WINDOW_TITLES = ['world of tanks blitz', 'wot blitz', 'wotblitz', 'tanks blitz'];
 // Своё окно и чужие приложения окном игры не считаются никогда.
 const OWN_WINDOW_TITLES = ['blitz stats'];
@@ -19,9 +17,7 @@ const OWN_WINDOW_TITLES = ['blitz stats'];
 const OCR_CAPTURE_MAX_WIDTH = 1920;
 const OCR_CAPTURE_MAX_HEIGHT = 1200;
 const OCR_PROBE_WIDTH = 960;
-// Размер захвата для дисплея: native с scaleFactor, но не выше капа
-// и с сохранением пропорций (thumbnailSize Electron масштабирует сам).
-// JU17-230: бросающие getter'ы/toString входа — пустое значение, не throw.
+// Размер захвата для дисплея: native с scaleFactor, но не выше капа и с сохранением пропорций (thumbnailSize Electron масштабирует сам). JU17-230: бросающие getter'ы/toString входа — пустое значение, не throw.
 function safeGet(o, k) {
   try {
     return o == null ? undefined : o[k];
@@ -41,8 +37,7 @@ function epochMs(v) {
   return typeof v === 'number' && Number.isFinite(v) && v >= 1e9 && v < 1e11 ? v * 1000 : v;
 }
 function captureSizeFor(width, height, scaleFactor) {
-  // JU12-230: огромные входы капится ДО умножения: 1e308*1e308 давало
-  // Infinity/NaN вместо размера в капах 1920x1200.
+  // JU12-230: огромные входы капится ДО умножения: 1e308*1e308 давало Infinity/NaN вместо размера в капах 1920x1200.
   const sf = Number.isFinite(scaleFactor) && scaleFactor > 0 ? Math.min(scaleFactor, 16) : 1;
   const w =
     Number.isFinite(width) && width > 0
@@ -53,8 +48,7 @@ function captureSizeFor(width, height, scaleFactor) {
       ? Math.round(Math.min(height, 10000000) * sf)
       : OCR_CAPTURE_MAX_HEIGHT;
   const k = Math.min(1, OCR_CAPTURE_MAX_WIDTH / w, OCR_CAPTURE_MAX_HEIGHT / h);
-  // KJ-230 (KJ21): крайний aspect не даёт 1px сторону (дисторсия в
-  // полоску): минимум 16px по каждой стороне внутри капов.
+  // KJ-230 (KJ21): крайний aspect не даёт 1px сторону (дисторсия в полоску): минимум 16px по каждой стороне внутри капов.
   return {
     width: Math.min(OCR_CAPTURE_MAX_WIDTH, Math.max(16, Math.round(w * k))),
     height: Math.min(OCR_CAPTURE_MAX_HEIGHT, Math.max(16, Math.round(h * k))),
@@ -64,8 +58,7 @@ function captureSizeFor(width, height, scaleFactor) {
 // («победа» в чате боя) full OCR не запускает; боевой HUD маркеров
 // не содержит. Промах probe страхует статичный кадр в a13-main.
 const PROBE_MARKERS = [
-  // DH0644-VK01: исход на языках интерфейса игры de/fr/es/pl/tr/cs/pt
-  // (+ формы без диакритики: eng-пак OCR диакритику роняет).
+  // DH0644-VK01: исход на языках интерфейса игры de/fr/es/pl/tr/cs/pt (+ формы без диакритики: eng-пак OCR диакритику роняет).
   /(?<![\p{L}])(?:побед|поражени|victory|defeat|перемог|поразк|нічи|ничь|\bdraw\b|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria|sconfitta|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|unentschieden|match nul|égalité|egalite|empate|remis|beraberlik|remíza|remiza|pareggio)/iu,
   /(?<![\p{L}])(?:урон|damage|шкод|schaden|dégâts|degats|daño|dano|obrażenia|obrazenia|hasar|poškození|poskozeni|danos|danno)/iu,
   /(?<![\p{L}])(?:опыт|experience|досвід|erfahrung|expérience|experiencia|doświadczenie|doswiadczenie|deneyim|zkušenosti|zkusenosti|experiência|esperienza)/iu,
@@ -74,11 +67,24 @@ const PROBE_MARKERS = [
   /(?<![\p{L}])(?:медал|награды|medals|awards|мастер|medaillen|auszeichnungen|médailles|medallas|medale|nagrody|madalya|medaile|medalhas|medaglie)/iu,
   /(?<![\p{L}])(?:результат|battle results|gefechtsergebnisse|résultats|resultats|resultados|wyniki|sonuçları|sonuclari|výsledky|vysledky|risultati)/iu,
 ];
-// HP1339-03-230: probe видит экран с латинскими гомоглифами внутри
-// кириллических слов («Пoбеда Урoн Oпыт»), как парсер section-a.
+// HP1339-03-230: probe видит экран с латинскими гомоглифами внутри кириллических слов («Пoбеда Урoн Oпыт»), как парсер section-a.
+const OCR_MIXED_FOLD = {
+  a: 'а',
+  b: 'в',
+  c: 'с',
+  e: 'е',
+  h: 'н',
+  k: 'к',
+  m: 'м',
+  n: 'и',
+  o: 'о',
+  p: 'р',
+  t: 'т',
+  x: 'х',
+  y: 'у',
+};
 function foldMixedOcrWords(s) {
-  // DH1814-MQ05: 0 вместо о в подписях («П0беда Ур0н 0пыт») — probe
-  // видит тот же экран, что парсер; числа не трогаются.
+  // DH1814-MQ05: 0 вместо о в подписях («П0беда Ур0н 0пыт») — probe видит тот же экран, что парсер; числа не трогаются.
   const zeroAsO = String(s)
     .replace(/[\uFF01-\uFF5E]/g, (ch) =>
       String.fromCharCode(ch.charCodeAt(0) - 0xfee0),
@@ -91,9 +97,7 @@ function foldMixedOcrWords(s) {
       : w,
   );
 }
-// П28KH28-KP09: отрицание исхода («Победы нет», «не победа», «no
-// victory») — не маркер исхода probe, как в парсере MQ04; настоящий
-// экран результатов («Победа. Урон…») цел.
+// П28KH28-KP09: отрицание исхода («Победы нет», «не победа», «no victory») — не маркер исхода probe, как в парсере MQ04; настоящий экран результатов («Победа. Урон…») цел.
 function stripNegatedOutcome(s) {
   const out =
     '(?:побед|поражени|victory|defeat|перемог|поразк|нічи|ничь|draw|sieg|victoire|victoria|zwycięstwo|zwyciestwo|zafer|vítězství|vitezstvi|vitória|vitoria|vittoria|sconfitta|niederlage|défaite|defaite|derrota|porażka|porazka|yenilgi|mağlubiyet|maglubiyet|porážka|unentschieden|match nul|égalité|egalite|empate|remis|beraberlik|remíza|remiza|pareggio)\\p{L}*';
@@ -170,8 +174,7 @@ function stripNegatedOutcome(s) {
     .replace(new RegExp('(?<![\\p{L}])(?:возможн\\p{L}*|вероятн\\p{L}*|можлив\\p{L}*|ймовірн\\p{L}*|possible|probable|almost|почти|майже|может\\s+быть|може\\s+бути|наверное|maybe|perhaps|possibly|шанс\\p{L}*\\s+на|chance\\s+of)\\s+' + out, 'giu'), ' ') /* DH1334D16-ZDL06 модальная гипотетика перед исходом */
     .replace(new RegExp(out + '\\s+(?:будет|будут|буде|будуть|станет|станут|стане|стануть|will\\s+be|would\\s+be)(?![\\p{L}])', 'giu'), ' ') /* DH2319D16-ZKI02 будущее после исхода — паритет с парсером */
     .replace(new RegExp('(?<![\\p{L}])(?:завтра|послезавтра|потом|позже|вчера|позавчера|tomorrow|yesterday|later|завтрашн\\p{L}*|вчерашн\\p{L}*)\\s+' + out, 'giu'), ' ') /* DH2319D16-ZKI02 время перед исходом — паритет с парсером */
-    // ПDH0109D17-ZLP04/ZLP05: чужая победа и «победа не за горами» —
-    // не маркер исхода probe, паритет с парсером/детектором.
+    // ПDH0109D17-ZLP04/ZLP05: чужая победа и «победа не за горами» — не маркер исхода probe, паритет с парсером/детектором.
     .replace(new RegExp('(?<![\\p{L}])(?:чуж\\p{L}*|вражеск\\p{L}*|ворож\\p{L}*|противник\\p{L}*|враг\\p{L}*|соперник\\p{L}*|enemy|opponent|their|их|їх)(?:\'s)?\\s+' + out, 'giu'), ' ')
     .replace(new RegExp(out + '\\s+(?:чуж\\p{L}*|вражеск\\p{L}*|противник\\p{L}*|враг\\p{L}*|соперник\\p{L}*|enemy|opponent)(?![\\p{L}])', 'giu'), ' ')
     .replace(new RegExp(out + '\\s+(?:(?:уже|вже|совсем|is|are|was|were)\\s+)?(?:не\\s+за\\s+горами|not\\s+far(?:\\s+away)?|around\\s+the\\s+corner|on\\s+the\\s+horizon|within\\s+reach|in\\s+sight)(?![\\p{L}])', 'giu'), ' ')
@@ -185,9 +188,7 @@ function probeMarkerScore(text) {
   return score;
 }
 function probeLooksLikeResult(text) {
-  // П26DX-230 (TL09): нужен маркер исхода и не меньше трёх групп —
-  // ангар («Мастер. Урон. Опыт») и чат («победа близко, урон») не результат.
-  // ПDH0109D17-ZLP12: один проход по капированному входу, не два.
+  // П26DX-230 (TL09): нужен маркер исхода и не меньше трёх групп — ангар («Мастер. Урон.…
   const s = stripNegatedOutcome(foldMixedOcrWords(safeText(text).slice(0, 20000)));
   if (!PROBE_MARKERS[0].test(s)) return false;
   let score = 0;
@@ -218,8 +219,7 @@ function isGameWindowName(name) {
   const n = variants[0];
   if (!n && !variants[1]) return false;
   if (OWN_WINDOW_TITLES.some((t) => variants.some((v) => v.includes(t)))) return false;
-  // KJ-230 (KJ13): совпадение по границе слова — «Blitzkrieg» не игра:
-  // соседние символы совпадения не буквы/цифры.
+  // KJ-230 (KJ13): совпадение по границе слова — «Blitzkrieg» не игра: соседние символы совпадения не буквы/цифры.
   return variants.some((n) =>
     GAME_WINDOW_TITLES.some((t) => {
       for (let i = n.indexOf(t); i >= 0; i = n.indexOf(t, i + 1)) {
@@ -231,15 +231,13 @@ function isGameWindowName(name) {
     }),
   );
 }
-// IO01-230: вкладка браузера/видео с названием игры — не окно игры:
-// точный заголовок важнее substring, известные чужие суффиксы отсекаем.
+// IO01-230: вкладка браузера/видео с названием игры — не окно игры: точный заголовок важнее substring, известные чужие суффиксы отсекаем.
 // biome-ignore format: компактная таблица (лимит модуля)
 const FOREIGN_TITLE_MARKERS = [
   'youtube', 'google chrome', 'mozilla firefox', 'microsoft edge',
   'opera', 'brave', 'safari', 'twitch',
   'discord', 'telegram',
-  // JU11-230: статья/поиск/соцсеть с названием игры — не окно игры,
-  // даже если рядом лежит настоящее «World of Tanks Blitz (EU)».
+  // JU11-230: статья/поиск/соцсеть с названием игры — не окно игры, даже если рядом лежит настоящее «World of Tanks Blitz (EU)».
   'wikipedia', 'wiki', 'google', 'bing',
   'duckduckgo', 'yandex', 'reddit', 'facebook',
   'vk.com', 'steam',
@@ -260,21 +258,18 @@ const FOREIGN_TITLE_MARKERS = [
   'streaming', 'livestream', 'live stream',
   // DH1709-LL02: голые EN-формы чужих окон (точный заголовок игры побеждает раньше).
   'stream', 'review', 'gameplay', 'highlights',
-  // П25BU-NV08: чужие приложения с названием игры в заголовке — не
-  // окно игры (блокнот/проводник/офис/просмотрщики на языках UI).
+  // П25BU-NV08: чужие приложения с названием игры в заголовке — не окно игры (блокнот/проводник/офис/просмотрщики на языках UI).
   'notepad', 'блокнот', 'file explorer', 'проводник',
   'explorer', 'microsoft word', 'microsoft excel', 'microsoft powerpoint',
   'libreoffice', 'wordpad', 'ms paint', 'paint',
   'outlook', 'thunderbird', 'visual studio code', 'vs code',
   'vlc', 'media player', 'acrobat', 'obs studio',
   'фото', 'фотографії', 'калькулятор', 'calculator',
-  // ПDH0109D17-ZLP11: фан-страница/фан-клуб/неофициальное сообщество
-  // с названием игры — чужое окно браузера, не окно игры.
+  // ПDH0109D17-ZLP11: фан-страница/фан-клуб/неофициальное сообщество с названием игры — чужое окно браузера, не окно игры.
   'fan page', 'fanpage', 'fan club', 'fan community', 'fan-made',
   'fan made', 'fan', 'unofficial',
   'фан-страница', 'фан страница', 'фан-группа', 'фан группа',
-  // DH0224D17-ZMD05: официальные/аккаунтные страницы браузера с
-  // названием игры — чужое окно (приватность кадра), не окно игры.
+  // DH0224D17-ZMD05: официальные/аккаунтные страницы браузера с названием игры — чужое окно (приватность кадра), не окно игры.
   'официальный сайт', 'официальный', 'сайт', 'магазин', 'личный кабинет',
   'статистика игрока', 'статистика', 'аккаунт', 'профиль', 'кабинет',
   'official site', 'official website', 'official', 'website', 'store',
@@ -286,9 +281,7 @@ const FOREIGN_TITLE_MARKERS = [
   'фанатское', 'фанатские', 'неофициальный', 'неофициальная',
   'неофициальное', 'неофициальные', 'неофіційна', 'неофіційний',
 ];
-// Окно игры предпочтительнее всего экрана: личные окна, уведомления
-// и секреты на рабочем столе в кадр не попадают. Нет окна игры —
-// null, вызывающий честно решает про экран монитора игры.
+// Окно игры предпочтительнее всего экрана: личные окна…
 function hasForeignTitleMarker(name) {
   return FOREIGN_TITLE_MARKERS.some((m) => {
     let from = 0;
@@ -303,9 +296,7 @@ function hasForeignTitleMarker(name) {
   });
 } // ПDH0426D16-UZ08 маркер чужого окна — слово, а не подстрока ника
 function pickGameWindowSource(sources) {
-  // П29PV29-PV18: имя/размер источника снимаются один раз в снимок и
-  // сверяются повторным чтением: flip-геттер (первый раз игра, потом
-  // своё окно) источник отклоняет, своё окно игрой не выбирается.
+  // П29PV29-PV18: имя/размер источника снимаются один раз в снимок и сверяются повторным чтени…
   const list = [];
   const total = Array.isArray(sources) ? Math.min(safeGet(sources, 'length') || 0, 1000) : 0;
   for (let i = 0; i < total; i++) {
@@ -345,9 +336,7 @@ function pickGameWindowSource(sources) {
       .sort((a, b) => b.e.area - a.e.area || a.i - b.i)
       .map((x) => x.e);
   const exact = byArea(candidates.filter((e) => GAME_WINDOW_TITLES.includes(e.name)));
-  // П28KV28-KX08: точный заголовок игры с суффиксом Steam («World of
-  // Tanks Blitz - Steam») — окно игры из Steam, а не страница Steam;
-  // прочие заголовки со steam по-прежнему чужие (FOREIGN_TITLE_MARKERS).
+  // П28KV28-KX08: точный заголовок игры с суффиксом Steam («World of Tanks Blitz - Steam») — окно игры из Steam, а не страница Steam; прочие заголовки со steam по-прежнему чужие (FOREIGN_TITLE_MARKERS).
   const steamGameTitle = (name) =>
     GAME_WINDOW_TITLES.some(
       (t) => name === t + ' - steam' || name === t + ' (steam)' || name === t + ' — steam',
@@ -355,10 +344,7 @@ function pickGameWindowSource(sources) {
   const clean = byArea(
     candidates.filter((e) => steamGameTitle(e.name) || !hasForeignTitleMarker(e.name)),
   );
-  // DH0644-VK07 (остаток IO01): точный заголовок малого окна (лаунчер/
-  // страница 800x600) не перекрывает clean-окно игры заметно большей
-  // площади (1920x1080 с суффиксом региона); при сравнимой площади
-  // точный заголовок по-прежнему важнее.
+  // DH0644-VK07 (остаток IO01): точный заголовок малого окна (лаунчер/ страница 800x600) не пе…
   if (exact.length && clean.length) {
     const exactArea = exact[0].area || 0;
     const cleanArea = clean[0].area || 0;
@@ -368,10 +354,7 @@ function pickGameWindowSource(sources) {
   return (exact[0] || clean[0])?.s || null;
 }
 
-// Качество кадра по bitmap (BGRA): пустой/чёрный/однотонный кадр —
-// честный отказ до OCR, а не выдуманные цифры из шума. Сэмпл по
-// кадру: полноэкранный хэш уже делает frameSignature, здесь только
-// статистика яркости.
+// Качество кадра по bitmap (BGRA): пустой/чёрный/однотонный кадр — честный отказ до OCR…
 function frameQuality(bitmap) {
   try {
     return frameQualityInner230(bitmap);
@@ -408,9 +391,7 @@ function frameQualityInner230(bitmap) {
       unknown: true,
     }; /* ПDH0959D16-ZAL06 малый DataView — unknown, как малый bitmap */
   const pixels = Math.floor(bytes.length / 4);
-  // KJ-230 (KJ14): стратифицированный сэмпл ~8192 точек по всему кадру:
-  // фиксированный чётный шаг попадал только в тёмные пиксели шахматки
-  // и называл живой кадр black-frame.
+  // KJ-230 (KJ14): стратифицированный сэмпл ~8192 точек по всему кадру: фиксированный чётный шаг попадал только в тёмные пиксели шахматки и называл живой кадр black-frame.
   const samples = Math.min(pixels, 8192);
   let sum = 0;
   let sumSq = 0;
@@ -448,9 +429,7 @@ function frameQualityInner230(bitmap) {
       reason: 'transparent-frame',
       message: 'Кадр прозрачный — экрана результатов на нём нет.',
     };
-  // IO05-230: тёмный кадр с ярким текстом (mean<2, но bright>0 и
-  // высокая дисперсия) — не чёрный; чёрный определяет отсутствие
-  // ярких пикселей, а не среднее само по себе.
+  // IO05-230: тёмный кадр с ярким текстом (mean<2, но bright>0 и высокая дисперсия) — не чёрный; чёрный определяет отсутствие ярких пикселей, а не среднее само по себе.
   if (bright === 0)
     return {
       ok: false,
@@ -466,9 +445,7 @@ function frameQualityInner230(bitmap) {
   return { ok: true, mean: Math.round(mean), variance: Math.round(variance) };
 }
 
-// Согласие: мастер-тумблер скриншотов. Выключено — ноль захватов,
-// включая диагностический снимок по кнопке (кнопка честно скажет,
-// что включить). Отправка в отчёт — отдельное согласие.
+// Согласие: мастер-тумблер скриншотов. Выключено — ноль захватов…
 function screenshotConsent(settings) {
   return isObj(settings) && safeGet(settings, 'ocrResultPopup') === true;
 }
@@ -480,21 +457,17 @@ function diagAttachAllowed(settings) {
   );
 }
 
-// Ретеншн диагностических снимков: только наши файлы, старше TTL и
-// сверх лимита количества — на удаление. Возвращает имена к удалению.
+// Ретеншн диагностических снимков: только наши файлы, старше TTL и сверх лимита количества — на удаление. Возвращает имена к удалению.
 function diagShotsToPrune(names, nowMs) {
   const nowRaw = epochMs(nowMs);
   const now = Number.isFinite(nowRaw) && nowRaw > 0 ? nowRaw : Date.now();
-  // DH2249-AM09: потоковый скан всех имён без слепого среза 10000:
-  // в памяти только newest DIAG_SHOT_MAX_FILES легитимных, остальные
-  // (будущие/просроченные/вытесненные) сразу в список удаления.
+  // DH2249-AM09: потоковый скан всех имён без слепого среза 10000: в памяти только newest DIAG_SHOT_MAX_FILES легитимных, остальные (будущие/просроченные/вытесненные) сразу в список удаления.
   const seenNames = new Set();
   const keep = []; // newest-first, не больше DIAG_SHOT_MAX_FILES
   const prune = [];
   for (const name of Array.isArray(names) ? names : []) {
     const text = safeText(name);
-    // DH1534-JF07: tmp-сироты прерванной записи тоже в prune: старше
-    // 10 минут (живая запись не трогается) или из будущего — удалить.
+    // DH1534-JF07: tmp-сироты прерванной записи тоже в prune: старше 10 минут (живая запись не трогается) или из будущего — удалить.
     const tm = /^diag-shot-(\d{10,16})\.png\.tmp-\d+-[a-z0-9]+$/i.exec(text);
     if (tm) {
       const tat = epochMs(Number(tm[1]));
@@ -502,8 +475,7 @@ function diagShotsToPrune(names, nowMs) {
       continue;
     }
     const m = DIAG_SHOT_RE.exec(text);
-    // П25CT-QJ05: регистровый дубль — реальный файл ротации с тем же
-    // возрастом, а не невидимый; дедуп только точного имени.
+    // П25CT-QJ05: регистровый дубль — реальный файл ротации с тем же возрастом, а не невидимый; дедуп только точного имени.
     if (!m || seenNames.has(text)) continue;
     seenNames.add(text);
     const at = epochMs(Number(m[1]));
@@ -520,12 +492,9 @@ function diagShotsToPrune(names, nowMs) {
 }
 let lastDiagShotMs = 0;
 function diagShotName(nowMs) {
-  // IO09-230: два снимка в одну миллисекунду не перезаписывают друг
-  // друга — монотонный штамп в том же формате имени (prune-парсер цел).
+  // IO09-230: два снимка в одну миллисекунду не перезаписывают друг друга — монотонный штамп в том же формате имени (prune-парсер цел).
   let now = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(epochMs(nowMs)) : Date.now();
-  // JU15-230: штамп из далёкого будущего не отравляет монотонность:
-  // следующий настоящий снимок не уезжает в год 2286 навсегда.
-  // KJ-230 (KJ17): и +59 с не отравляет — допуск будущего только 1 с.
+  // JU15-230: штамп из далёкого будущего не отравляет монотонность: следующий настоящий снимок не уезжает в год 2286 навсегда. KJ-230 (KJ17): и +59 с не отравляет — допуск будущего только 1 с.
   if (now > Date.now() + 1000) now = Date.now();
   if (now <= lastDiagShotMs) now = lastDiagShotMs + 1;
   lastDiagShotMs = now;
@@ -535,9 +504,7 @@ function diagShotSizeOk(bytes) {
   return Number.isFinite(bytes) && bytes > 0 && bytes <= DIAG_SHOT_MAX_BYTES;
 }
 
-// Секрет в кадре/OCR-тексте не уходит в статус, лог и отчёт: статус
-// скриншотов собирается только из фиксированных полей, а любой
-// свободный текст перед показом проходит эту чистку.
+// Секрет в кадре/OCR-тексте не уходит в статус…
 /* DH2226D16-ZJR01..ZJR06: подписи, которые объектная форма и клиентский
    scrub уже скрывали, а текстовая/серверная — нет: webhook/hookUrl и
    privateKeyPem любым разделителем (включая пробел), ssid/wifiSsid,
@@ -545,6 +512,43 @@ function diagShotSizeOk(bytes) {
    Digest-поля response/cnonce/opaque и пунктуационные разделители
    ~/# у подписей секретов. Статусное слово после подписи — проза
    диагностики, сохраняется. Паритет exe+web+воркер приёмника. */
+function hideLabelledZJR230(out) {
+  const statusZJR =
+    /^(?:unknown|missing|none|null|empty|error|errors|failed|failure|invalid|required|expired|declined|accepted|rejected|locked|blocked|active|inactive|valid|correct|wrong|changed|saved|stored|entered|shown|visible|hidden|enabled|disabled|received|sent|done|complete|completed|pending|timeout|ok|true|false|yes|no|неизвестно|неизвестен|неизвестна|отсутствует|пусто|пустой|ошибка|ошибки|неверн\p{L}*|ист[её]к\p{L}*|скрыто)$/iu;
+  const keepZJR = (v) =>
+    statusZJR.test(
+      String(v)
+        .replace(/^["']/, '')
+        .split(/[\s"']+/)[0]
+        .replace(/[.,;]+$/, ''),
+    );
+  const hideZJR = (m, label, sep, v) => (keepZJR(v) ? m : label + sep + '[скрыто]');
+  return out
+    .replace(
+      /(?<![A-Za-z0-9_-])((?:seed|mnemonic|recovery)[-_ ]?phrase|mnemonic)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|redacted|not\b|no\b|missing\b|empty\b))([^\r\n;]+)/gi,
+      hideZJR,
+    ) /* DH2306D16-ZKD01 фраза целиком, не первое слово */
+    .replace(
+      /(?<![A-Za-z0-9_-])((?:[A-Za-z][A-Za-z0-9_-]{0,32}[-_]?)?(?:latitude|longitude)(?:[-_]?(?:deg(?:rees)?|rad|value))?|gps[-_]?(?:lat|lon|lng)|(?:lat|lon|lng)[-_]?(?:deg(?:rees)?|rad))(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}(?:[.,]\d+)?/gi,
+      '$1$2[скрыто]',
+    )
+    .replace(
+      /(?<![A-Za-z0-9_-])(gps)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}[.,]\d+\s*[,; ]\s*-?\d{1,3}[.,]\d+/gi,
+      '$1$2[скрыто]',
+    )
+    .replace(
+      /(?<![A-Za-z0-9_-])((?:home|residential|postal|street|mailing)[-_ ]?address)(["']?\s*(?:[:=]|->|=>)\s*)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\r\n;]+)/gi,
+      hideZJR,
+    )
+    .replace(
+      /(?<![A-Za-z0-9_-])((?:wg|wargaming|ssh)[-_ ]?key|seed[-_ ]?phrase|mnemonic(?:[-_ ]?phrase)?|recovery[-_ ]?phrase|webhook(?:[-_ ]?(?:url|uri|endpoint))?|hook[-_ ]?(?:url|uri|endpoint)|private[-_ ]?key[-_ ]?pem|(?:(?:wifi|wlan|wireless)[-_ ]?)?ssid(?:[-_ ]?name)?|(?:home|residential|postal|street|mailing)[-_ ]?address|birth[-_ ]?date|date[-_ ]?of[-_ ]?birth|dob|response|cnonce|opaque)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
+      hideZJR,
+    )
+    .replace(
+      /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|csrf|hmac|webhook|authorization|licen[cs]e(?:[-_]?key)?|response|cnonce|opaque|nonce)[A-Za-z0-9_-]{0,64})(["']?\s*[~#]\s*)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
+      hideZJR,
+    );
+}
 function scrubScreenshotText(text) {
   // CI01/CI03-230: юникод-пробелы нормализуются, как в основном scrub.
   let s = safeText(text)
@@ -553,14 +557,12 @@ function scrubScreenshotText(text) {
     .replace(/%3d/gi, '=')
     .replace(/%3a/gi, ':')
     .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]/g, ' ')
-    // П29PV29-PV19: невидимки/bidi внутри подписи (pass<U+202E>word,
-    // tok<U+2060>en) срезаются, как в основном скрабе.
+    // П29PV29-PV19: невидимки/bidi внутри подписи (pass<U+202E>word, tok<U+2060>en) срезаются, как в основном скрабе.
     .replace(
       /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]|\u{e0001}|[\u{e0020}-\u{e007f}]/gu,
       '',
     );
-  // DH1009-EN07: гомоглиф в латинском имени (tоken) — к латинице.
-  // П29PV29-PV19: греческие гомоглифы (tοken) — тот же класс.
+  // DH1009-EN07: гомоглиф в латинском имени (tоken) — к латинице. П29PV29-PV19: греческие гомоглифы (tοken) — тот же класс.
   const homoglyphs = {
     а: 'a',
     е: 'e',
@@ -702,8 +704,7 @@ function scrubScreenshotText(text) {
     .replace(/(?<![\p{L}])(пароль|пассфраза|секрет|password|passphrase|passwd)((?:\s+(?:от|для|доступа|активации|лицензии|пользователя|аккаунта|игрока|входа|сети|почты|приложения|доступу|активації|ліцензії|акаунта|гравця)){0,2})(\s+)(?!(?:неверн\p{L}*|не|нет|ні|немає|без|отсутству\p{L}*|відсутн\p{L}*|пуст\p{L}*|указан\p{L}*|задан\p{L}*|требуется|нужен|нужна|нужно|ист[её]к\p{L}*|новый|старый|текущий|правильный|сильный|слабый|короткий|длинный|хороший|плохой|действителен|активен|личный|уникальный|случайный|временный|постоянный|безопасный|надёжный|надежный|скрыт|виден|изменён|изменен|сброшен|сохранён|сохранен|введён|введен|известен|неизвестен|required|needed|invalid|missing|expired|empty|wrong|incorrect|not|no|never|unknown|hidden|скрыто|redacted|count|counts|total|length|size|timeout|status|type|method|policy|enabled|disabled|active|inactive|valid|correct|accepted|rejected|locked|blocked|changed|reset|saved|stored|entered|shown|visible|strong|weak|short|long|new|old|current|same|different|good|bad|safe|secure|private|public|personal|unique|random|temporary|permanent|here|there|this|that|true|false|yes|от|для|доступа|активации|лицензии|пользователя|аккаунта|игрока|входа|сети|почты|приложения|доступу|активації|ліцензії|акаунта|гравця|танка|ошибки|это|is|к|до|у|в|на|от|для|по|с|за|из|о|об)(?![\p{L}\d]))[^\r\n,;|&]+/giu, '$1$2$3[скрыто]')
     .replace(/(?<![\p{L}])(логин|токен|ключ|login|username|token)((?:\s+(?:от|для|доступа|активации|лицензии|пользователя|аккаунта|игрока|входа|сети|почты|приложения|доступу|активації|ліцензії|акаунта|гравця|wg|wargaming|api|ssh)){0,2})(\s+(?:это|is)\s+|\s*[:=]\s*|\s+)(?!(?:неверн\p{L}*|не|нет|ні|немає|без|отсутству\p{L}*|відсутн\p{L}*|пуст\p{L}*|указан\p{L}*|задан\p{L}*|требуется|нужен|нужна|нужно|ист[её]к\p{L}*|новый|старый|текущий|правильный|сильный|слабый|короткий|длинный|хороший|плохой|действителен|активен|личный|уникальный|случайный|временный|постоянный|безопасный|надёжный|надежный|скрыт|виден|изменён|изменен|сброшен|сохранён|сохранен|введён|введен|известен|неизвестен|required|needed|invalid|missing|expired|empty|wrong|incorrect|not|no|never|unknown|hidden|скрыто|redacted|count|counts|total|length|size|timeout|status|type|method|policy|enabled|disabled|active|inactive|valid|correct|accepted|rejected|locked|blocked|changed|reset|saved|stored|entered|shown|visible|strong|weak|short|long|new|old|current|same|different|good|bad|safe|secure|private|public|personal|unique|random|temporary|permanent|here|there|this|that|true|false|yes|от|для|доступа|активации|лицензии|пользователя|аккаунта|игрока|входа|сети|почты|приложения|доступу|активації|ліцензії|акаунта|гравця|танка|ошибки|это|is|к|до|у|в|на|от|для|по|с|за|из|о|об)(?![\p{L}\d]))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/giu, '$1$2$3[скрыто]')
     .replace(/(?<![A-Za-z0-9_-])(api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|passwd|passphrase|private[_-]?key|credential|auth|cookie|session|bearer|jwt|licen[cs]e(?:[_-]?key)?|pin|otp)(\s*[:=]\s*)(?!(?:неверн\p{L}*|не|нет|ні|немає|без|отсутству\p{L}*|відсутн\p{L}*|пуст\p{L}*|указан\p{L}*|задан\p{L}*|требуется|нужен|нужна|нужно|ист[её]к\p{L}*|новый|старый|текущий|правильный|сильный|слабый|короткий|длинный|хороший|плохой|действителен|активен|личный|уникальный|случайный|временный|постоянный|безопасный|надёжный|надежный|скрыт|виден|изменён|изменен|сброшен|сохранён|сохранен|введён|введен|известен|неизвестен|required|needed|invalid|missing|expired|empty|wrong|incorrect|not|no|never|unknown|hidden|скрыто|redacted|count|counts|total|length|size|timeout|status|type|method|policy|enabled|disabled|active|inactive|valid|correct|accepted|rejected|locked|blocked|changed|reset|saved|stored|entered|shown|visible|strong|weak|short|long|new|old|current|same|different|good|bad|safe|secure|private|public|personal|unique|random|temporary|permanent|here|there|this|that|true|false|yes)(?![\p{L}\d]))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/giu, '$1$2[скрыто]'); // ПDH0426D16-UZ01/UZ02/UZ05 второй секрет и фразовые подписи не утекают
-  // П29PV29-PV19: разнесённая подпись (t o k e n, a_p_i_k_e_y) и
-  // подпись с точкой (token.<значение>) — паритет основного скраба.
+  // П29PV29-PV19: разнесённая подпись (t o k e n, a_p_i_k_e_y) и подпись с точкой (token.<значение>) — паритет основного скраба.
   s = s
     .replace(
       /(?<![A-Za-z0-9])((?:[A-Za-z][ _]){2,}[A-Za-z])(\s*[:=]\s*|\s+)("[^"]*"|'[^']*'|[^\s"',;&}]+)/g,
@@ -739,16 +740,12 @@ function scrubScreenshotText(text) {
     /(<\s*[a-z0-9_-]{0,64}?(?:token|secret|password|passwd|cookie|session|bearer|jwt|auth|credential|private[_-]?key|api[_-]?key|application[_-]?id|account[_-]?id|licen[cs]e(?:[_-]?key)?|key)[a-z0-9_-]{0,64}\s*>)[^<]*(<\s*\/\s*[a-z0-9_-]+\s*>)/gi,
     '$1[скрыто]$2',
   );
-  // EY06-230 (остаток JH04/KV01): многословный пароль/фраза/секрет
-  // скрывается целиком до конца строки, а не первым словом с хвостом
-  // «horse battery staple» в статусе/отчёте скриншота.
+  // EY06-230 (остаток JH04/KV01): многословный пароль/фраза/секрет скрывается целиком до конца строки, а не первым словом с хвостом «horse battery staple» в статусе/отчёте скриншота.
   s = s.replace(
     /(?<![\p{L}\p{N}_-])(?!(?:token[_-]?count|author|hotkeys?|keyboard|monkey|hockey|donkey|turkey)\b)((?:[a-z0-9_-]*?(?:password|passwd|passphrase|secret)[a-z0-9_-]*|(?:пароль|секрет)\p{L}*(?:\s+\p{L}+)*)\s*(?:[:=]|->|=>|\t|\s[—–-]\s)\s*)(?!\[скрыто\])[^\n\r]*/giu,
     '$1[скрыто]',
   );
-  // П28MG28-MG04: token/api_key/auth/cookie/session/bearer/jwt/credential
-  // многословно, как пароль, но стоп перед следующим ключ=значение/меткой:
-  // allowlist author/tokenCount в той же строке не съедается.
+  // П28MG28-MG04: token/api_key/auth/cookie/session/bearer/jwt/credential многословно, как пароль, но стоп перед следующим ключ=значение/меткой: allowlist author/tokenCount в той же строке не съедается.
   s = s.replace(
     /(?<![\p{L}\p{N}_-])(?!(?:token[_-]?count|author|hotkeys?|keyboard|monkey|hockey|donkey|turkey)\b)((?:[a-z0-9_-]*?(?:token|api[_-]?key|auth|cookie|session|bearer|jwt|credential)[a-z0-9_-]*)\s*(?:[:=]|->|=>|\t|\s[—–-]\s)\s*)(?!\[скрыто\])([^\n\r]*)/giu,
     (_m, label, rest) => {
@@ -764,16 +761,12 @@ function scrubScreenshotText(text) {
       return label + '[скрыто]' + (tail ? ' ' + scrubScreenshotText(tail) : ''); // ПDH0426D16-UZ01 первый токен значения скрыт целиком, остаток пересканирован
     },
   );
-  // П23CG-HD04: русские/украинские «ключ:» и «логин:» — как «пароль:»,
-  // значение целиком до конца строки; «ключевой танк» не срабатывает
-  // (форма слова точная), пробельная форма — только токеноподобное значение.
+  // П23CG-HD04: русские/украинские «ключ:» и «логин:» — как «пароль:», значение целиком до конца строки…
   s = s.replace(
     /(?<![\p{L}\p{N}_-])((?:ключ(?:а|ом|у|е)?|лог[іи]н(?:а|ом|у|е)?)(?:\s+(?:от|для|доступа|активации|лицензии|доступу|активації|ліцензії|аккаунта|акаунта|игрока|гравця)){0,2}\s*(?:[:=]|->|=>|\t|\s[—–-]\s)\s*)(?!\[скрыто\])[^\n\r]*/giu,
     '$1[скрыто]',
   );
-  // П27FO-XG06+П28OD28-OD09: пробельные «логин/ключ/пароль/секрет/
-  // token/password <значение>» скрыты (пароль/секрет — до конца
-  // строки); проза со стоп-словами не съедается.
+  // П27FO-XG06+П28OD28-OD09: пробельные «логин/ключ/пароль/секрет/ token/password <значение>» скрыты (пароль/секрет — до конца строки); проза со стоп-словами не съедается.
   s = s.replace(
     /(?<![\p{L}\p{N}_-])(?!(?:token[_-]?count|author|hotkeys?|keyboard|monkey|hockey|donkey|turkey)\b)((?:ключ(?:а|ом|у|е)?|лог[іи]н(?:а|ом|у|е)?|пароль|пароля|паролем|паролю|пароле|секрет(?:а|ом|у|е)?|токен(?:а|ом|у|е)?)(?:\s+(?:от|для|доступа|активации|лицензии|доступу|активації|ліцензії|аккаунта|акаунта|игрока|гравця|значение|значення)){0,2}|api\s+key|access\s+token|session\s+id|account\s+id|application\s+id|[a-z0-9_-]*?(?:token|secret|password|passwd|passphrase|cookie|session|bearer|jwt|auth|credential|private[_-]?key|api[_-]?key|application[_-]?id|account[_-]?id|licen[cs]e(?:[_-]?key)?)[a-z0-9_-]*)(\s+)([^\s"',;&}]+)([^\n\r]*)/giu,
     (m, label, sep, val, rest) => {
@@ -790,17 +783,14 @@ function scrubScreenshotText(text) {
     /\b([a-z0-9_-]{0,64}?(?:token|secret|password|passwd|cookie|session|bearer|jwt|auth|credential|private[_-]?key|api[_-]?key|application[_-]?id|account[_-]?id|licen[cs]e(?:[_-]?key)?|key)[a-z0-9_-]{0,64})(?:\t|\s*->\s*|\s*=>\s*|\s[—–-]\s)[^\s"',;&}]+/gi,
     '$1=[скрыто]',
   );
-  // IO02-230: JSON-форма, spaced-имена, Bearer и "password is …".
-  // JU10-230: authToken/clientSecret/cookie/sessionId/Basic и голый
-  // лицензионный ключ — та же чистка.
+  // IO02-230: JSON-форма, spaced-имена, Bearer и "password is …". JU10-230: authToken/clientSecret/cookie/sessionId/Basic и голый лицензионный ключ — та же чистка.
   s = s.replace(/\b(?:Basic|Bearer)\s+\S+/gi, '[скрыто]');
   // ФF-230: DSN/userinfo в OCR-тексте — пароль/ключ до @ скрыт.
   s = s.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/]*@/gi, '$1[скрыто]@');
   s = s.replace(/\bBS-[A-Z0-9]{4}(?:-[A-Z0-9]{4})+\b/gi, '[скрыто]');
   // DH2249-AL08: голый ключ реального формата XXXX-XXXX-XXXX-XXXX.
   s = s.replace(/\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b/gi, '[скрыто]');
-  // KJ-230 (KJ15): секрет в кавычках с пробелами — целиком, UUID и
-  // имя пользователя в пути — тоже секрет, не только значение ключа.
+  // KJ-230 (KJ15): секрет в кавычках с пробелами — целиком, UUID и имя пользователя в пути — тоже секрет, не только значение ключа.
   s = s.replace(
     /(["']?\b(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkey|hotkeys|keyboard|keybinds?|monkey|hockey|donkey|turkey)["']?\s*(?:[:=]|\bis\b))[a-z0-9_-]{0,64}?(?:token|secret|password|passwd|cookie|session|bearer|jwt|auth|credential|private[_-]?key|api[_-]?key|application[_-]?id|account[_-]?id|licen[cs]e(?:[_-]?key)?|key)[a-z0-9_-]{0,64}["']?\s*(?:[:=]|\bis\b)\s*)(["'])[^"']*\2/gi,
     '$1[скрыто]',
@@ -828,9 +818,7 @@ function scrubScreenshotText(text) {
     /\b(application\s+id|api\s+key|access\s+token|account\s+id)(?:\s*[—–-]\s*|\s+)(?![=:])[^\s"',;&}]+/gi,
     '$1 [скрыто]',
   );
-  // CI03-230: ник, почта, HWID и остальные имена основного scrub
-  // (passphrase/passcode/pin/otp/csrf/signature) не уезжают verbatim
-  // в статус/лог скриншота.
+  // CI03-230: ник, почта, HWID и остальные имена основного scrub (passphrase/passcode/pin/otp/csrf/signature) не уезжают verbatim в статус/лог скриншота.
   s = s.replace(
     /\b(nickname|player[_-]?name|email|hwid|machine[_-]?id|fingerprint|device[_-]?id|install[_-]?id|machine[_-]?guid|hardware[_-]?id|guid|passphrase|passcode|pin|otp|csrf|signature|salt|hmac|mnemonic)(["']?\s*(?:[:=]|\bis\b)\s*|\s+)(?:"[^"]*"|'[^']*'|[^\s"',;&}]+)/gi, // П25CL-PP02
     '$1=[скрыто]',
@@ -838,8 +826,7 @@ function scrubScreenshotText(text) {
   s = s.replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}/g, '[скрыто: email]');
   s = s.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[скрыто]');
   s = s.replace(/\b[0-9a-f]{32,}\b/gi, '[скрыто]');
-  // П29QY29-QY08: паритет основного скраба — код подтверждения, карта
-  // группами (Luhn), IBAN и телефон без '+' не уходят в статус/отчёт.
+  // П29QY29-QY08: паритет основного скраба — код подтверждения, карта группами (Luhn), IBAN и телефон без '+' не уходят в статус/отчёт.
   s = s.replace(
     /(код\s+(?:подтверждения|доступа|проверки|верификации|безопасности)|одноразовый\s+код|verification\s+code|confirmation\s+code|one[- ]time\s+code)(\s*[:=]?\s*)\d{4,8}\b/giu,
     '$1$2[скрыто]',
@@ -869,8 +856,7 @@ function scrubScreenshotText(text) {
     /\b(?=[A-Za-z0-9_-]{10,}\b)[A-Za-z0-9_-]*?(?:secret|password|passwd|credential)[A-Za-z0-9_-]*\b/gi,
     '[скрыто]',
   );
-  // Паритет основного scrub: IPv4/IPv6/MAC в статус и лог не уходят;
-  // четырёхчастная версия по метке и время — не IP.
+  // Паритет основного scrub: IPv4/IPv6/MAC в статус и лог не уходят; четырёхчастная версия по метке и время — не IP.
   s = s.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (m, off, str) =>
     /(?:version|ver|версия|appVersion)["']?\s*[:=]?\s*["']?$/i.test(
       str.slice(Math.max(0, off - 24), off),
@@ -892,10 +878,7 @@ function scrubScreenshotText(text) {
   return hideLabelledZJR230(s).slice(0, 500).trim(); // DH2226D16-ZJR sweep
 }
 function validTimestamp(v) {
-  // IO07-230: в статус попадает только настоящая ISO-метка, не
-  // произвольная строка (мусор/секрет в поле времени).
-  // JU16-230: несуществующая дата (31 февраля) и метка из будущего
-  // (2999) — не время снимка, а повреждённое поле.
+  // IO07-230: в статус попадает только настоящая ISO-метка…
   if (typeof v !== 'string') return null;
   const m =
     /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.exec(v); // П28KY28-LB класс: метка снимка только с зоной

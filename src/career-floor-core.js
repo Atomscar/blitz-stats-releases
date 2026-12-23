@@ -23,8 +23,7 @@ function nonNeg(x) {
 // (2675/100000 = 2.675% -> 2.67 вместо 2.68), цифры не сходились с
 // ручным пересчётом. roundRatio(n, d, scale) = round(n/d * scale)/scale.
 function roundRatio(n, d, scale) {
-  // KT14-230: только целые счётчики и положительный целый scale:
-  // дробь/отрицательное/scale<=0 — null, не throw BigInt и не NaN.
+  // KT14-230: только целые счётчики и положительный целый scale: дробь/отрицательное/scale<=0 — null, не throw BigInt и не NaN.
   if (num(n) == null || num(d) == null || d <= 0 || num(scale) == null || scale <= 0) return null;
   const numB = BigInt(n) * BigInt(scale);
   const denB = BigInt(d);
@@ -38,14 +37,12 @@ function pctOf(part, whole) {
   const d = BigInt(whole);
   const q = n / d;
   const pct = Number((n % d) * 2n >= d ? q + 1n : q) / 100;
-  // IJ02-230 (остаток FP04/GR08): неполный числитель не округляется
-  // в ровно 100 при поражении и в ровно 0 при победе.
+  // IJ02-230 (остаток FP04/GR08): неполный числитель не округляется в ровно 100 при поражении и в ровно 0 при победе.
   if (part < whole && pct >= 100) return 99.99;
   if (part > 0 && pct <= 0) return 0.01;
   return pct;
 }
-// Валидный accountId: положительный safe-integer или каноническая
-// строка цифр (store мог сохранить строкой). NaN/'abc'/0 — не владелец.
+// Валидный accountId: положительный safe-integer или каноническая строка цифр (store мог сохранить строкой). NaN/'abc'/0 — не владелец.
 /* DH1829D16-ZGP03: один канон владельца карьеры — ID из четырёх
    форм, регион из трёх; конфликт форм — воздержание, не первый. */
 function ownerCanonCF(v) {
@@ -118,9 +115,7 @@ const CAREER_ECHO_KEYS_INTERNAL = new Set(
     'wins365 battles365 winrate365 createdAt sourceLabel date ratedBattlesSeason ratedWinsSeason clanId clanIdKnown region ratedCalibrationLeft ratedCurrentSeason ratedIsRecalibration ratedMmScale ratedAvgDamageSeason '
   ).split(' '),
 );
-// KR15-230: whitelist эха нельзя расширить снаружи (add('apiKey')
-// открывал эхо секрета): экспортируется readonly-вид, cleanEcho
-// ходит по внутреннему Set.
+// KR15-230: whitelist эха нельзя расширить снаружи (add('apiKey') открывал эхо секрета): экспортируется readonly-вид, cleanEcho ходит по внутреннему Set.
 const CAREER_ECHO_KEYS = new Proxy(CAREER_ECHO_KEYS_INTERNAL, {
   get: (t, k) => {
     if (k === 'add' || k === 'delete' || k === 'clear')
@@ -152,13 +147,9 @@ function isSecretKey(k) {
   if (/^(auth|session|cookie|bearer|jwt|pwd)[A-Z0-9]/.test(k)) return true;
   return false;
 }
-// KR12/KR14-230: секрет в значении строки (sourceLabel с
-// ?application_id=…) вырезается; bidi/control не эхоятся (spoofing
-// ника / инъекция в лог).
+// KR12/KR14-230: секрет в значении строки (sourceLabel с ?application_id=…) вырезается; bidi/control не эхоятся (spoofing ника / инъекция в лог).
 function cleanEchoString(v) {
-  // LQ07-230: кап ДО spread/filter — 1M-строка не аллоцирует массив
-  // кодовых точек целиком. Головы 16K хватает на 512 видимых после
-  // чистки и на редакцию секрета, чьё значение за границей 512.
+  // LQ07-230: кап ДО spread/filter — 1M-строка не аллоцирует массив кодовых точек целиком. Головы 16K хватает на 512 видимых после чистки и на редакцию секрета, чьё значение за границей 512.
   const head = v.slice(0, 16384);
   const noCtl = [...head]
     .filter((ch) => {
@@ -320,9 +311,7 @@ function applyEchoRanges(out) {
   dropSum('wins', 'losses', 'regularBattles');
   dropSum('wins', 'losses', 'battles');
   dropSum('ratedWins', 'ratedLosses', 'ratedBattles');
-  // DH1404D16-ZDT04: связи счётчиков сверяются на любом уровне эха:
-  // итог равен сумме составляющих, смерти/сезон/рекорды не больше
-  // своих знаменателей, суммы на бой — капы sanitizeCounters.
+  // DH1404D16-ZDT04: связи счётчиков сверяются на любом уровне эха: итог равен сумме составляющих, смерти/сезон/рекорды не больше своих знаменателей, суммы на бой — капы sanitizeCounters.
   dropGt('deaths', 'regularBattles');
   dropGt('deaths', 'battles');
   dropSum('survived', 'deaths', 'regularBattles');
@@ -366,8 +355,7 @@ function applyEchoRanges(out) {
   }
   return out;
 }
-// LQ06-230: даты эха только правдоподобные (epoch сек/мс или строгая
-// ISO с реальным календарём, не будущее и не мусор).
+// LQ06-230: даты эха только правдоподобные (epoch сек/мс или строгая ISO с реальным календарём, не будущее и не мусор).
 function cleanEchoDate(v) {
   let t = null;
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) t = v < 1e12 ? v * 1000 : v;
@@ -417,8 +405,7 @@ function cleanEcho(v) {
     if (typeof out[k] === 'string' && /^\+?\d+(?:\.(?:0|00|0{4,}))?$/.test(out[k].trim()))
       out[k] = Number(out[k].trim());
   applyEchoRanges(out);
-  // LQ06-230: типы — accountId только валидный, nickname/sourceLabel
-  // только строки, ratingView/clanStats только объекты, даты выше.
+  // LQ06-230: типы — accountId только валидный, nickname/sourceLabel только строки, ratingView/clanStats только объекты, даты выше.
   if ('accountId' in out) out.accountId = validAccountId(out.accountId);
   for (const k of ['nickname', 'sourceLabel'])
     if (k in out && typeof out[k] !== 'string') out[k] = null;
@@ -491,13 +478,10 @@ function cleanFloorEcho(v) {
       out[k] = null;
     }
   }
-  // JN31-230: эхо пола санитизируется как сам пол — невозможное
-  // (wins без боёв, tournament 1e12) не возвращается фактом.
+  // JN31-230: эхо пола санитизируется как сам пол — невозможное (wins без боёв, tournament 1e12) не возвращается фактом.
   return sanitizeCounters(out);
 }
-// Счётчики, которые только растут (lifetime) — для пола. survived —
-// число выживших боёв (для пересчёта выживаемости, когда обычные
-// счётчики пришлось поднять с пола).
+// Счётчики, которые только растут (lifetime) — для пола. survived — число выживших боёв (для пересчёта выживаемости, когда обычные счётчики пришлось поднять с пола).
 const FLOOR_KEYS_INTERNAL = Object.freeze([
   'regularBattles',
   'wins',
@@ -513,17 +497,11 @@ const FLOOR_KEYS_INTERNAL = Object.freeze([
   'ratedDamageDealt',
   'tournamentBattles',
 ]);
-// LQ09-230: экспортируемый FLOOR_KEYS — копия, не внутренний
-// замороженный список: push('apiKey') снаружи не расширяет пол и не
-// впускает секрет в careerCounters (ходит по внутреннему списку).
+// LQ09-230: экспортируемый FLOOR_KEYS — копия, не внутренний замороженный список: push('apiKey') снаружи не расширяет пол и не впускает секрет в careerCounters (ходит по внутреннему списку).
 const FLOOR_KEYS = FLOOR_KEYS_INTERNAL.slice();
-// Вытаскивает счётчики пола из карьеры (buildCareer или серверный
-// career). null — если ни одного счётчика нет.
+// Вытаскивает счётчики пола из карьеры (buildCareer или серверный career). null — если ни одного счётчика нет.
 function sanitizeCounters(input) {
-  // KT18-230: вход вызывающего не мутируется — работаем с копией,
-  // результат только возвращаемым значением.
-  // LQ08-230: массив/не-объект — null, не {0:1,1:2}; счётчики пола
-  // только строгие целые >=0 (строка/отрицательное/дробь — null).
+  // KT18-230: вход вызывающего не мутируется — работаем с копией…
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   let out;
   try {
@@ -533,16 +511,13 @@ function sanitizeCounters(input) {
     return null;
   }
   for (const k of FLOOR_KEYS_INTERNAL) if (k in out && out[k] != null) out[k] = num(out[k]);
-  // FV13: бои выше физического lifetime-капа — не факт (tournament
-  // 1e12 давал total 1e12). 10 млн боёв за жизнь невозможно.
+  // FV13: бои выше физического lifetime-капа — не факт (tournament 1e12 давал total 1e12). 10 млн боёв за жизнь невозможно.
   for (const k of ['regularBattles', 'ratedBattles', 'tournamentBattles']) {
     if (out[k] != null && out[k] > 10000000) out[k] = null;
   }
-  // ПГ-ЦИФ230: невозможное не персистится в пол: победы/поражения/
-  // выжившие больше боёв — null, не clamp и не факт.
+  // ПГ-ЦИФ230: невозможное не персистится в пол: победы/поражения/ выжившие больше боёв — null, не clamp и не факт.
   const dropGt = (k, base) => {
-    // JN28-JN30-230: счётчик без боёв (или бои выше капа -> null) не
-    // факт: floor wins/survived склеивались с чужими боями в winrate.
+    // JN28-JN30-230: счётчик без боёв (или бои выше капа -> null) не факт: floor wins/survived склеивались с чужими боями в winrate.
     if (out[k] != null && (out[base] == null || out[k] > out[base])) out[k] = null;
   };
   dropGt('wins', 'regularBattles');
@@ -568,13 +543,11 @@ function sanitizeCounters(input) {
     out.ratedWins = null;
     out.ratedLosses = null;
   }
-  // ПАГ4-230: капы на бой — Frankenstein-пол из другой эпохи
-  // (damage/xp/frags при малом числе боёв) не даёт avgDamage=1e6.
+  // ПАГ4-230: капы на бой — Frankenstein-пол из другой эпохи (damage/xp/frags при малом числе боёв) не даёт avgDamage=1e6.
   const capPerBattle = (k, base, cap, floor) => {
     /* DH0029D17-ZLC06 пол одного боя */
     if (out[k] == null) return;
-    // FV14: счётчик без боёв не персистится в пол как факт — позже
-    // он склеился бы с чужими боями в Frankenstein-среднее.
+    // FV14: счётчик без боёв не персистится в пол как факт — позже он склеился бы с чужими боями в Frankenstein-среднее.
     if (out[base] == null) {
       out[k] = null;
       return;
@@ -617,8 +590,7 @@ function careerCounters(c) {
   if (out.regularBattles != null && out.ratedBattles != null) return clean;
   return null;
 }
-// Слияние двух полов: максимум по каждому счётчику. Ключи, которых нет
-// ни в одном из полов, не попадают в результат. Входы не мутируются.
+// Слияние двух полов: максимум по каждому счётчику. Ключи, которых нет ни в одном из полов, не попадают в результат. Входы не мутируются.
 function mergeCareerFloor(a, b) {
   // ПКФ229: санитизация обоих входов — мусор store не отравляет пол.
   const ca = careerCounters(a);
@@ -632,9 +604,7 @@ function mergeCareerFloor(a, b) {
     if (av == null && bv == null) continue;
     out[k] = av == null ? bv : bv == null ? av : Math.max(av, bv);
   }
-  // DH1404D16-ZDT01: замыкание пола — бои не меньше побед+поражений
-  // (и выживших): max с замыканием ассоциативен, группировка
-  // источников цифру не меняет. Эпоха ниже — только за lifetime-капом.
+  // DH1404D16-ZDT01: замыкание пола — бои не меньше побед+поражений (и выживших): max с замыка…
   const closure = Object.assign({}, out);
   let closureOverCap = false;
   for (const [bKey, wKey, lKey] of [
@@ -687,9 +657,7 @@ function mergeCareerFloor(a, b) {
   if (!groups.some((g) => g.franken))
     // KR16-230: слияние без фактов — null, не {}.
     return FLOOR_KEYS_INTERNAL.some((k) => merged[k] != null) ? merged : null;
-  // Группы независимы: когерентная эпоха каждой — по её ключам,
-  // прочие счётчики (tournament, суммы, не-Frankenstein группа) —
-  // max как раньше (out уже максимум по каждому счётчику).
+  // Группы независимы: когерентная эпоха каждой — по её ключам, прочие счётчики (tournament, суммы, не-Frankenstein группа) — max как раньше (out уже максимум по каждому счётчику).
   const coherent = Object.assign({}, out);
   for (const g of groups) {
     if (!g.franken) continue;
@@ -704,8 +672,7 @@ function mergeCareerFloor(a, b) {
   const coherentClean = sanitizeCounters(coherent);
   return FLOOR_KEYS_INTERNAL.some((k) => coherentClean[k] != null) ? coherentClean : null;
 }
-// FR01/FR02-230: живые карты турниров и сырого сезона в процессе,
-// ключ ID+регион; персистентность — store.tournaments и пол карьеры.
+// FR01/FR02-230: живые карты турниров и сырого сезона в процессе, ключ ID+регион; персистентность — store.tournaments и пол карьеры.
 const loadedTournamentsByAccount = new Map();
 const rawRatedSeasonByAccount = new Map();
 // П23CO-HR03: кап LRU.

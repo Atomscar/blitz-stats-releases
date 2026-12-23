@@ -50,7 +50,13 @@ test('П24Z трей и контекстное меню ведут в настр
   assert.ok(Ux.trayMenuModel(true).includes('widgetSettings'));
   assert.ok(Ux.trayMenuModel(false).includes('widgetSettings'));
   assert.equal((i18n.match(/'tray\.widgetSettings':/g) || []).length, 3);
-  assert.ok(/wMenuSettings[\s\S]{0,300}openWidgetSettings/.test(html));
+  // Канон 2.3.2+: связка через renderer/widget-menu232.js (inline только вниз):
+  // кнопка в html -> WMenu232.settings -> openWidgetSettings в модуле.
+  assert.ok(/wMenuSettings[\s\S]{0,300}WMenu232\.settings/.test(html));
+  const wmenu = fs.readFileSync(path.join(ROOT, 'renderer/widget-menu232.js'), 'utf8');
+  assert.ok(/settings: wMenuSettings232/.test(wmenu));
+  assert.ok(/wMenuSettings232[\s\S]{0,400}openWidgetSettings/.test(wmenu));
+  assert.ok(html.includes('<script src="widget-menu232.js"></script>'));
   assert.ok(/tray\.widgetSettings[\s\S]{0,200}createWidgetSettingsWindow/.test(main));
 });
 

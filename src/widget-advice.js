@@ -1,19 +1,8 @@
-// widget-advice.js — пакет 3 топ-виджета 2.2.7 (пункты 6–8):
-// ИИ-совет одной строкой, предупреждение о тильте, авто-компакт при игре.
-// Чистый модуль без Electron и сети: события и машина состояний
-// авто-компакта; факты/цель/промпт/валидация — advice-quality.js.
-// Сетевой вызов шлюза живёт только в main.js (тот же путь, что
-// «Объясни диагноз»: AI_GATEWAY_URL + postJson, ключ только на Worker).
+// widget-advice.js — пакет 3 топ-виджета 2.2.7 (пункты 6–8): ИИ-совет одной строкой, предупреждение о тильте, авто-компакт при игре. Чистый модуль без Electron и сети: события и машина состояний авто-компакта; факты/цель/промпт/валидация — advice-quality.js. Сетевой вызов шлюза живёт только в main.js (тот же путь, что «Объясни диагноз»: AI_GATEWAY_URL + postJson, ключ только на Worker).
 
-// Порог тильта: 3 поражения подряд. Обоснование: 1–2 поражения — обычная
-// дисперсия (при винрейте ~60% серия из двух случается в ~16% пар боёв,
-// предупреждать о ней — спам); серия из трёх при том же винрейте — уже
-// ~6% и именно с неё игроки обычно начинают «отыгрываться» на эмоциях.
-// Порог совпадает с вехой серии побед (3/5/10) в celebrate.js.
-const { normalizeResult } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
+// Порог тильта: 3 поражения подряд. Обоснование: 1–2 поражения — обычная дисперсия (при винрейте ~60% серия из двух случается в ~16% пар боёв, предупреждать о ней — спам); серия из трёх при том же винрейте — уже ~6% и именно с неё игроки обычно начинают «отыгрываться» на эмоциях. Порог совпадает с вехой серии побед (3/5/10) в celebrate.js.
 const Quality = require('./advice-quality.js');
-// JA17-230: санитайзер недоверенной метки вшит в реальный тор промпта:
-// cleanTankNameForPrompt (main-core3) идёт через WidgetAdvice.cleanTankName.
+// JA17-230: санитайзер недоверенной метки вшит в реальный тор промпта: cleanTankNameForPrompt (main-core3) идёт через WidgetAdvice.cleanTankName.
 const ExternalP1 = require('./external-p1-230.js');
 const TILT_THRESHOLD = Quality.TILT_THRESHOLD;
 const ADVICE_MAX_CHARS = Quality.ADVICE_MAX_CHARS;
@@ -22,24 +11,16 @@ const currentStreak = Quality.currentStreak;
 const ADVICE_TTL_MS = 90 * 1000;
 const ADVICE_GATEWAY_COOLDOWN_MS = 3 * 60 * 1000;
 const WIDGET_SIZES = ['compact', 'medium', 'wide']; // как widget-layout SIZE_FACTOR
-// HF05/HF06-230: id боя — только непустая строка или конечное число;
-// '' и объект не идентификаторы (String({}) у всех один, '' дедупил всё).
+// HF05/HF06-230: id боя — только непустая строка или конечное число; '' и объект не идентификаторы (String({}) у всех один, '' дедупил всё).
 function scalarId(v) {
-  // IK17/18-230: id=0/'0' — placeholder, не идентичность (бои не
-  // схлопываются); '001' и 1 — один бой (канонизация как coach230).
-  // JQ14-230: пробелы по краям и экспонента (' abc '/'1e3') — тот же
-  // бой, что 'abc'/1000, а не второй бой для ложного тильта.
-  // JA08-230: 1.5/-5 — невозможное id, не идентичность (как coach HY26).
-  // DH0206D17-ZLX04: целое за 2^53 — точная строка, как его десятичная
-  // запись, а не '1e+21' вторым боем.
+  // IK17/18-230: id=0/'0' — placeholder, не идентичность (бои не схлопываются); '001' и 1 — один бой (канонизация как coach230). JQ14-230: пробелы по краям и экспонента (' abc '/'1e3') — тот же бой, что 'abc'/1000, а не второй бой для ложного тильта. JA08-230: 1.5/-5 — невозможное id, не идентичность (как coach HY26). DH0206D17-ZLX04: целое за 2^53 — точная строка, как его десятичная запись, а не '1e+21' вторым боем.
   if (typeof v === 'number')
     return Number.isInteger(v) && v > 0
       ? Number.isSafeInteger(v)
         ? v
         : BigInt(v).toString()
       : null;
-  // JT-230: BigInt id из синка — та же идентичность, что его строка.
-  if (typeof v === 'bigint') return v > 0n ? v.toString() : null;
+  if (typeof v === 'bigint') return v > 0n ? v.toString() : null; // JT-230: BigInt id из синка — та же идентичность, что его строка.
   if (typeof v !== 'string') return null;
   const t = v.trim();
   if (t === '') return null;
@@ -54,9 +35,7 @@ function scalarId(v) {
     }
   }
   if (/^[+-]?(\d+\.\d+|\.\d+)$/.test(t)) return null; // JA08: '1.5' не id
-  // DH0206D17-ZLX04: экспонента точным десятичным сдвигом: '-1e3' —
-  // невозможное id (JA08), '1e21' — та же строка, что десятичная запись,
-  // дробный результат ('15e-1') — не идентичность.
+  // DH0206D17-ZLX04: экспонента точным десятичным сдвигом: '-1e3' — невозможное id (JA08), '1e21' — та же строка, что десятичная запись, дробный результат ('15e-1') — не идентичность.
   const exp = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))[eE]([+-]?\d+)$/.exec(t);
   if (exp) {
     const fr = exp[3] != null ? exp[3] : exp[4] || '';
@@ -67,9 +46,8 @@ function scalarId(v) {
     const cut = digits.length + shift;
     return cut > 0 && /^0*$/.test(digits.slice(cut)) ? digits.slice(0, cut) : null;
   }
-  // DH0206D17-ZLX04 sweep: hex/bin/oct — то же число, отрицательное — нет.
   if (/^[+-]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) {
-    if (t[0] === '-') return null;
+    if (t[0] === '-') return null; // DH0206D17-ZLX04 sweep: hex/bin/oct — то же число, отрицательное — нет.
     try {
       const n = BigInt(t.replace(/^\+/, ''));
       return n > 0n ? n.toString() : null;
@@ -87,9 +65,7 @@ function winNormValue(v) {
   if (n === false || n === 0 || n === '0' || n === 'false') return false;
   return null;
 }
-// JJ18-JJ20: счётчики из синка строками ('1'/'0') — те же числа.
-// JA14-230: урон строкой из синка ('5000') — тот же урон, что число
-// (win нормализуется от IK20, damage отставал).
+// JJ18-JJ20: счётчики из синка строками ('1'/'0') — те же числа. JA14-230: урон строкой из синка ('5000') — тот же урон, что число (win нормализуется от IK20, damage отставал).
 function damageNum(v) {
   const n = num(v);
   if (n != null) return n;
@@ -109,8 +85,7 @@ function safeGet(o, k) {
 }
 function parseAt(v) {
   if (v instanceof Date) {
-    // JT-230: бросающий getTime подменённой Date — метки нет, не throw.
-    let t = null;
+    let t = null; // JT-230: бросающий getTime подменённой Date — метки нет, не throw.
     try {
       t = v.getTime();
     } catch {
@@ -118,18 +93,15 @@ function parseAt(v) {
     }
     return Number.isFinite(t) && t > 0 ? t : null;
   }
-  // HJ05-230: epoch числом-строкой из синка — та же метка времени.
   if (typeof v === 'string' && /^\d+(\.\d+)?$/.test(v.trim())) {
-    const n = Number(v.trim());
+    const n = Number(v.trim()); // HJ05-230: epoch числом-строкой из синка — та же метка времени.
     return n > 0 ? (n < 1e11 ? n * 1000 : n) : null;
   }
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-    // FZ19-230: epoch-секунды распознаются как секунды, не как ms 1970.
-    return v < 1e11 ? v * 1000 : v;
+    return v < 1e11 ? v * 1000 : v; // FZ19-230: epoch-секунды распознаются как секунды, не как ms 1970.
   }
   if (typeof v === 'string' && v) {
-    // JA09/JA10-230: только ISO-дата; не-ISO ('31 Feb 2026') Date.parse
-    // перекатывал на март, а pre-1970 давал отрицательный epoch.
+    // JA09/JA10-230: только ISO-дата; не-ISO ('31 Feb 2026') Date.parse перекатывал на март, а pre-1970 давал отрицательный epoch.
     const m = v
       .trim()
       .match(
@@ -159,12 +131,9 @@ function parseAt(v) {
   return null;
 }
 function sortByAt(list) {
-  // Chronological order is the streak order; array order from storage
-  // is not trusted. Entries without a parseable time keep the previous
-  // entry's key (stable), leading ones take the first known time.
+  // Chronological order is the streak order; array order from storage is not trusted. Entries without a parseable time keep the previous entry's key (stable), leading ones take the first known time.
   const keyed = list.map((e, i) => {
-    // FZ04-230: бросающий getter at — метки нет, не throw.
-    const t = e ? parseAt(safeGet(e, 'at')) : null;
+    const t = e ? parseAt(safeGet(e, 'at')) : null; // FZ04-230: бросающий getter at — метки нет, не throw.
     return { e, i, t };
   });
   let carry = null;
@@ -177,34 +146,21 @@ function sortByAt(list) {
   return keyed.sort((a, b) => a.t - b.t || a.i - b.i).map((k) => k.e);
 }
 
-// Результаты боёв ТЕКУЩЕЙ сессии в порядке «старые → новые»:
-// [{win:boolean, damage:number|null, at}]. Источник правды —
-// battleHistory (одиночные бои battles===1; туда пишут и API-детект,
-// и ручная запись). sessionBattles — только fallback, когда истории нет
-// (старые сохранения/сиды): ручная запись пишет в оба места, поэтому
-// складывать их нельзя — серия удвоилась бы. Бои до старта сессии
-// отрезаются по sessionStartedAt; агрегаты (battles>1) не считаются:
-// порядок побед/поражений внутри агрегата неизвестен, выдумывать нельзя.
+// Результаты боёв ТЕКУЩЕЙ сессии в порядке «старые → новые»: [{win:boolean, damage:number|null, at}]. Источник правды — battleHistory (одиночные бои battles===1; туда пишут и API-детект, и ручная запись). sessionBattles — только fallback, когда истории нет (старые сохранения/сиды): ручная запись пишет в оба места, поэтому складывать их нельзя — серия удвоилась бы. Бои до старта сессии отрезаются по sessionStartedAt; агрегаты (battles>1) не считаются: порядок побед/поражений внутри агрегата неизвестен, выдумывать нельзя.
 function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) {
   /* DH1906D16-ZHC04 владелец серии, как sessionStreak */
   const startMs = parseAt(sessionStartedAt);
-  // HJ05-230: старт сессии задан, но не читается — fail closed (нет
-  // результатов), а не вся история как текущая сессия. 0/''/null —
-  // старт не задан (прежняя семантика).
+  // HJ05-230: старт сессии задан, но не читается — fail closed (нет результатов), а не вся история как текущая сессия. 0/''/null — старт не задан (прежняя семантика).
   const startPresent =
     sessionStartedAt != null && sessionStartedAt !== '' && sessionStartedAt !== 0;
   if (startPresent && startMs == null) return [];
   const inSession = (at) => {
     const t = parseAt(at);
-    // JA09/JA10-230: явный, но нечитаемый/pre-1970 at — бой не в сессии,
-    // даже без старта (место боя во времени неизвестно).
+    // JA09/JA10-230: явный, но нечитаемый/pre-1970 at — бой не в сессии, даже без старта (место боя во времени неизвестно).
     if (at != null && at !== '' && t == null) return false;
-    // FZ05-230: бой из далёкого будущего — битые часы/данные, не тильт.
-    if (t != null && t > Math.max(Date.now(), startMs || 0) + 86400000) return false;
+    if (t != null && t > Math.max(Date.now(), startMs || 0) + 86400000) return false; // FZ05-230: бой из далёкого будущего — битые часы/данные, не тильт.
     if (startMs == null) return true;
-    // EH01-230: epoch-ms сравниваем со стартом сессии, как любой другой
-    // формат; бой до сессии ложный тильт не делает.
-    // ПГ-СОВ230: без валидной метки времени бой не считаем текущим.
+    // EH01-230: epoch-ms сравниваем со стартом сессии, как любой другой формат; бой до сессии ложный тильт не делает. ПГ-СОВ230: без валидной метки времени бой не считаем текущим.
     return t != null && Number.isFinite(t) && t >= startMs - 1000;
   };
   /* DH1906D16-ZHC04 серия одного владельца: метки accountId/region всех форм,
@@ -216,8 +172,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
       snap.ownerAccountId,
       snap.owner_account_id,
     ].filter((v) => v != null && !(typeof v === 'string' && !v.trim()));
-    // DH0206D17-ZLX02: id владельца — только положительное целое число:
-    // 'abc'/0/-5/1.5 заданный владелец, но невозможный (fail-closed ниже).
+    // DH0206D17-ZLX02: id владельца — только положительное целое число: 'abc'/0/-5/1.5 заданный владелец, но невозможный (fail-closed ниже).
     const ownerIdOf = (v) =>
       typeof v === 'number' ||
       typeof v === 'bigint' ||
@@ -250,8 +205,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
     };
   };
   const ownerFilterZHC = (snaps) => {
-    // DH0206D17-ZLX03: владелец-аргумент всеми формами id/региона, как бои;
-    // каждое поле читается один раз (flip-геттер не подменяет владельца).
+    // DH0206D17-ZLX03: владелец-аргумент всеми формами id/региона, как бои; каждое поле читается один раз (flip-геттер не подменяет владельца).
     const want =
       owner && typeof owner === 'object'
         ? ownerOfZHC({
@@ -266,8 +220,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
         : owner != null && owner !== ''
           ? ownerOfZHC({ accountId: owner })
           : null;
-    // DH0206D17-ZLX02: заданный, но невозможный/конфликтный владелец —
-    // fail-closed (серии нет), а не «владелец не задан» с чужими боями.
+    // DH0206D17-ZLX02: заданный, но невозможный/конфликтный владелец — fail-closed (серии нет), а не «владелец не задан» с чужими боями.
     if (want?.bad) return [];
     const withOwner = snaps.map((snap, idx) => ({
       snap,
@@ -298,19 +251,13 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
       )
       .map((x) => x.snap);
   };
-  // ПВИД229: исход известен только явно — wins 1/0 или win boolean.
-  // Бой без результата (ничья/неизвестно) и wins=2 при battles=1 не
-  // становятся поражением: тильт по выдуманным поражениям запрещён.
-  // Урон отрицательный — битые данные, null, не цифра рекорда.
+  // ПВИД229: исход известен только явно — wins 1/0 или win boolean. Бой без результата (ничья/неизвестно) и wins=2 при battles=1 не становятся поражением: тильт по выдуманным поражениям запрещён. Урон отрицательный — битые данные, null, не цифра рекорда.
   const dmgOrNull = (v) => {
     const d = num(v);
-    // DG05/DG06-230: урон боя — целое в физических границах (как
-    // obs/popup cap 50000); дробный/1e308 — битые данные, не рекорд.
+    // DG05/DG06-230: урон боя — целое в физических границах (как obs/popup cap 50000); дробный/1e308 — битые данные, не рекорд.
     return d != null && Number.isInteger(d) && d >= 0 && d <= 50000 ? d : null;
   };
-  // DG01-230: конфликт wins/win/result — исход неизвестен (null),
-  // а не победа по одному из полей. JT-230: wins вне {0,1} при
-  // battles=1 (2 победы в одном бою) — тоже неизвестный исход.
+  // DG01-230: конфликт wins/win/result — исход неизвестен (null), а не победа по одному из полей. JT-230: wins вне {0,1} при battles=1 (2 победы в одном бою) — тоже неизвестный исход.
   const outcomeOf = (snap) => {
     const wins = countStr(snap.wins);
     const lossesZHC = countStr(snap.losses);
@@ -332,15 +279,50 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
     if (lossesZHC === 1) known.push(false);
     const winNorm = winNormValue(winRaw);
     if (winNorm != null) known.push(winNorm);
-    if (normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */)
+    if (
+      [
+        'win',
+        'wins',
+        'won',
+        'victory',
+        'победа',
+        'победы',
+        'побед',
+        'победил',
+        'выиграл',
+        'перемога',
+        'перемоги',
+        'перемог',
+        'виграв',
+      ].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */
+    )
       known.push(true);
-    else if (normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */) known.push(false);
-    else if (normalizeResult(result) === 'draw') known.push(null); /* DH0026D17-ZKY03 */
+    else if (
+      [
+        'loss',
+        'losses',
+        'defeat',
+        'lost',
+        'lose',
+        'поражение',
+        'поражения',
+        'поражений',
+        'проиграл',
+        'поразка',
+        'поразки',
+        'поразок',
+        'програв',
+      ].includes(result) /* DH0026D17-ZKY02 */
+    )
+      known.push(false);
+    else if (
+      ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)
+    )
+      known.push(null); /* DH0026D17-ZKY03 */
     if (!known.length) return null;
     return known.every((v) => v === known[0]) ? known[0] : null;
   };
-  // JT-230: снимок полей боя одним чтением — меняющийся getter at
-  // не проходит фильтр одним значением, а в результат кладёт другое.
+  // JT-230: снимок полей боя одним чтением — меняющийся getter at не проходит фильтр одним значением, а в результат кладёт другое.
   const snapBattle = (e) => ({
     battles: safeGet(e, 'battles'),
     wins: safeGet(e, 'wins'),
@@ -363,8 +345,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
     recordId: safeGet(e, 'recordId'),
   });
   const toResult = (snap) => ({
-    // Неизвестный/ничейный результат остаётся маркером win:null —
-    // он рвёт серию, а не выбрасывается (иначе L,draw,L,L = тильт).
+    // Неизвестный/ничейный результат остаётся маркером win:null — он рвёт серию, а не выбрасывается (иначе L,draw,L,L = тильт).
     win:
       new Set(
         [snap.arenaId, snap.arena_id, snap.id, snap.recordId]
@@ -384,9 +365,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
       .map(snapBattle)
       .filter((snap) => countStr(snap.battles) === 1 && inSession(snap.at)),
   ).map(toResult); /* DH1906D16-ZHC04 */
-  // JQ06-230: дедуп ПОСЛЕ хронологической сортировки, а конфликт
-  // исхода/урона одного id — неизвестное (null, как DG01), а не
-  // «кто первый в массиве»: порядок хранения тильт не решает.
+  // JQ06-230: дедуп ПОСЛЕ хронологической сортировки, а конфликт исхода/урона одного id — неизвестное (null, как DG01), а не «кто первый в массиве»: порядок хранения тильт не решает.
   const dedupeById = (list) => {
     const byId = new Map();
     const out = [];
@@ -407,8 +386,7 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
     }
     return out;
   };
-  // FB16: история только из ничьих/неизвестных не блокирует fallback
-  // с известными результатами (тильт не исчезает).
+  // FB16: история только из ничьих/неизвестных не блокирует fallback с известными результатами (тильт не исчезает).
   const histSorted = dedupeById(hist);
   if (histSorted.some((e) => typeof e.win === 'boolean')) return histSorted;
   const fallback = sortByAt(
@@ -419,12 +397,9 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
           .map(snapBattle)
           .filter(
             (snap) =>
-              // DG02-230: агрегат battles>1 в fallback — не одиночный бой:
-              // порядок внутри неизвестен, серия/тильт по нему не строится.
-              // JT-230: battles:null — отсутствующее поле, как undefined.
+              // DG02-230: агрегат battles>1 в fallback — не одиночный бой: порядок внутри неизвестен, серия/тильт по нему не строится. JT-230: battles:null — отсутствующее поле, как undefined.
               (snap.battles == null || countStr(snap.battles) === 1) &&
-              // FB16: sessionBattles — бои текущей сессии по построению;
-              // отсутствующий at не отсекает, явный at до старта — отсекает.
+              // FB16: sessionBattles — бои текущей сессии по построению; отсутствующий at не отсекает, явный at до старта — отсекает.
               (snap.at == null || inSession(snap.at)),
           ),
       ).map(toResult) /* DH1906D16-ZHC04 */,
@@ -436,11 +411,9 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
 }
 
 function tiltState(results, threshold) {
-  // EH05-230: prog-string z synka ('2') to prog, nie smiec.
-  const thrRaw =
+  const thrRaw = // EH05-230: prog-string z synka ('2') to prog, nie smiec.
     typeof threshold === 'string' && threshold.trim() !== '' ? Number(threshold) : num(threshold);
-  // JJ21: отрицательный/мусорный порог — дефолт 3, а не clamp в 2.
-  const t =
+  const t = // JJ21: отрицательный/мусорный порог — дефолт 3, а не clamp в 2.
     Number.isFinite(thrRaw) && thrRaw >= 1
       ? Math.min(100, Math.max(2, Math.floor(thrRaw)))
       : TILT_THRESHOLD;
@@ -452,12 +425,7 @@ function tiltState(results, threshold) {
   };
 }
 
-// Событие совета по факту нового боя. Приоритет: тильт > рекорд сессии >
-// обычный бой (рекорд урона в проигранном бою при серии поражений не
-// должен перекрывать совет сделать паузу). Рекорд — урон последнего боя строго больше всех
-// предыдущих боёв сессии и в сессии уже было минимум 2 боя до него
-// (иначе «рекорд» первого боя — пустой шум). Нет одиночного боя с
-// известным результатом — события нет (агрегат k>1 совет не рождает).
+// Событие совета по факту нового боя. Приоритет: тильт > рекорд сессии > обычный бой (рекорд урона в проигранном бою при серии поражений не должен перекрывать совет сделать паузу). Рекорд — урон последнего боя строго больше всех предыдущих боёв сессии и в сессии уже было минимум 2 боя до него (иначе «рекорд» первого боя — пустой шум). Нет одиночного боя с известным результатом — события нет (агрегат k>1 совет не рождает).
 function adviceEvent(input) {
   const lbRaw = safeGet(input, 'lastBattle');
   if (!lbRaw || typeof lbRaw !== 'object') return null;
@@ -470,8 +438,7 @@ function adviceEvent(input) {
     idPresent: lbIdRaw != null,
   };
   if (lb.battles !== 1 || lb.win == null) return null;
-  // IK19-230: конфликт win/result/wins последнего боя — карантин,
-  // события нет (как DG01 в sessionResults), а не бой по одному полю.
+  // IK19-230: конфликт win/result/wins последнего боя — карантин, события нет (как DG01 в sessionResults), а не бой по одному полю.
   const lbResultRaw = safeGet(lbRaw, 'result');
   const lbResult = typeof lbResultRaw === 'string' ? lbResultRaw.trim().toLowerCase() : null;
   const lbWinsRaw = safeGet(lbRaw, 'wins');
@@ -481,28 +448,54 @@ function adviceEvent(input) {
   const lbLosses = countStr(lbLossesRaw);
   const lbDraws = countStr(lbDrawsRaw);
   if (
-    // JT-230: wins вне {0,1} при battles=1 — исход неизвестен.
-    (lbWinsRaw != null && lbWins !== 0 && lbWins !== 1) ||
+    (lbWinsRaw != null && lbWins !== 0 && lbWins !== 1) || // JT-230: wins вне {0,1} при battles=1 — исход неизвестен.
     (lbDrawsRaw != null && lbDraws !== 0) ||
     (lbLossesRaw != null && lbLosses !== 0 && lbLosses !== 1) ||
     (lbWins === 0 && lbLosses === 0) ||
     (lbLosses === 1 && lb.win !== false) ||
-    normalizeResult(lbResult) === 'draw' /* DH0026D17-ZKY03 */ ||
-    (normalizeResult(lbResult) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
+    ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(
+      lbResult,
+    ) /* DH0026D17-ZKY03 */ ||
+    ([
+      'win',
+      'wins',
+      'won',
+      'victory',
+      'победа',
+      'победы',
+      'побед',
+      'победил',
+      'выиграл',
+      'перемога',
+      'перемоги',
+      'перемог',
+      'виграв',
+    ].includes(lbResult) /* DH0026D17-ZKY02 словарь исхода ядра */
       ? lb.win !== true
       : false) ||
-    (normalizeResult(lbResult) === 'loss' /* DH0026D17-ZKY02 */ ? lb.win !== false : false) ||
+    ([
+      'loss',
+      'losses',
+      'defeat',
+      'lost',
+      'lose',
+      'поражение',
+      'поражения',
+      'поражений',
+      'проиграл',
+      'поразка',
+      'поразки',
+      'поразок',
+      'програв',
+    ].includes(lbResult) /* DH0026D17-ZKY02 */
+      ? lb.win !== false
+      : false) ||
     (lbWins === 1 && lb.win !== true) ||
     (lbWins === 0 && lb.win !== false)
   )
     return null;
   const resultsRaw = safeGet(input, 'results');
-  // EH02/EH03-230: дубли одного боя (id) считаем один раз, а
-  // порядок серии/рекорда — хронология по at, не порядок массива.
-  // JQ06/JQ07-230: снимок полей, дедуп после сортировки (конфликт
-  // исхода одного id — win:null), бои ПОСЛЕ lastBattle по at в его
-  // серию/рекорд не входят: старый lastBattle не доклеивается
-  // новейшим, рекорд не считается относительно будущего.
+  // EH02/EH03-230: дубли одного боя (id) считаем один раз, а порядок серии/рекорда — хронология по at, не порядок массива. JQ06/JQ07-230: снимок полей, дедуп после сортировки (конфликт исхода одного id — win:null), бои ПОСЛЕ lastBattle по at в его серию/рекорд не входят: старый lastBattle не доклеивается новейшим, рекорд не считается относительно будущего.
   const lbAt = parseAt(safeGet(lbRaw, 'at'));
   const snapResults = (Array.isArray(resultsRaw) ? resultsRaw : [])
     .filter((r) => r && typeof r === 'object')
@@ -510,12 +503,39 @@ function adviceEvent(input) {
       const w = winNormValue(safeGet(r, 'win'));
       const resRaw = safeGet(r, 'result');
       const res = typeof resRaw === 'string' ? resRaw.trim().toLowerCase() : null;
-      const resWin =
-        normalizeResult(res) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
-          ? true
-          : normalizeResult(res) === 'loss' /* DH0026D17-ZKY02 */
-            ? false
-            : null;
+      const resWin = [
+        'win',
+        'wins',
+        'won',
+        'victory',
+        'победа',
+        'победы',
+        'побед',
+        'победил',
+        'выиграл',
+        'перемога',
+        'перемоги',
+        'перемог',
+        'виграв',
+      ].includes(res) /* DH0026D17-ZKY02 словарь исхода ядра */
+        ? true
+        : [
+              'loss',
+              'losses',
+              'defeat',
+              'lost',
+              'lose',
+              'поражение',
+              'поражения',
+              'поражений',
+              'проиграл',
+              'поразка',
+              'поразки',
+              'поразок',
+              'програв',
+            ].includes(res) /* DH0026D17-ZKY02 */
+          ? false
+          : null;
       const winsRaw = safeGet(r, 'wins');
       const wins = countStr(winsRaw);
       const winsWin = wins === 1 ? true : wins === 0 ? false : null;
@@ -525,12 +545,13 @@ function adviceEvent(input) {
       const drawsZHC = countStr(drawsRawZHC);
       const known = [w, resWin, winsWin, lossesZHC === 1 ? false : null].filter((v) => v != null);
       const win =
-        // JT-230: wins вне {0,1} — исход неизвестен, не по win/result.
-        (winsRaw != null && winsWin == null) ||
+        (winsRaw != null && winsWin == null) || // JT-230: wins вне {0,1} — исход неизвестен, не по win/result.
         (drawsRawZHC != null && drawsZHC !== 0) ||
         (lossesRawZHC != null && lossesZHC !== 0 && lossesZHC !== 1) ||
         (wins === 0 && lossesZHC === 0) ||
-        normalizeResult(res) === 'draw' /* DH0026D17-ZKY03 */ ||
+        ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(
+          res,
+        ) /* DH0026D17-ZKY03 */ ||
         !known.length ||
         !known.every((v) => v === known[0])
           ? null
@@ -578,33 +599,25 @@ function adviceEvent(input) {
   const lastIdRaw = last && typeof last === 'object' ? safeGet(last, 'id') : undefined;
   const lastId = scalarId(lastIdRaw);
   const lastDmg = last && typeof last === 'object' ? safeGet(last, 'damage') : undefined;
-  // Both ids present and different: a different battle, however equal
-  // win/damage look. Damage-only matching is only for id-less results.
+  // Both ids present and different: a different battle, however equal win/damage look. Damage-only matching is only for id-less results.
   const member =
     !!last &&
     typeof last === 'object' &&
     lastWin === lb.win &&
-    // FB06/HF06a: matching по урону — только когда обе стороны вовсе
-    // без id; присутствующий, но нескалярный id матч не доказывает.
+    // FB06/HF06a: matching по урону — только когда обе стороны вовсе без id; присутствующий, но нескалярный id матч не доказывает.
     (lb.idPresent || last?.idPresent
       ? lb.id != null && lastId != null && String(lastId) === String(lb.id)
       : // JT-230: оба без id и оба без урона при том же исходе — тот
-        // же бой, а не ещё одно поражение для тильта.
-        (dmg != null && damageNum(lastDmg) === dmg) || (dmg == null && damageNum(lastDmg) == null));
+        (dmg != null && damageNum(lastDmg) === dmg) || (dmg == null && damageNum(lastDmg) == null)); // же бой, а не ещё одно поражение для тильта.
   const idInResults =
     lb.id != null &&
     results.some((r) => {
       const rid = r && typeof r === 'object' ? scalarId(safeGet(r, 'id')) : null;
       return rid != null && String(rid) === String(lb.id);
     });
-  // HJ10-230: рекорд считается и когда lastBattle ещё не попал в
-  // results (как тильт CR08): сравнение со всеми предыдущими боями
-  // сессии, минимум 2 боя до него. Уже учтённый бой (id в results,
-  // но не последний) рекордом заново не становится.
+  // HJ10-230: рекорд считается и когда lastBattle ещё не попал в results (как тильт CR08): сравнение со всеми предыдущими боями сессии, минимум 2 боя до него. Уже учтённый бой (id в results, но не последний) рекордом заново не становится.
   if (dmg != null && (member || !idInResults)) {
-    // JT-230: бой с присутствующим, но непарсящимся at в рекорд не
-    // считается (его место в сессии неизвестно); неизвестный урон
-    // предыдущего боя рекорд не подтверждает — он мог быть выше.
+    // JT-230: бой с присутствующим, но непарсящимся at в рекорд не считается (его место в сессии неизвестно); неизвестный урон предыдущего боя рекорд не подтверждает — он мог быть выше.
     const prevRows = (member ? results.slice(0, -1) : results).filter((r) => {
       const atRaw = r && typeof r === 'object' ? safeGet(r, 'at') : null;
       return atRaw == null || parseAt(atRaw) != null;
@@ -625,20 +638,13 @@ function adviceEvent(input) {
   return { kind, tilt, sessionRecord, prevRecord, battleId: lb.id != null ? lb.id : null };
 }
 
-// ---------- Авто-компакт при игре (пункт 8) ----------
-// Чистая машина состояний. Размер пользователя в настройках НЕ трогаем:
-// компакт — runtime-эффективный размер, пока игра запущена.
-// Ручная смена размера во время игры (manualSize) ставит override до
-// следующего запуска игры: авто-компакт больше не перебивает, а при
-// выходе из игры размер не «восстанавливается» поверх ручного выбора.
+// ---------- Авто-компакт при игре (пункт 8) ---------- Чистая машина состояний. Размер пользователя в настройках НЕ трогаем: компакт — runtime-эффективный размер, пока игра запущена. Ручная смена размера во время игры (manualSize) ставит override до следующего запуска игры: авто-компакт больше не перебивает, а при выходе из игры размер не «восстанавливается» поверх ручного выбора.
 function createAutoCompact() {
   return { gameRunning: false, active: false, override: false, prevSize: null };
 }
-// FZ07-230: null/frozen state — работаем с копией, не throw и не
-// тихий no-op (возвращённое состояние несёт результат).
+// FZ07-230: null/frozen state — работаем с копией, не throw и не тихий no-op (возвращённое состояние несёт результат).
 function ensureAutoCompactState(state) {
-  // JQ05-230: non-writable/accessor поле (как reliability IS08/09) —
-  // запись в него молча терялась; работаем с клоном-снимком.
+  // JQ05-230: non-writable/accessor поле (как reliability IS08/09) — запись в него молча терялась; работаем с клоном-снимком.
   let extensible = false;
   try {
     extensible = !!state && typeof state === 'object' && Object.isExtensible(state);
@@ -688,8 +694,7 @@ function autoCompactOnExit(stateIn) {
   state.prevSize = null;
   return state;
 }
-// Пользователь сам сменил размер. Во время игры при включённом
-// авто-компакте — уважаем до следующего запуска игры.
+// Пользователь сам сменил размер. Во время игры при включённом авто-компакте — уважаем до следующего запуска игры.
 function autoCompactManualSize(stateIn, opts) {
   const state = ensureAutoCompactState(stateIn);
   const o = { enabled: safeGet(opts, 'enabled') }; // HF07-230
@@ -699,9 +704,7 @@ function autoCompactManualSize(stateIn, opts) {
   }
   return state;
 }
-// Переключатель авто-компакта: выключили во время игры — сразу вернуть
-// обычный размер; включили во время игры — применить компакт сейчас
-// (это явное действие пользователя, override снимается).
+// Переключатель авто-компакта: выключили во время игры — сразу вернуть обычный размер; включили во время игры — применить компакт сейчас (это явное действие пользователя, override снимается).
 function autoCompactSetEnabled(stateIn, enabled, userSize) {
   const state = ensureAutoCompactState(stateIn);
   if (enabled !== true) {
@@ -716,16 +719,13 @@ function autoCompactSetEnabled(stateIn, enabled, userSize) {
   return state;
 }
 function effectiveWidgetSize(state, userSize) {
-  // DG04-230: active/override из синка строками — только настоящий
-  // boolean true включает компакт, 'false' его не включает.
-  // EH04-230: устаревший active без запущенной игры компакт не держит. // П28MK28-MK08
+  // DG04-230: active/override из синка строками — только настоящий boolean true включает компакт, 'false' его не включает. EH04-230: устаревший active без запущенной игры компакт не держит. // П28MK28-MK08
   if (
     safeGet(state, 'active') === true &&
     safeGet(state, 'override') !== true &&
     safeGet(state, 'gameRunning') === true
   )
-    // HF07b
-    return 'compact';
+    return 'compact'; // HF07b
   // ПВИД229: мусорный размер не проходит насквозь в раскладку окна.
   return WIDGET_SIZES.includes(userSize) ? userSize : 'medium';
 }

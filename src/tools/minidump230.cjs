@@ -260,10 +260,16 @@ function symModuleDebugId(text) {
   return m ? { debugId: m[1].toUpperCase(), pdb: m[2] } : null;
 }
 
-// Фаза 38: сверка версий Electron дампа/пакета — одна на
-// evidenceManifest и prun230 symbolicationPlan.
-function electronVersionProblems(o) {
+// Evidence bundle: дамп + stackwalk + версия Electron одним набором.
+// ok только при совпадении версий и непустом stackwalk, упоминающем
+// хотя бы один модуль дампа; иначе честно не зелёный.
+function evidenceManifest(opts) {
+  const o = opts || {};
   const problems = [];
+  const parsed = Buffer.isBuffer(o.dumpBuf)
+    ? parseMinidump(o.dumpBuf)
+    : { ok: false, problems: ['нет байтов minidump'], modules: [] };
+  problems.push(...parsed.problems);
   if (!o.electronVersion) problems.push('версия Electron дампа неизвестна');
   if (!o.packageElectronVersion) problems.push('версия Electron пакета неизвестна');
   if (
@@ -278,20 +284,6 @@ function electronVersionProblems(o) {
         o.packageElectronVersion,
     );
   }
-  return problems;
-}
-
-// Evidence bundle: дамп + stackwalk + версия Electron одним набором.
-// ok только при совпадении версий и непустом stackwalk, упоминающем
-// хотя бы один модуль дампа; иначе честно не зелёный.
-function evidenceManifest(opts) {
-  const o = opts || {};
-  const problems = [];
-  const parsed = Buffer.isBuffer(o.dumpBuf)
-    ? parseMinidump(o.dumpBuf)
-    : { ok: false, problems: ['нет байтов minidump'], modules: [] };
-  problems.push(...parsed.problems);
-  problems.push(...electronVersionProblems(o));
   const layout = symbolLayout(parsed.modules);
   problems.push(...layout.problems);
   // Символы обязаны физически лежать в evidence bundle, а не только
@@ -449,7 +441,6 @@ module.exports = {
   scrubStackwalk,
   symModuleDebugId,
   evidenceManifest,
-  electronVersionProblems,
   collectSymbolFiles,
   writeEvidenceBundle,
 };

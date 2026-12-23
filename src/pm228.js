@@ -420,8 +420,7 @@ function writeAveragesCache(compact, fetchedAt, from) {
     fetchedAt: strictNum(fetchedAt) >= 0 ? Math.floor(fetchedAt) : 0, // JV16-230 целая метка
     from: from === 'bundled' ? 'bundled' : from === 'live' ? 'live' : 'cache-stale', // П28MN28-MN07 запись неизвестного происхождения не штампуется живой
   };
-  // Битый compact не штампуем свежим: мусор с fetchedAt=now выглядел
-  // бы живым кэшем весь TTL.
+  // Битый compact не штампуем свежим: мусор с fetchedAt=now выглядел бы живым кэшем весь TTL.
   if (!normalizeAveragesCache(out)) out.fetchedAt = 0;
   return out;
 }

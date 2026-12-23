@@ -382,3 +382,47 @@ test('ПФАЗ230: мусор типов — null/пусто, не NaN и не t
   assert.equal(r.minBattles, 20, 'Infinity minBattles — дефолт, не эхо');
   assert.doesNotMatch(r.message, /Infinity|NaN/);
 });
+
+test('QC232-DELTA: санитизация не пересчитывает дельту второй формулой', () => {
+  // Половины сессией: модуль тренда и санитизация обязаны дать
+  // одинаковые winrateFrom/winrateTo/winrateDeltaPp/text.
+  const sess = (w1, b1, w2, b2) => {
+    const a = [];
+    for (let i = 0; i < b1; i++) a.push({ win: i < w1 });
+    for (let i = 0; i < b2; i++) a.push({ win: i < w2 });
+    return a;
+  };
+  const cases = [
+    // 999/2000 -> 1000/2000: сырая разница 0,05 п.п.; вторая формула
+    // округляла её до «+0,1%» при показываемых 50,0/50,0.
+    [999, 2000, 1000, 2000, 50, 50, 0, '► +0,05% — форма стабильна'],
+    // Равные половины: ноль без знака, не «+0%».
+    [500, 1000, 500, 1000, 50, 50, 0, '► 0% — форма стабильна'],
+    // 3/700 -> 20/700: 0,4 + 2,5 = 2,9 сходится; вторая формула
+    // печатала 2,4 при тех же винрейтах.
+    [3, 700, 20, 700, 0.4, 2.9, 2.5, '▲ +2,5% — форма растёт'],
+    // Зеркальные спады — тот же паритет со знаком минус.
+    [1000, 2000, 999, 2000, 50, 50, 0, '► -0,05% — форма стабильна'],
+    [20, 700, 3, 700, 2.9, 0.4, -2.5, '▼ -2,5% — спад формы'],
+  ];
+  for (const [w1, b1, w2, b2, from, to, delta, text] of cases) {
+    const r = trend({ sessionBattles: sess(w1, b1, w2, b2) });
+    assert.equal(r.status, 'ok');
+    const s = SelfCheck.sanitizeTrend(r);
+    assert.equal(s.status, 'ok');
+    for (const surface of [r, s]) {
+      assert.equal(surface.winrateFrom, from);
+      assert.equal(surface.winrateTo, to);
+      assert.equal(surface.winrateDeltaPp, delta);
+      assert.equal(surface.text, text);
+      // Показываемые цифры сходятся между собой.
+      assert.equal(
+        Math.round((surface.winrateFrom + surface.winrateDeltaPp) * 10),
+        Math.round(surface.winrateTo * 10),
+      );
+    }
+    assert.equal(s.arrow, r.arrow);
+    assert.equal(s.label, r.label);
+    assert.equal(s.significant, r.significant);
+  }
+});

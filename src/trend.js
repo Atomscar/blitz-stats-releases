@@ -1,6 +1,14 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
-const { normalizeResult, pluralRu } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
-const pluralBattlesR = (n) => pluralRu(n, 'бой', 'боя', 'боёв'); // П23R-AZ10
+function pluralBattlesR(n) {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return 'боёв';
+  if (!Number.isInteger(n)) return 'боя'; // П25CY-RA04
+  const a = Math.abs(n) % 100,
+    b = a % 10;
+  if (a > 10 && a < 20) return 'боёв';
+  if (b > 1 && b < 5) return 'боя';
+  if (b === 1) return 'бой';
+  return 'боёв';
+} // П23R-AZ10
 function pluralDaysR(n) { if (typeof n !== 'number' || !Number.isFinite(n)) return 'дней'; if (!Number.isInteger(n)) return 'дня'; const a = Math.abs(n) % 100, b = a % 10; if (a > 10 && a < 20) return 'дней'; if (b > 1 && b < 5) return 'дня'; if (b === 1) return 'день'; return 'дней'; } /* ПDH0544D16-VY01 склонение день/дня/дней по числу окна */
 function verbBattlesR(n, one, many) { return pluralBattlesR(n) === 'бой' ? one : many; } /* ПDH0544D16-VY02 глагол согласуется с числом боёв */
 // Blitz Stats — тренд-аналитика формы (идея №14), честность пакета 6е.
@@ -170,23 +178,19 @@ function snapshotDeltas(snapshots) {
   }));
 }
 
-function finish(first, second, source, days, minBattles) {
-  const total = first.battles + second.battles;
-  if (total < minBattles || first.winrate == null || second.winrate == null) {
-    return insufficient(source, total, minBattles, days, 'учтено ' + total + ' ' + pluralBattlesR(total) + ', форму сравнить не с чем');
-  }
-  // ПАГ3-230: классификация — по неокруглённой дельте (CI целиком
-  // >0 при дельте 0,04 п.п. — значимый рост, а не «мало данных»);
-  // округляется только показываемая цифра.
+// QC232-DELTA: ЕДИНАЯ формула показываемых from/to/delta/text тренда.
+// Санитизация (self-check-core4) обязана звать эту же функцию, а не
+// пересчитывать дельту своей копией: вторая формула округляла сырую
+// разницу до десятых и расходилась с модулем (999/2000 -> 1000/2000
+// давало «+0,1%» при винрейтах 50,0/50,0, равные половины — «+0%»).
+// methods36-A D6: дельта — разница ОКРУГЛЁННЫХ до десятых значений в
+// целых десятых (точное half-up по wins/battles), не округление
+// сырой разницы; классификация значимости — по сырой дельте.
+function trendDisplay(first, second, cls, total, minBattles) {
   const wrDeltaRaw = second.winrate - first.winrate;
-  // methods36-A D6: показываемые from/to/delta обязаны сходиться:
-  // дельта — разница ОКРУГЛЁННЫХ до десятых значений в целых десятых
-  // (точное half-up по wins/battles), а не округление сырой разницы
-  // (9.1 -> 54.5 давало delta 45.5 при разнице дисплея 45.4).
-  // Классификация значимости ниже — по-прежнему по сырой дельте.
   const tenths = (wins, battles, wr) => {
-    // П25BX-NZ04: краевая честность десятых, как сотых: неполный
-    // числитель не округляется в ровно 100, ненулевой — не в ровно 0.
+    // П25BX-NZ04: неполный числитель не округляется в ровно 100,
+    // ненулевой — не в ровно 0.
     if (Number.isSafeInteger(wins) && Number.isSafeInteger(battles) && battles > 0) {
       const n = 1000n * BigInt(wins);
       const d = BigInt(battles);
@@ -201,6 +205,26 @@ function finish(first, second, source, days, minBattles) {
   const toTenths = tenths(second.wins, second.battles, second.winrate);
   let wrDelta = (toTenths - fromTenths) / 10;
   if (wrDelta === 0) wrDelta = 0; // не -0
+  // Русская запятая; дельта в 0,0 показывается точнее, не «+0%»;
+  // DM13-230: знак только при ненулевой показываемой величине.
+  const shown = Math.abs(wrDelta) >= 0.05 || wrDeltaRaw === 0 ? Math.abs(wrDelta) : +Math.abs(wrDeltaRaw).toFixed(2);
+  const sign = shown === 0 ? '' : wrDeltaRaw >= 0 ? '+' : '-';
+  let text;
+  // IK28/JD23-230: малая выборка + незначимо — без драматичной дельты.
+  if (!cls.significant && total < Math.max(minBattles, 10)) text = cls.arrow + ' ' + cls.label;
+  // П27IQ-ZH03: ненулевая дельта меньше сотой — честное «<0,01%».
+  else if (shown === 0 && wrDeltaRaw !== 0) text = cls.arrow + ' ' + (wrDeltaRaw > 0 ? '+' : '-') + '<0,01% — ' + cls.label;
+  else text = cls.arrow + ' ' + sign + String(shown).replace('.', ',') + '% — ' + cls.label;
+  return { winrateFrom: fromTenths / 10, winrateTo: toTenths / 10, winrateDeltaPp: wrDelta, text };
+}
+
+function finish(first, second, source, days, minBattles) {
+  const total = first.battles + second.battles;
+  if (total < minBattles || first.winrate == null || second.winrate == null) {
+    return insufficient(source, total, minBattles, days, 'учтено ' + total + ' ' + pluralBattlesR(total) + ', форму сравнить не с чем');
+  }
+  // ПАГ3-230: классификация — по неокруглённой дельте.
+  const wrDeltaRaw = second.winrate - first.winrate;
   // Урон неизвестен хоть в одной половине — дельта null, а не
   // разница с нулём; выброс за разумный предел тоже null.
   let dmgDelta = first.avgDamage == null || second.avgDamage == null ? null : second.avgDamage - first.avgDamage;
@@ -208,6 +232,7 @@ function finish(first, second, source, days, minBattles) {
   if (dmgDelta != null && Math.abs(dmgDelta) > 2 * MAX_AVG_DAMAGE) dmgDelta = null;
   const ci = newcombeWilsonPp(first.wins, first.battles, second.wins, second.battles);
   const cls = classifyDelta(wrDeltaRaw, ci);
+  const disp = trendDisplay(first, second, cls, total, minBattles);
   return {
     status: 'ok',
     source: source,
@@ -218,33 +243,16 @@ function finish(first, second, source, days, minBattles) {
     secondWins: second.wins,
     minBattles: minBattles,
     windowDays: days,
-    winrateFrom: fromTenths / 10,
-    winrateTo: toTenths / 10,
-    winrateDeltaPp: wrDelta,
+    winrateFrom: disp.winrateFrom,
+    winrateTo: disp.winrateTo,
+    winrateDeltaPp: disp.winrateDeltaPp,
     ciLowPp: ci ? ci.lowPp : null,
     ciHighPp: ci ? ci.highPp : null,
     significant: cls.significant,
     avgDamageDelta: dmgDelta,
     arrow: cls.arrow,
     label: cls.label,
-    // Русская десятичная запятая: «+1,2%», не «+1.2%». Дельта,
-    // округляющаяся в 0,0, показывается точнее, а не «+0%».
-    // DM13-230: знак — только при ненулевой показываемой величине
-    // (дельта -0,001 п.п. не печатается как «-0%»).
-    text: (() => {
-      const shown = Math.abs(wrDelta) >= 0.05 || wrDeltaRaw === 0 ? Math.abs(wrDelta) : +Math.abs(wrDeltaRaw).toFixed(2);
-      const sign = shown === 0 ? '' : wrDeltaRaw >= 0 ? '+' : '-';
-      // IK28-230: малая выборка + незначимо — без драматичной дельты.
-      // JD23-230: порог текста — параметр minBattles, не константа
-      // 20; IK28-230: но драматичная дельта на <10 боёв не объявляется
-      // даже при сознательно низком minBattles.
-      if (!cls.significant && total < Math.max(minBattles, 10)) return cls.arrow + ' ' + cls.label;
-      /* П27IQ-ZH03: ненулевая дельта меньше сотой — честное «<0,01%»
-         со знаком, не «0% — форма стабильна». */
-      if (shown === 0 && wrDeltaRaw !== 0)
-        return cls.arrow + ' ' + (wrDeltaRaw > 0 ? '+' : '-') + '<0,01% — ' + cls.label;
-      return cls.arrow + ' ' + sign + String(shown).replace('.', ',') + '% — ' + cls.label;
-    })(),
+    text: disp.text,
   };
 }
 
@@ -351,11 +359,11 @@ function computeTrend(input) {
       // JN24/JN25-230: win 0/1/'0'/'1' — исход как boolean; конфликт — карантин.
       const winStr = typeof winFlag === 'string' ? winFlag.trim().toLowerCase() : null;
       const winNorm = winFlag === true || winFlag === 1 || winStr === '1' || winStr === 'true' ? true : winFlag === false || winFlag === 0 || winStr === '0' || winStr === 'false' ? false : null;
-      if (normalizeResult(result) === 'draw') return null; /* DH0026D17-ZKY02 */
-      if ((winNorm === false && (normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */)) || (winNorm === true && (normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */))) {
+      if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)) return null; /* DH0026D17-ZKY02 */
+      if ((winNorm === false && (['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */)) || (winNorm === true && (['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(result) /* DH0026D17-ZKY02 */))) {
         return null;
       }
-      const win = normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */ ? false : winNorm;
+      const win = ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(result) /* DH0026D17-ZKY02 */ ? false : winNorm;
       if (win == null) return null;
       const tsRaw = safeGet(b, 'ts');
       const atRaw = safeGet(b, 'at');
@@ -573,6 +581,7 @@ module.exports = {
   snapshotDeltas: snapshotDeltas,
   newcombeWilsonPp: newcombeWilsonPp,
   classifyDelta: classifyDelta,
+  trendDisplay: trendDisplay,
   bayesShrinkRate: Analytics229.bayesShrinkRate,
   bhFdr: Analytics229.bhFdr,
   conformalInterval: Analytics229.conformalInterval,

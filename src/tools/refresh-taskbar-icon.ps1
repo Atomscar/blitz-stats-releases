@@ -60,6 +60,15 @@ try {
   # Свой ярлык — только точный путь exe (нормализованный), чужая копия
   # с тем же leaf-именем не перецеливается.
   $exeFull = [System.IO.Path]::GetFullPath($ExePath)
+  # П23BP234 (QC 13:44): переезд папки — закреплённый ярлык, чья цель
+  # прежний exe установки (BLITZ_PREVIOUS_EXE_PATH от установщика),
+  # перецеливается на новый exe; чужой ярлык с тем же именем файла
+  # не трогается, цель сверяется полным путём.
+  $prevExeFull = $null
+  if ($env:BLITZ_PREVIOUS_EXE_PATH) {
+    try { $prevExeFull = [System.IO.Path]::GetFullPath($env:BLITZ_PREVIOUS_EXE_PATH) } catch { $prevExeFull = $null }
+    if ($prevExeFull -ieq $exeFull) { $prevExeFull = $null }
+  }
   $icoPath = Join-Path (Split-Path $ExePath -Parent) 'icon.ico'
   # DH0744D16-WY04: закреплённые ярлыки панели задач и меню «Пуск»
   # текущего и остальных профилей (установщик с повышением), как
@@ -93,7 +102,7 @@ try {
           $target = ($sc.TargetPath -replace '"', '').Trim()
           $isOurs = $false
           if ($target) {
-            try { $isOurs = ([System.IO.Path]::GetFullPath($target) -ieq $exeFull) } catch { $isOurs = $false }
+            try { $targetFull = [System.IO.Path]::GetFullPath($target); $isOurs = ($targetFull -ieq $exeFull) -or ($prevExeFull -and ($targetFull -ieq $prevExeFull)) } catch { $isOurs = $false }
           }
           if ($isOurs) {
             $name = $_.Name
@@ -105,6 +114,13 @@ try {
             $new.TargetPath = $ExePath
             $new.Arguments = $sc.Arguments
             $new.WorkingDirectory = $sc.WorkingDirectory
+            if ($prevExeFull -and $sc.WorkingDirectory) {
+              try {
+                if ([System.IO.Path]::GetFullPath($sc.WorkingDirectory) -ieq [System.IO.Path]::GetDirectoryName($prevExeFull)) {
+                  $new.WorkingDirectory = Split-Path $ExePath -Parent
+                }
+              } catch { }
+            }
             $new.Hotkey = $sc.Hotkey
             $new.Description = $sc.Description
             $new.WindowStyle = $sc.WindowStyle

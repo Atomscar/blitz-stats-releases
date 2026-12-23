@@ -61,10 +61,9 @@ npm install -D lefthook && npx lefthook install
 формат поправлен и уже в коммите.
 
 В зеркале уже есть `.husky` + `lint-staged.config.js` (тот же biome по
-staged, gitleaks — в `.husky/pre-commit`); `.pre-commit-config.yaml` в
-зеркале нет (старая remote-копия мёртвая, к удалению — сверка CI230-05).
-Два biome-хука одновременно не держать: включил lefthook — отключи biome
-в lint-staged; gitleaks оставь в одном месте на выбор.
+staged) и `.pre-commit-config.yaml` (gitleaks). Два biome-хука одновременно
+не держать: включил lefthook — отключи biome в lint-staged; gitleaks оставь
+в одном месте на выбор.
 
 ## С4. Ratchet: main.js не растёт, новый модуль ≤600 строк
 

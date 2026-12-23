@@ -13,14 +13,10 @@ const Pm228 = require('./pm228.js');
 const { strictNum, strictInt, strictPct, canonIdValue } = require('./strict-num230.js');
 const { KEEP_DAYS, validDate, shiftDate, dayDiff, fmtDate, counter, cleanEntry, mergeDay,
   mergeHistory, pruneList, recordDay, ensureDailyBase, insidePeriodBase, rangeEndObserved,
-  serverSnapshotDate, cloneJson, explicitOwner, explicitRegion, regionCanonPS } = require('./ps228-core.js'); /* DH1829D16-ZGP04 */
+  cloneJson, explicitOwner, explicitRegion, regionCanonPS } = require('./ps228-core.js'); /* DH1829D16-ZGP04 */
+const { mergeImported, snapshotStatus } = require('./ps228-io232.js'); // распил 2.3.4 под baseline, реэкспорт ниже
+const { normRegion, USER_SECTIONS232, cleanUserSections232, HISTORY_SECTIONS232, HISTORY_MAP_BYTE_CAP232, cleanHistorySections232, ACCOUNT_SECTION_FATE232, plainMap232, rescueUserSections232, setStoreField, mergeDaySnapsEW } = require('./ps228-history232.js'); // распил 2.3.4: разделы аккаунта, реэкспорт ниже
 
-// ПDH0409D16-UV10: регион — только канон продукта eu/na/asia
-// (com — na): 'ru'/'xx' не кладут историю под недостижимый ключ
-// архива, неизвестный регион — legacy-ключ без региона.
-const normRegion = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; }; /* DH1906D16-ZHE01 */
-const USER_SECTIONS232 = ['goals', 'dailyGoals', 'watchlist', 'playlist', 'customPeriod']; // П23US232 пользовательские разделы архивируются по паре ID+регион, как снимки; остальные разделы канона — производные/перезапрашиваемые или намеренный сброс сессии
-const cleanUserSections232 = (src) => { const s = src && typeof src === 'object' && !Array.isArray(src) ? src : {}; const plain = (v) => v && typeof v === 'object' && !Array.isArray(v) ? cloneJson(v) : null; return { goals: Array.isArray(s.goals) ? cloneJson(s.goals) : [], dailyGoals: plain(s.dailyGoals) || { targetBattles: 0, targetWinrate: 0 }, watchlist: Array.isArray(s.watchlist) ? cloneJson(s.watchlist) : [], playlist: plain(s.playlist), customPeriod: plain(s.customPeriod) }; }; // П23US232 формы разделов поименно, битая форма — честная пустота
 function deltaFields(cur, base) {
   const pv = Pm228.deltaView(
     { battles: cur.regularBattles, wins: cur.wins, losses: cur.losses != null ? cur.losses : null, damage: cur.damageDealt },
@@ -278,16 +274,6 @@ function dailySeries(list, career, today) {
   return points;
 }
 
-// FY14-230: запись считается только если реально применилась (frozen store).
-function setStoreField(obj, key, value) {
-  try {
-    obj[key] = value;
-  } catch (_e) {
-    return false;
-  }
-  return obj[key] === value;
-}
-const mergeDaySnapsEW = /* П27EW-VO12 архив+текущие, валидные даты, кап 400; П29PO29-PO04 кап будущего до обрезки, как prune UZ06: локальное завтра календарно */ (a, b) => { const limitPO = new Date(Date.now()); limitPO.setDate(limitPO.getDate() + 1); const limitKeyPO = limitPO.getFullYear() + '-' + String(limitPO.getMonth() + 1).padStart(2, '0') + '-' + String(limitPO.getDate()).padStart(2, '0'); const out = {}; for (const src of [a, b]) { if (!src || typeof src !== 'object' || Array.isArray(src)) continue; for (const d of Object.keys(src)) { if (!validDate(d) || d > limitKeyPO || !src[d] || typeof src[d] !== 'object' || Array.isArray(src[d])) continue; out[d] = Object.assign({}, out[d] || {}, cloneJson(src[d])); } } const capped = {}; for (const k of Object.keys(out).sort().slice(-400)) capped[k] = out[k]; return capped; };
 function archiveAccount(store, ownerId, region) {
   const owner = canonIdValue(ownerId); // ПDH0626D16-XD07
   if (!store || typeof store !== 'object' || owner == null) return false;
@@ -299,8 +285,9 @@ function archiveAccount(store, ownerId, region) {
   ) {
     if (!setField(store, 'snapshotsByAccount', {})) return false;
   }
+  if (!rescueUserSections232(store)) return false; // П23USL232 старые разделы вне предела до вытеснения
   const reg = normRegion(region); const key = reg ? String(owner) + ':' + reg : String(owner); // DH1714-LM04
-  const prevRaw = store.snapshotsByAccount[key] || (reg === 'eu' && store.snapshotsByAccount[String(owner)] && !normRegion(store.snapshotsByAccount[String(owner)].region) ? store.snapshotsByAccount[String(owner)] : null);
+  const prevRaw = store.snapshotsByAccount[key] || (reg === 'eu' && store.snapshotsByAccount[String(owner)] && !normRegion(store.snapshotsByAccount[String(owner)].region) ? store.snapshotsByAccount[String(owner)] : null); // П21LEG голая legacy-запись — исторический eu, na/asia не читают/не сливают/не удаляют
   const prev = prevRaw && typeof prevRaw === 'object' ? prevRaw : {};
   const merged = mergeHistory({
     local: (Array.isArray(prev.snapshots) ? prev.snapshots : []).concat(
@@ -361,12 +348,23 @@ function archiveAccount(store, ownerId, region) {
     dailyBase: dailyBase,
     serverSnapsStatus: serverSnapsStatusZCO, /* ПDH1224D16-ZCO05 */
     lastServerSnapsFetchAt: (currentProven ? store.lastServerSnapsFetchAt : null) || prev.lastServerSnapsFetchAt || null,
-    userSections: cleanUserSections232(currentProven ? store : prev.userSections), // П23US232 неподтверждённый текущий владелец архив разделов не перезаписывает
     archivedAt: Date.now(),
   };
+  // П23USL232 разделы — в отдельную карту; неподтверждённый владелец архив не перезаписывает, голая legacy-карта принята eu.
+  if (!plainMap232(store.userSectionsByAccount) && !setField(store, 'userSectionsByAccount', {})) return false;
+  const secMap232 = store.userSectionsByAccount; const prevSec232 = plainMap232(secMap232[key]) || (reg === 'eu' && plainMap232(secMap232[String(owner)]) && (!normRegion(secMap232[String(owner)].region) || normRegion(secMap232[String(owner)].region) === 'eu') ? plainMap232(secMap232[String(owner)]) : null);
+  if (!setField(secMap232, key, { region: reg, userSections: cleanUserSections232(currentProven ? store : prevSec232 && plainMap232(prevSec232.userSections) ? prevSec232.userSections : prev.userSections), archivedAt: Date.now() })) return false;
+  if (reg === 'eu' && prevSec232 && prevSec232 === secMap232[String(owner)]) delete secMap232[String(owner)];
+  // П23HS232 история — в отдельную карту по паре ID+регион; неподтверждённый владелец прежнюю запись не перезаписывает, голая legacy-карта принята eu.
+  if (!plainMap232(store.historySectionsByAccount) && !setField(store, 'historySectionsByAccount', {})) return false;
+  const histMap232 = store.historySectionsByAccount; const prevHist232 = plainMap232(histMap232[key]) || (reg === 'eu' && plainMap232(histMap232[String(owner)]) && (!normRegion(histMap232[String(owner)].region) || normRegion(histMap232[String(owner)].region) === 'eu') ? plainMap232(histMap232[String(owner)]) : null);
+  if (!setField(histMap232, key, { region: reg, historySections: cleanHistorySections232(currentProven ? store : prevHist232 && plainMap232(prevHist232.historySections) ? prevHist232.historySections : {}, owner, reg), archivedAt: Date.now() })) return false;
+  if (reg === 'eu' && prevHist232 && prevHist232 === histMap232[String(owner)]) delete histMap232[String(owner)];
+  // П23HS232 байтовый предел тяжёлой карты: старейший чужой аккаунт уходит только под давлением, текущий не вытесняется никогда.
+  try { let histBytes232 = JSON.stringify(histMap232).length; while (histBytes232 > HISTORY_MAP_BYTE_CAP232 && Object.keys(histMap232).length > 1) { const victim232 = Object.keys(histMap232).filter((k) => k !== key).sort((a, b) => (Number.isFinite(histMap232[a]?.archivedAt) ? histMap232[a].archivedAt : 0) - (Number.isFinite(histMap232[b]?.archivedAt) ? histMap232[b].archivedAt : 0))[0]; if (!victim232) break; delete histMap232[victim232]; histBytes232 = JSON.stringify(histMap232).length; } } catch (_e) { /* несериализуемая карта пределом не режется */ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); }
   if (!setField(store.snapshotsByAccount, key, archiveEntry)) return false;
-  // П24BJ-ND03: legacy-архив принят в регион — legacy-ключ удаляется,
-  // та же история не восстановится потом в другой регион.
+  // П24BJ-ND03 + П21LEG: legacy принят eu — ключ удаляется, история
+  // не восстановится в другой регион; чужой регион ключ не трогает.
   if (reg === 'eu' && prevRaw && prevRaw === store.snapshotsByAccount[String(owner)]) delete store.snapshotsByAccount[String(owner)];
   // ПСКАЛ5-230: cap числа аккаунтов в архиве (LRU по archivedAt,
   // старые записи без метки — по последней дате снимка): переключение
@@ -401,11 +399,16 @@ function restoreAccount(store, accountId, region) {
   const reg = normRegion(region); const byAcc = store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object' ? store.snapshotsByAccount : {};
   const archByKey = reg ? byAcc[String(owner) + ':' + reg] : null; const archLegacy = byAcc[String(owner)];
   const arch = archByKey && typeof archByKey === 'object' ? archByKey
-    : archLegacy && typeof archLegacy === 'object' && !Array.isArray(archLegacy) && !regionCanonPS(archLegacy).conflict && !(regionCanonPS(archLegacy).given && !regionCanonPS(archLegacy).key) && (regionCanonPS(archLegacy).key ? regionCanonPS(archLegacy).key === reg : reg === 'eu' || !reg) ? archLegacy : null; /* DH1829D16-ZGP04 ПDH0409D16-UV10 */
-  if (!arch || typeof arch !== 'object') return false;
+    : archLegacy && typeof archLegacy === 'object' && !Array.isArray(archLegacy) && !regionCanonPS(archLegacy).conflict && !(regionCanonPS(archLegacy).given && !regionCanonPS(archLegacy).key) && (regionCanonPS(archLegacy).key ? regionCanonPS(archLegacy).key === reg : reg === 'eu' || !reg) ? archLegacy : null; /* DH1829D16-ZGP04 П21LEG голая без региона — только eu, явный регион — своему */
+  rescueUserSections232(store); // П23USL232 разделы старого архива — в отдельную карту до чтения; голая карта — только eu
+  const secMap232 = plainMap232(store.userSectionsByAccount) || {}; const secByKey232 = reg ? plainMap232(secMap232[String(owner) + ':' + reg]) : null; const secLegacy232 = plainMap232(secMap232[String(owner)]);
+  const secEntry232 = secByKey232 && plainMap232(secByKey232.userSections) ? secByKey232 : secLegacy232 && plainMap232(secLegacy232.userSections) && !regionCanonPS(secLegacy232).conflict && !(regionCanonPS(secLegacy232).given && !regionCanonPS(secLegacy232).key) && (regionCanonPS(secLegacy232).key ? regionCanonPS(secLegacy232).key === reg : reg === 'eu' || !reg) ? secLegacy232 : null;
+  const histMap232 = plainMap232(store.historySectionsByAccount) || {}; const histByKey232 = reg ? plainMap232(histMap232[String(owner) + ':' + reg]) : null; const histLegacy232 = plainMap232(histMap232[String(owner)]);
+  const histEntry232 = histByKey232 && plainMap232(histByKey232.historySections) ? histByKey232 : histLegacy232 && plainMap232(histLegacy232.historySections) && !regionCanonPS(histLegacy232).conflict && !(regionCanonPS(histLegacy232).given && !regionCanonPS(histLegacy232).key) && (regionCanonPS(histLegacy232).key ? regionCanonPS(histLegacy232).key === reg : reg === 'eu' || !reg) ? histLegacy232 : null; // П23HS232 голая карта истории — только eu, чужой регион свою историю не получает
+  if ((!arch || typeof arch !== 'object') && !secEntry232 && !histEntry232) return false; // П23USL232+П23HS232 снимки вытеснены, а разделы и история возвращаются одни
   const setField = (key, value) => setStoreField(store, key, value); // FY14-230
   const restored = mergeHistory({
-    local: (Array.isArray(arch.snapshots) ? arch.snapshots : []).concat(
+    local: (arch && Array.isArray(arch.snapshots) ? arch.snapshots : []).concat(
       Array.isArray(store.snapshots) ? store.snapshots : [],
     ),
     accountId: owner, region: reg,
@@ -414,26 +417,26 @@ function restoreAccount(store, accountId, region) {
   // JV20-230: восстановление атомарно — отказ записи одного поля
   // (frozen/non-writable) откатывает уже применённые, а не оставляет
   // store наполовину восстановленным при честном false.
-  const planned = [['snapshots', restored]];
+  const planned = arch ? [['snapshots', restored]] : []; // П23USL232 без архива снимков живые снимки не трогаем
   // CM38: чужие существующие заменяются своим архивом.
   const archRegionOk = (v) => { const rc = regionCanonPS(v); return !rc.conflict && !(rc.given && !rc.key) && (!rc.key || !reg || rc.key === reg); }; /* DH1829D16-ZGP04 П24BJ-ND03 + ПDH0409D16-UV10 */
-  const restoringServerZCO = explicitOwner(arch.serverSnapshots) === owner && archRegionOk(arch.serverSnapshots) && explicitOwner(store.serverSnapshots) !== owner;
+  const restoringServerZCO = !!arch && explicitOwner(arch.serverSnapshots) === owner && archRegionOk(arch.serverSnapshots) && explicitOwner(store.serverSnapshots) !== owner;
   if (restoringServerZCO) {
     planned.push(['serverSnapshots', cloneJson(arch.serverSnapshots)]);
     const stZCO = arch.serverSnapsStatus && typeof arch.serverSnapsStatus === 'object' && !Array.isArray(arch.serverSnapsStatus) && (arch.serverSnapsStatus.state === 'ok' || arch.serverSnapsStatus.state === 'error') ? { state: arch.serverSnapsStatus.state, at: typeof arch.serverSnapsStatus.at === 'string' ? arch.serverSnapsStatus.at.slice(0, 40) : null, updatedAt: typeof arch.serverSnapsStatus.updatedAt === 'string' ? arch.serverSnapsStatus.updatedAt.slice(0, 40) : (typeof arch.serverSnapshots.updatedAt === 'string' ? arch.serverSnapshots.updatedAt.slice(0, 40) : null), count: Number.isSafeInteger(arch.serverSnapsStatus.count) && arch.serverSnapsStatus.count >= 0 ? arch.serverSnapsStatus.count : null } : (typeof arch.serverSnapshots.updatedAt === 'string' ? { state: 'ok', at: null, updatedAt: arch.serverSnapshots.updatedAt.slice(0, 40), count: null } : null); /* ПDH1224D16-ZCO05 дата серверных данных восстанавливается с архивными снимками, устаревание честно */
     if (stZCO) planned.push(['serverSnapsStatus', stZCO]);
   }
-  if (explicitOwner(arch.dailyBase) === owner && archRegionOk(arch.dailyBase) && explicitOwner(store.dailyBase) !== owner) {
+  if (arch && explicitOwner(arch.dailyBase) === owner && archRegionOk(arch.dailyBase) && explicitOwner(store.dailyBase) !== owner) {
     planned.push(['dailyBase', cloneJson(arch.dailyBase)]);
   }
   // ПDH0409D16-UV11: tank/mastery/cmp восстанавливаются только из
   // архива владельца: текущие снимки store без доказанного владельца
   // не подмешиваются (изоляция при смене аккаунта), чужие очищаются.
-  for (const kEW of ['tankSnapshots', 'masterySnapshots'])
+  if (arch) for (const kEW of ['tankSnapshots', 'masterySnapshots'])
     planned.push([kEW, mergeDaySnapsEW(arch[kEW], null)]);
   {
     const archCmp =
-      arch.cmpSnapshots && typeof arch.cmpSnapshots === 'object' && !Array.isArray(arch.cmpSnapshots)
+      arch?.cmpSnapshots && typeof arch.cmpSnapshots === 'object' && !Array.isArray(arch.cmpSnapshots)
         ? arch.cmpSnapshots
         : {};
     const mergedCmp = Object.assign({}, cloneJson(archCmp));
@@ -444,10 +447,11 @@ function restoreAccount(store, accountId, region) {
     cmpKeys.forEach((k) => {
       cappedCmp[k] = mergedCmp[k];
     });
-    planned.push(['cmpSnapshots', cappedCmp]);
+    if (arch) planned.push(['cmpSnapshots', cappedCmp]);
   }
   // ПDH0519-AX7: будущая/битая метка из архива не восстанавливается.
   if (
+    arch &&
     !store.lastServerSnapsFetchAt &&
     typeof arch.lastServerSnapsFetchAt === 'number' &&
     arch.lastServerSnapsFetchAt > 0 &&
@@ -455,7 +459,9 @@ function restoreAccount(store, accountId, region) {
   ) {
     planned.push(['lastServerSnapsFetchAt', arch.lastServerSnapsFetchAt]);
   }
-  if (arch.userSections && typeof arch.userSections === 'object' && !Array.isArray(arch.userSections)) { const us232 = cleanUserSections232(arch.userSections); for (const f232 of USER_SECTIONS232) planned.push([f232, us232[f232]]); } // П23US232 возврат своих разделов; старый архив без них честно пуст
+  const sectionsSrc232 = secEntry232 ? secEntry232.userSections : arch && plainMap232(arch.userSections) ? arch.userSections : null;
+  if (sectionsSrc232) { const us232 = cleanUserSections232(sectionsSrc232); for (const f232 of USER_SECTIONS232) planned.push([f232, us232[f232]]); } // П23USL232 возврат своих разделов из отдельной карты; старый архив без них честно пуст
+  if (histEntry232) { const hs232 = cleanHistorySections232(histEntry232.historySections, owner, reg); for (const f232 of HISTORY_SECTIONS232) planned.push([f232, hs232[f232]]); } // П23HS232 возврат своей истории поименно; старый архив без карты истории честно пуст
   const applied = [];
   for (const [key, value] of planned) {
     let prevValue;
@@ -470,158 +476,14 @@ function restoreAccount(store, accountId, region) {
     }
     applied.push([key, prevValue]);
   }
-  // П24BJ-ND03: legacy-архив, восстановленный в регион, помечается
-  // принятым этим регионом и не уезжает потом в другой.
-  if (reg === 'eu' && arch === archLegacy && !explicitRegion(arch) && store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object') { /* DH1829D16-ZGP04 */
+  // П24BJ-ND03 + П21LEG: legacy, восстановленный eu, помечается
+  // принятым eu; чужой регион не переименовывает и не удаляет.
+  if (arch && reg === 'eu' && arch === archLegacy && !explicitRegion(arch) && store.snapshotsByAccount && typeof store.snapshotsByAccount === 'object') { /* DH1829D16-ZGP04 */
     if (setStoreField(store.snapshotsByAccount, String(owner) + ':' + reg, Object.assign({}, arch, { region: reg }))) delete store.snapshotsByAccount[String(owner)];
   }
+  if (reg === 'eu' && secEntry232 && secEntry232 === secLegacy232 && !explicitRegion(secEntry232) && plainMap232(store.userSectionsByAccount) && setStoreField(store.userSectionsByAccount, String(owner) + ':' + reg, Object.assign({}, secEntry232, { region: reg }))) delete store.userSectionsByAccount[String(owner)]; // П23USL232 голая карта принята eu
+  if (reg === 'eu' && histEntry232 && histEntry232 === histLegacy232 && !explicitRegion(histEntry232) && plainMap232(store.historySectionsByAccount) && setStoreField(store.historySectionsByAccount, String(owner) + ':' + reg, Object.assign({}, histEntry232, { region: reg }))) delete store.historySectionsByAccount[String(owner)]; // П23HS232 голая карта истории принята eu
   return true;
-}
-
-function mergeImported(existing, imported, accountId, region) {
-  // DH2304-AO5: явный пустой импорт ({} / []) честно очищает снимки,
-  // а не воскрешает локальные. Отсутствие коллекции сюда не попадает:
-  // потребитель вызывает только при present в файле.
-  if (
-    imported != null &&
-    ((Array.isArray(imported) && imported.length === 0) ||
-      (typeof imported === 'object' && Object.keys(imported).length === 0))
-  )
-    return [];
-  const toList = (v) =>
-    Array.isArray(v)
-      ? v
-      : v && typeof v === 'object'
-        ? Object.keys(v)
-            .sort()
-            .map((d) =>
-              v[d] && typeof v[d] === 'object' ? Object.assign({}, v[d], { date: d }) : v[d],
-            )
-        : [];
-  // ПDJ4-230: existing не-массив ('evil') не губит корректный импорт.
-  // ES05: импорт без today не принимает будущее и режется до KEEP_DAYS.
-  const cap = shiftDate(new Date().toISOString().slice(0, 10), 1);
-  const merged = mergeHistory({
-    local: toList(existing).concat(toList(imported)),
-    accountId: accountId, region: region,
-    today: cap,
-  }).list;
-  return pruneList(merged, cap, KEEP_DAYS);
-}
-
-function snapshotStatus(opts) {
-  const o = opts || {};
-  const merged = mergeHistory({ local: o.local, server: o.server, accountId: o.accountId, region: o.region, today: o.today, serverFutureGraceDays: 1 }); // П24BJ-ND07: завтрашний серверный снимок не warn и считается серверным
-  const list = merged.list;
-  const first = list.length ? list[0].date : null;
-  const last = list.length ? list[list.length - 1].date : null;
-  const ageDays = last && validDate(o.today) ? Math.max(0, dayDiff(last, o.today)) : null;
-  const info = {
-    total: list.length,
-    localCount: merged.localCount,
-    serverCount: merged.serverCount,
-    dropped: merged.dropped, trimmed: merged.trimmed || 0, contradictory: merged.contradictory || 0, foreign: merged.foreign,
-    future: merged.future || 0, futureDate: merged.futureDate || null,
-    firstDate: first,
-    lastDate: last,
-    ageDays: ageDays,
-    serverState: o.serverState || null,
-    serverUpdatedAt: o.serverUpdatedAt || null,
-  };
-  const fmtCntZLV0144 = (n) => Number(n).toLocaleString('ru-RU'); // ПDH0144D17-ZLV03 счётчики/возраст снимков с группировкой
-  const range = list.length
-    ? 'снимков: ' +
-      fmtCntZLV0144(list.length) +
-      ' (' +
-      fmtDate(first) +
-      ' — ' +
-      fmtDate(last) +
-      ', локальных ' +
-      fmtCntZLV0144(merged.localCount) +
-      ', серверных ' +
-      fmtCntZLV0144(merged.serverCount) +
-      ')'
-    : 'снимков пока нет';
-  if (!list.length) {
-    info.status = 'warn';
-    // DH1414-IH02: снимок из будущего — называть дату, не врать о пустоте.
-    info.detail = info.future
-      ? 'Снимок датирован будущим (' + fmtDate(info.futureDate) + '): проверьте дату и часовой пояс. Периоды появятся, когда эта дата наступит, или после обновления статистики с верной датой.'
-      : 'История периодов пуста: ' + range + '. Периоды появятся после первого обновления статистики; дальше снимок пишется каждый игровой день.';
-    return info;
-  }
-  // П31E-FX06: единственный снимок не маскирует будущее/противоречия/
-  // устаревание — проверки ниже раньше ветки «только началась».
-  if (!validDate(o.today)) {
-    // CM39
-    info.status = 'warn';
-    info.detail = 'Дата проверки снимков невалидна: ' + range + '.';
-    return info;
-  }
-  // DH1414-IH02: будущий снимок рядом с валидной историей — warn с датой.
-  if (info.future > 0) {
-    info.status = 'warn';
-    info.detail = 'Есть снимок из будущего (' + fmtDate(info.futureDate) + '), он не учитывается: ' + range + '. Проверьте дату и часовой пояс.';
-    return info;
-  }
-  // JV04-230 + DH1114-FJ04: противоречивые — warn; обрезка по окну
-  // хранения (trimmed) противоречием не называется и не warn.
-  if ((merged.contradictory || 0) > 0) {
-    info.status = 'warn';
-    info.detail =
-      'Часть снимков противоречива и отброшена (' +
-      fmtCntZLV0144(merged.contradictory) +
-      '): ' +
-      range +
-      '. Периоды считаются по оставшейся согласованной истории.';
-    return info;
-  }
-  if (ageDays != null && ageDays > 2) {
-    info.status = 'warn';
-    info.detail =
-      'Последний снимок устарел (' +
-      fmtDate(last) +
-      ', ' +
-      fmtCntZLV0144(ageDays) +
-      ' дн. назад): ' +
-      range +
-      '. Обновите статистику — снимок сегодняшнего дня запишется сам.';
-    return info;
-  }
-  if (list.length < 2) {
-    info.status = 'warn';
-    info.detail =
-      'История только началась: ' +
-      range +
-      '. Периоды честно подписаны датой базы и накопятся по дням.';
-    return info;
-  }
-  // CE06-230: дата серверных данных видна; устаревшая — warn.
-  const srvDate = serverSnapshotDate(o.serverUpdatedAt, o.today);
-  const serverDate = srvDate.date;
-  if (srvDate.future) { // DH1554-JR02
-    info.status = 'warn';
-    info.detail = `Дата серверных данных в будущем (данные на ${serverDate ? fmtDate(serverDate) : 'неизвестную дату'}): проверьте дату и часовой пояс. ${range}. Последний снимок ${fmtDate(last)}.`;
-    return info;
-  }
-  if (srvDate.stale) {
-    info.status = 'warn';
-    info.detail = `Серверные снимки устарели (данные на ${serverDate ? fmtDate(serverDate) : 'неизвестную дату'}): ${range}. Последний снимок ${fmtDate(last)}.`;
-    return info;
-  }
-  if (o.serverState === 'error') {
-    info.status = 'ok';
-    info.detail =
-      'Серверные снимки сейчас недоступны, периоды считаются по локальным: ' +
-      range +
-      '. Последний снимок ' +
-      fmtDate(last) +
-      '.';
-    return info;
-  }
-  info.status = 'ok';
-  info.detail = `История на месте: ${range}. Последний снимок ${fmtDate(last)}${serverDate ? `. Серверные данные на ${fmtDate(serverDate)}.` : '.'}`;
-  return info;
 }
 
 module.exports = {
@@ -639,7 +501,7 @@ module.exports = {
   periodDelta: periodDelta,
   rangeDelta: rangeDelta,
   dailySeries: dailySeries,
-  archiveAccount: archiveAccount, USER_SECTIONS232: USER_SECTIONS232, // П23US232
+  archiveAccount: archiveAccount, USER_SECTIONS232: USER_SECTIONS232, rescueUserSections232: rescueUserSections232, HISTORY_SECTIONS232: HISTORY_SECTIONS232, ACCOUNT_SECTION_FATE232: ACCOUNT_SECTION_FATE232, cleanHistorySections232: cleanHistorySections232, // П23US232+П23USL232+П23HS232
   restoreAccount: restoreAccount,
   mergeImported: mergeImported,
   snapshotStatus: snapshotStatus,

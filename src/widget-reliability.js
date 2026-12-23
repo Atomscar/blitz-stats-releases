@@ -22,7 +22,6 @@
 // Универсальные виды: включённая строка обязана быть на плашке.
 // Фиксированные виды (mini/pre/post): набор задан видом, конструктор их
 // не меняет — это подписано в настройках, превью само переключается.
-const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 const ROW_IDS = Object.freeze([
   'winrate',
   'damage',
@@ -75,8 +74,7 @@ function previewViewForRow(rowId, currentViewRaw) {
   const currentView =
     typeof currentViewRaw === 'string' ? currentViewRaw.trim().toLowerCase() : currentViewRaw; // П29OP29-OP08
   rowId = canonRowId(rowId);
-  // ПАQ230: неизвестная строка вид не переключает — превью остаётся,
-  // где было (мусорный id не повод прыгать в «Основной»).
+  // ПАQ230: неизвестная строка вид не переключает — превью остаётся, где было (мусорный id не повод прыгать в «Основной»).
   if (!ROW_IDS.includes(rowId)) {
     return UNIVERSAL_VIEWS.concat(FIXED_VIEWS).includes(currentView) ? currentView : 'main';
   }
@@ -133,8 +131,7 @@ function createIntent(buttonId, x, y, at, downRect) {
           bottom: decimalGestureNum(safeRectField('bottom')),
         }
       : null;
-  // GO19-230: битый downRect ({}) — не геометрия: честно null,
-  // decideMouseUp откатится к текущему rect кнопки.
+  // GO19-230: битый downRect ({}) — не геометрия: честно null, decideMouseUp откатится к текущему rect кнопки.
   const rect = isValidRect(rawRect) ? rawRect : null;
   return { buttonId, x, y, at, clickFired: false, downRect: rect };
 }
@@ -158,8 +155,7 @@ function isValidRect(rect) {
 function pointInRect(x, y, rect) {
   x = decimalGestureNum(x);
   y = decimalGestureNum(y); /* DH2146D16-ZJE04 */
-  // ПВИД2-229: rect с Infinity/NaN или нулевой/перевёрнутый — не кнопка:
-  // иначе любое отпускание засчитывалось «в кнопке».
+  // ПВИД2-229: rect с Infinity/NaN или нулевой/перевёрнутый — не кнопка: иначе любое отпускание засчитывалось «в кнопке».
   if (!rect || typeof rect !== 'object') return false;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   let left, top, right, bottom;
@@ -193,8 +189,7 @@ function decideMouseUp(intent, up) {
     return 'cancel';
   }
 }
-// JT-230: снимок rect одним чтением полей — меняющийся getter left
-// не проходит валидацию одним значением, а проверку точки другим.
+// JT-230: снимок rect одним чтением полей — меняющийся getter left не проходит валидацию одним значением, а проверку точки другим.
 function snapRect(rect) {
   if (!rect || typeof rect !== 'object') return null;
   const out = {
@@ -233,8 +228,7 @@ function decideMouseUpInner(intent, up) {
   if (!Number.isFinite(upX) || !Number.isFinite(upY) || !Number.isFinite(upAt)) return 'cancel';
   if (!Number.isFinite(intentAt) || !HEADER_BUTTON_IDS.includes(intentButton)) return 'cancel';
   const heldMs = upAt - intentAt; // IS07: снимок at один раз
-  // ПВИД2-229: mouseup раньше mousedown (отрицательная длительность) —
-  // не клик, а битые часы/мусорное событие.
+  // ПВИД2-229: mouseup раньше mousedown (отрицательная длительность) — не клик, а битые часы/мусорное событие.
   if (heldMs < 0 || heldMs > INTENT_MAX_MS) return 'cancel';
   if (upButton !== undefined && decimalGestureNum(upButton) !== 0)
     return 'cancel'; /* DH1806D16-ZGE03 + DH2146D16-ZJE04 кнопка ' 0 ' — левая */
@@ -258,7 +252,14 @@ function hoverAfter(event, pointerInside) {
     typeof event === 'string'
       ? event.trim().toLowerCase()
       : event; /* DH2106D16-ZIP12 событие каноном enum */
-  pointerInside = looseBool(pointerInside) === true; /* DH2106D16-ZIP12 состояние тем же словарём */
+  pointerInside =
+    pointerInside === true ||
+    pointerInside === 1 ||
+    pointerInside === 1n ||
+    (typeof pointerInside === 'string' &&
+      ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
+        pointerInside.trim().toLowerCase(),
+      )); /* DH2106D16-ZIP12 состояние тем же словарём */
   if (
     [
       'mouseenter',
@@ -306,14 +307,12 @@ function emptyClickStats() {
   return { recovered: 0, lost: 0, lastButton: '', lastReason: '', lastAt: 0 };
 }
 
-// ПВИД2-229: счётчик из битого store — число, а не строка («5»+1="51")
-// и не отрицательное; мусор = 0.
+// ПВИД2-229: счётчик из битого store — число, а не строка («5»+1="51") и не отрицательное; мусор = 0.
 const CLICK_COUNT_MAX = 1000000; // ПАQ230: счётчик кликов не бывает 1e308
 function cleanCount(v) {
   // LG23: bigint-счётчик из синка — то же число, не ноль.
   if (typeof v === 'bigint') return v > 0n ? Math.min(CLICK_COUNT_MAX, Number(v)) : 0;
-  // GO24-230: строка счётчика — только десятичная запись: '0x10'
-  // и '1e3' из битого store не превращаются в 16/1000.
+  // GO24-230: строка счётчика — только десятичная запись: '0x10' и '1e3' из битого store не превращаются в 16/1000.
   const n =
     typeof v === 'number'
       ? v
@@ -380,8 +379,7 @@ function noteClickEvent(stats, ev) {
   // ПBR3-230: stats-массив из IPC/store — не объект счётчиков.
   const rawStats =
     stats && typeof stats === 'object' && !Array.isArray(stats) ? stats : emptyClickStats();
-  // EH20/IH25-230: frozen/sealed/non-writable stats клонируем снимком —
-  // счётчик не теряется молча на записи в read-only свойство.
+  // EH20/IH25-230: frozen/sealed/non-writable stats клонируем снимком — счётчик не теряется молча на записи в read-only свойство.
   let statsExtensible = false;
   try {
     statsExtensible = Object.isExtensible(rawStats);
@@ -398,8 +396,7 @@ function noteClickEvent(stats, ev) {
         return true;
       }
     });
-  // JT-230: клон frozen stats сохраняет и extra-поля, не только
-  // известные счётчики (как миграция IS30).
+  // JT-230: клон frozen stats сохраняет и extra-поля, не только известные счётчики (как миграция IS30).
   const cloneStats = () => {
     const out = {};
     let keys = [];
@@ -449,14 +446,11 @@ function noteClickEvent(stats, ev) {
   s.lastReason =
     typeof evReason === 'string'
       ? // DG21-230: перевод строки в reason — подделка строки лога
-        // ([BOOT] forged); reason всегда одна строка.
-        // JT-230: экранированный JSON (\"token\":\"...\") — те же
-        // кавычки для scrub, значение не утекает в лог.
+        // ([BOOT] forged); reason всегда одна строка. JT-230: экранированный JSON (\"token\":\"...\") — те же кавычки для scrub, значение не утекает в лог.
         [...normalizeReasonEncoding(evReason.slice(0, 1024)).replace(/\\(["'])/g, '$1')]
           .map((ch) => {
             const code = ch.codePointAt(0);
-            // GO21-230: bidi override/isolate и прочие Cf — подделка
-            // строки лога, как и перевод строки.
+            // GO21-230: bidi override/isolate и прочие Cf — подделка строки лога, как и перевод строки.
             return code < 32 ||
               (code >= 0x7f && code <= 0x9f) ||
               code === 0x2028 ||
@@ -543,7 +537,9 @@ function autoPhaseOn(v) {
   // GO23-230: 'true'/1n из синка — включено
   // biome-ignore format: компактно (лимит строк модуля)
   return (
-    looseBool(v) === true // ПDH1746D15-NR01 словарь KP08
+    v === true ||
+    v === 1 || v === 1n ||
+    (typeof v === 'string' && ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(v.trim().toLowerCase())) // ПDH1746D15-NR01 словарь KP08
   );
 }
 function autoSwitchAllowed(settings) {

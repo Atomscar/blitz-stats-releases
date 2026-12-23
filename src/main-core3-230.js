@@ -181,7 +181,7 @@ const STORE_SIZE_LIMIT_BYTES = 8 * 1024 * 1024;
 // перезаписи, битый текущий файл хорошую копию не перезатирает.
 const STORE_WRITE_DEBOUNCE_MS = 500;
 function atomicFallbackLog(what) {
-  // KQ16-230: одна строка лога — переводы строк в what/code не подделывают записи.
+  // KQ16-230: одна строка лога: переводы строк не подделывают записи.
   // LM14-230: и scrub секретов (api_key=… в what не в console.error).
   const oneLine = (v) => Diagnostics.scrubText(String(v == null ? '' : v).replace(/[\p{Cc}\p{Cf}]/gu, ' '));
   return (err) => { try { console.error('[store] atomic rename failed for ' + oneLine(what) + ' (' + oneLine((err && err.code) || err) + '), direct write fallback'); } catch (e) { noteSwallowedError(e);} };
@@ -363,8 +363,8 @@ async function wgRateGate(gateDeadlineAt, pausedUntilFn, signalArg) {
   try {
   for (;;) {
     if (gateSignal && gateSignal.aborted) return false;
-    // DH1619-KF03: пауза лимита WG enforced в самом гейте — поиск/кланы/мета/force
-    // во время паузы в WG не ходят и лимит не продлевают; отказ локальный с остатком.
+    // DH1619-KF03: пауза лимита WG в самом гейте: поиск/кланы/мета/force в WG
+    // не ходят и лимит не продлевают; отказ локальный, с остатком.
     const autoRefreshPausedUntil = typeof pausedUntilFn === 'function' ? Number(pausedUntilFn()) || 0 : 0;
     // П26DN-SG05 + П27FA-VR01: кап 5 минут фиксируется при первом виде
     // сырого значения: повторный вызов после отката часов не продлевает
@@ -571,9 +571,8 @@ function flushDeferredAfterShow() {
 // AC2: scout-battle принимает только путь, который сам main только что
 // отдал из файлового пикера (provenance), а не произвольный путь из IPC.
 const pickedScoutPaths = new Map();
-// 2.2.7: класс танка для сравнения — из assets/offline/data/tanks.json
-// (742 танка, поле type: heavyTank/mediumTank/lightTank/AT-SPG).
-// Грузится один раз, кэш; нет файла — пустая карта, сравнение покажет «—».
+// 2.2.7: класс танка — из assets/offline/data/tanks.json (поле type).
+// Кэш; нет файла — пустая карта, сравнение покажет «—».
 let _tankClassesCache = null;
 function tankClasses() {
   // KQ14-230: наружу копия, мутация вызывающего не отравляет кэш процесса.

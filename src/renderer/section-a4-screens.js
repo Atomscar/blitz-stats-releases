@@ -2,9 +2,9 @@
 // голосование (п.73/75). Выделено из section-a4-ui.js распилом
 // ≤600 строк (2.3.0) дословно; ядро (модалка, плашка, кнопки,
 // MutationObserver, deep-link) осталось в section-a4-ui.js и
-// передаёт сюда хелперы через init(deps) до первого вызова.
 
 (() => {
+  // передаёт сюда хелперы через init(deps) до первого вызова.
   if (window.__blitzA4Screens) return;
   var el;
   var modal;
@@ -41,8 +41,8 @@
       'Ссылки blitz-stats://',
       'blitz-stats://tab/session открывает вкладку, blitz-stats://tank/123 — танк.',
     ],
-    // П23BX-GS05: триал/офлайн как на вебе; диагностика — вкладка настроек.
     [
+      // П23BX-GS05: триал/офлайн как на вебе; диагностика — вкладка настроек.
       'Пробный период и лицензия Pro',
       'Триал — 3 дня бесплатно, один раз на ПК и email: запускается вручную на вкладке «Лицензия» в настройках, 3 дня считаются с момента запуска. Лицензия Pro привязывается к одному ПК (2 из 3 компонентов железа); при смене железа деактивируйте привязку в настройках лицензии или напишите продавцу — перенос бесплатный: до 2 бесплатных переносов привязки за 12 месяцев. После онлайн-проверки лицензия работает офлайн до 14 дней.',
     ],
@@ -56,11 +56,8 @@
       'WN8 — рейтинг по эталонным средним танков (742 танка: 655 эталонных значений + 87 оценок-медиан); 1000 — эталонное среднее, шкала: до 300 — «Очень плохо», 300+ «Плохо», 450+ «Ниже среднего», 650+ «Средне», 900+ «Выше среднего», 1200+ «Хорошо», 1600+ «Очень хорошо», 2000+ «Отлично», 2450+ «Единорог», 2900+ «Супер-единорог». Винрейт — победы / бои за выбранный период, средний урон — весь урон / бои; цвета по порогам (по умолчанию винрейт 70/60/50/40%, урон 2200/1800/1400/1000). Знак классности — иконка степени: III, II, I класс и «Мастер»; «?» — значение неизвестно, не «без знака». Периоды: сессия, сегодня с 05:00, 7/30/60/90/365 дней — прирост по снимкам, всё время — карьера, свой период — свои даты.',
     ],
   ];
-  // П27IH-YX04: адрес кабинета — ссылка-копирование. Внешние переходы
-  // из главного окна запрещены политикой навигации (main.js), поэтому
-  // клик честно копирует адрес в буфер, а не обещает открытие; href
-  // настоящий — адрес копируется и через контекстное меню ссылки.
-  var DEV_CABINET_URL = 'https://developers.wargaming.net/applications';
+  // П27IH-YX04: адрес кабинета — ссылка-копирование. Внешние переходы из главного окна запрещены политикой навигации (main.js), поэтому клик честно копирует адрес в буфер, а не обещает открытие; href
+  var DEV_CABINET_URL = 'https://developers.wargaming.net/applications'; // настоящий — адрес копируется и через контекстное меню ссылки.
   function devCabinetLink() {
     var a = document.createElement('a');
     a.href = DEV_CABINET_URL;
@@ -119,9 +116,7 @@
                     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
                   }
                 };
-                // П23CR232: служебный экран перед локальным восстановлением
-                // сверяется с main — сброс реестра после начала копирования
-                // гасит локальный реестр, прежняя копия не возвращается.
+                // П23CR232: служебный экран перед локальным восстановлением сверяется с main — сброс реестра после начала копирования гасит локальный реестр, прежняя копия не возвращается.
                 let queried232 = false;
                 try {
                   const api232 = typeof window !== 'undefined' ? window.blitz : null;
@@ -200,8 +195,7 @@
     if (!body) return; // FXR19-230: guard не дал заменить модалку
     function render() {
       body.innerHTML = '';
-      // П25CX-QU02: шаг назван диалогу (aria-labelledby/describedby) и
-      // фокус на заголовок шага — диктор читает шаг без Shift+Tab.
+      // П25CX-QU02: шаг назван диалогу (aria-labelledby/describedby) и фокус на заголовок шага — диктор читает шаг без Shift+Tab.
       var head = el('h3', '', TOUR[i][0] + ' (' + (i + 1) + '/' + TOUR.length + ')');
       head.id = 'a4TourStepTitle';
       head.tabIndex = -1;
@@ -246,11 +240,9 @@
     render();
   }
 
-  // п.153: онбординг покупателя — 3 шага (ник → статистика → виджет),
-  // без демо-данных. Тур П4 переиспользуется (showTour), не дублируется.
-  // П23BJ-FH05: ник в русской раскладке показывается исправленным на
-  // всех шагах, а не только сохраняется исправленным в main.
+  // п.153: онбординг покупателя — 3 шага (ник → статистика → виджет), без демо-данных. Тур П4 переиспользуется (showTour), не дублируется. П23BJ-FH05: ник в русской раскладке показывается исправленным на
   function nickLatinOf(nick) {
+    // всех шагах, а не только сохраняется исправленным в main.
     var ru = 'йцукенгшщзхъфывапролджэячсмитьбюё';
     var en = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
     return [...String(nick || '')]
@@ -266,8 +258,7 @@
     if (state && typeof state.nickname === 'string') {
       state = { ...state, nickname: nickLatinOf(state.nickname) };
     }
-    // Неизвестный/повреждённый шаг — честно с начала, а не шаг 3.
-    if (step !== 'nickname' && step !== 'stats' && step !== 'widget') step = 'nickname';
+    if (step !== 'nickname' && step !== 'stats' && step !== 'widget') step = 'nickname'; // Неизвестный/повреждённый шаг — честно с начала, а не шаг 3.
     var body = modal('Добро пожаловать в Blitz Stats', markOnboardingDone, { hideClose: true });
     if (!body) return; // FXR19-230
     var thisModal = document.getElementById('a4Modal');
@@ -286,14 +277,11 @@
       }
     }
     async function done() {
-      // ПDH0304D16-UD05: busy на время сохранения и сверка модалки —
-      // устаревший «Пропустить» следующий шаг не закрывает, двойной
-      // клик не сохраняет завершение дважды.
+      // ПDH0304D16-UD05: busy на время сохранения и сверка модалки — устаревший «Пропустить» следующий шаг не закрывает, двойной клик не сохраняет завершение дважды.
       if (doneBusyUD05) return;
       doneBusyUD05 = true;
       try {
-        // П29RI29-RI05 sweep: отказ сохранения назван, модалка не закрывается молча.
-        const ok = await markOnboardingDone();
+        const ok = await markOnboardingDone(); // П29RI29-RI05 sweep: отказ сохранения назван, модалка не закрывается молча.
         if (ok === false) {
           warnSaveFailedUD05();
           return;
@@ -347,14 +335,10 @@
       var nextBtn = btn('Далее', true, async () => {
         if (nextBtn.disabled) return;
         var nick = input.value.trim();
-        // DH0514-AW05: та же проверка, что ядро normalizeOnboardingNickname:
-        // латиница/цифры/подчёркивание; кириллица русской раскладки
-        // отображается в латиницу (main поправит), «!!»/«ёё»/«..»/«--»
-        // останавливаются здесь, а не уходят на шаг ключа несохранёнными.
-        var nickLatin = nickLatinOf(nick);
+        // DH0514-AW05: та же проверка, что ядро normalizeOnboardingNickname: латиница/цифры/подчёркивание; кириллица русской раскладки отображается в латиницу (main поправит), «!!»/«ёё»/«..»/«--»
+        var nickLatin = nickLatinOf(nick); // останавливаются здесь, а не уходят на шаг ключа несохранёнными.
         if (!/^[A-Za-z0-9][A-Za-z0-9_]{2,23}$/.test(nickLatin)) {
-          // П29PM29-PM02 тот же контракт 3–24, что поиск
-          msg.textContent =
+          msg.textContent = // П29PM29-PM02 тот же контракт 3–24, что поиск
             nickLatin.length < 3
               ? 'Введите ник — минимум 3 символа, как в игре, без пробелов.'
               : nickLatin.length > 24
@@ -366,11 +350,9 @@
         nextBtn.setAttribute('aria-disabled', 'true');
         nextBtn.setAttribute('aria-busy', 'true'); // PZ08
         try {
-          // FE24: нет saveSettings — ник не сохранён, шаг не пропускаем.
-          if (!window.blitz?.saveSettings) throw new Error('saveSettings unavailable');
+          if (!window.blitz?.saveSettings) throw new Error('saveSettings unavailable'); // FE24: нет saveSettings — ник не сохранён, шаг не пропускаем.
           var r = await window.blitz.saveSettings({ nickname: nickLatin, onboardingStarted: true }); // П23BJ-FH05
-          // HR27-230: ok:'false' строкой — porażka, нужен строгий true.
-          if (r?.ok !== true) throw new Error('saveSettings failed');
+          if (r?.ok !== true) throw new Error('saveSettings failed'); // HR27-230: ok:'false' строкой — porażka, нужен строгий true.
         } catch (_e) {
           nextBtn.removeAttribute('aria-disabled');
           nextBtn.removeAttribute('aria-busy');
@@ -380,14 +362,13 @@
             'попробуйте ещё раз или нажмите «Пропустить».';
           return;
         }
-        // FXR16-230: «Пропустить»/замена модалки во время await —
-        // шаг 2 не открывает модалку заново поверх закрытой.
+        // FXR16-230: «Пропустить»/замена модалки во время await — шаг 2 не открывает модалку заново поверх закрытой.
         if (document.getElementById('a4Modal') !== thisModal) return;
         showOnboarding({ step: 'stats', nickname: nickLatin }); // П23BJ-FH05
       });
       input.onkeydown = (ev) => {
-        // DH1519-JC08: Enter IME-композиции и с модификаторами — не шаг.
         if (
+          // DH1519-JC08: Enter IME-композиции и с модификаторами — не шаг.
           ev &&
           ev.key === 'Enter' &&
           !ev.isComposing &&
@@ -421,21 +402,14 @@
         btn('Назад', false, () => showOnboarding({ step: 'nickname', nickname: state?.nickname })),
         btn('Пропустить', false, done),
         btn('Ввести ключ API', true, () => {
-          // GD22-230: нет поля ключа — не закрываем молча с отметкой
-          // «готово»: возвращаемся на шаг с честным объяснением.
+          // GD22-230: нет поля ключа — не закрываем молча с отметкой «готово»: возвращаемся на шаг с честным объяснением.
           closeModal(true);
           setTimeout(async () => {
-            // П29RX29-RX04
-            // ПLZ8-230: пользователь уже открыл другую модалку —
-            // таймер не помечает онбординг завершённым и не крадёт
-            // фокус у чужой модалки (наша уже закрыта выше).
+            // П29RX29-RX04 ПLZ8-230: пользователь уже открыл другую модалку — таймер не помечает онбординг завершённым и не крадёт фокус у чужой модалки (наша уже закрыта выше).
             if (document.getElementById('a4Modal')) return;
             var inp = document.getElementById('inKeyLogin');
             if (inp) {
-              // П30ZBC06: завершение НЕ помечается до ввода ключа и
-              // выбора аккаунта: закрыл приложение у кабинета — при
-              // следующем запуске приглашение настройки вернётся;
-              // после выбора аккаунта ветеранская миграция закроет флаг.
+              // П30ZBC06: завершение НЕ помечается до ввода ключа и выбора аккаунта: закрыл приложение у кабинета — при следующем запуске приглашение настройки вернётся; после выбора аккаунта ветеранская миграция закроет флаг.
               inp.scrollIntoView({ block: 'center' });
               inp.focus();
             } else {
@@ -488,22 +462,19 @@
         if (widgetBtn.getAttribute('aria-disabled') === 'true') return;
         widgetBtn.setAttribute('aria-disabled', 'true');
         widgetBtn.setAttribute('aria-busy', 'true'); // DH0514-AW06 + PZ08
-        // GD21-230: нет setWidgetMode и нет кнопки виджета — честное
-        // сообщение в модалке, а не тихое «готово» без виджета.
-        // П23BX-GS07 (остаток Z02): кнопка btnWidget сама зовёт
-        // setWidgetMode — без этого API fallback-клик успех не доказывает.
+        // GD21-230: нет setWidgetMode и нет кнопки виджета — честное сообщение в модалке, а не тихое «готово» без виджета. П23BX-GS07 (остаток Z02): кнопка btnWidget сама зовёт
         if (!window.blitz?.setWidgetMode) {
+          // setWidgetMode — без этого API fallback-клик успех не доказывает.
           widgetMsg.textContent =
             'Включение виджета сейчас недоступно. Виджет можно включить позже в настройках — настройка не помечена завершённой.';
           widgetBtn.removeAttribute('aria-disabled');
           widgetBtn.removeAttribute('aria-busy');
           return;
         }
-        // MAXR2-Z02: завершаем шаг только после успеха; отказ виден.
         var failWidget = (e) => {
+          // MAXR2-Z02: завершаем шаг только после успеха; отказ виден.
           if (typeof noteSwallowedError === 'function') noteSwallowedError(e);
-          // DH0514-AW06: модалка уже чужая/закрыта — чужое не трогаем.
-          if (document.getElementById('a4Modal') !== thisModal) return;
+          if (document.getElementById('a4Modal') !== thisModal) return; // DH0514-AW06: модалка уже чужая/закрыта — чужое не трогаем.
           widgetBtn.removeAttribute('aria-disabled');
           widgetBtn.removeAttribute('aria-busy');
           widgetMsg.textContent =
@@ -516,8 +487,7 @@
             var r = window.blitz.setWidgetMode(true);
             if (r && typeof r.then === 'function')
               r.then((res) => {
-                // DH0514-AW06: Esc/замена модалки во время await —
-                // resolve не закрывает чужую модалку.
+                // DH0514-AW06: Esc/замена модалки во время await — resolve не закрывает чужую модалку.
                 if (document.getElementById('a4Modal') !== thisModal) return;
                 if (res && res.ok === false)
                   failWidget(new Error(res.message || 'отказ приложения'));
@@ -525,8 +495,7 @@
               }, failWidget);
             else if (document.getElementById('a4Modal') === thisModal) done();
           } else {
-            // П23BX-GS07: шаг завершается только после проверенного
-            // успеха; здесь проверить нечем — честный отказ, не done().
+            // П23BX-GS07: шаг завершается только после проверенного успеха; здесь проверить нечем — честный отказ, не done().
             failWidget(new Error('включение виджета недоступно'));
           }
         } catch (_e) {
@@ -549,8 +518,7 @@
     input.setAttribute('aria-label', 'Поиск по справке');
     input.style.cssText = 'width:100%;margin-bottom:12px';
     var list = el('div');
-    // П23BX-GS04: поиск как на вебе — по словам, ё нормализуется,
-    // счёт найденного объявляется скринридеру (aria-live).
+    // П23BX-GS04: поиск как на вебе — по словам, ё нормализуется, счёт найденного объявляется скринридеру (aria-live).
     var helpCount = el('p', '', '');
     helpCount.setAttribute('aria-live', 'polite');
     function render(rawQ) {
@@ -589,8 +557,7 @@
     body.appendChild(tourBtn);
     var repeatBtn = el('button', 'btn small', 'Повторить настройку');
     repeatBtn.onclick = () => {
-      // BO07: повторный мастер с предзаполнением сохранённого ника.
-      var open = (nickname) => showOnboarding({ step: 'nickname', nickname: nickname || '' });
+      var open = (nickname) => showOnboarding({ step: 'nickname', nickname: nickname || '' }); // BO07: повторный мастер с предзаполнением сохранённого ника.
       if (window.blitz?.getState) {
         window.blitz
           .getState()
@@ -643,8 +610,7 @@
     var msg = el('div', 'hint');
     msg.setAttribute('role', 'status');
     msg.setAttribute('aria-live', 'polite'); // П26EA-TT01: предупреждение guard и ошибки объявляются диктору
-    // Набранный, но не отправленный текст Esc/фон/«Закрыть» не теряют
-    // молча: первое закрытие предупреждает, второе — осознанный отказ.
+    // Набранный, но не отправленный текст Esc/фон/«Закрыть» не теряют молча: первое закрытие предупреждает, второе — осознанный отказ.
     var discardWarned = false;
     text.oninput = () => {
       discardWarned = false;
@@ -675,12 +641,11 @@
         msg.textContent =
           r?.ok === true ? 'Спасибо, отправлено.' : r?.message || 'Не удалось отправить.';
         if (r?.ok === true) {
-          // FXR15-230: черновик, дописанный во время отправки, не стирается.
-          if (text.value === sentText) text.value = '';
+          if (text.value === sentText)
+            text.value = ''; // FXR15-230: черновик, дописанный во время отправки, не стирается.
           else msg.textContent = 'Спасибо, отправлено. Новый текст ещё не отправлен.';
           discardWarned = false;
-          // Закрываем только эту же модалку и только если покупатель не
-          // начал писать новое сообщение за эти 900 мс.
+          // Закрываем только эту же модалку и только если покупатель не начал писать новое сообщение за эти 900 мс.
           var thisModal = document.getElementById('a4Modal');
           setTimeout(() => {
             if (document.getElementById('a4Modal') === thisModal && !text.value.trim())

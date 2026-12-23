@@ -97,14 +97,14 @@ test('IN01/IN04/IN05 паритет p1 exe', () => {
 
 test('IM03/IO01/IO02/IN07/IN08 статика main/renderer', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const html =
-    fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8') +
-    fs.readFileSync(path.join(ROOT, 'renderer', 'drop-import230.js'), 'utf8'); // ПРЕП230 drop вынесен
+  const html = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
   assert.ok(main.includes('achievementsInFlightAccount'));
   assert.ok(!main.includes('|| dec.tanks'));
   assert.ok(main.includes('dedupedPath'));
   assert.ok(main.includes("startsWith('blitz-stats:')"));
-  assert.ok(html.includes('readImportFileText(jf)'));
+  // 2.3.4: drop-импорт вынесен в renderer/drop-import230.js, статика за кодом.
+  const dropMod = fs.readFileSync(path.join(ROOT, 'renderer', 'drop-import230.js'), 'utf8');
+  assert.ok(dropMod.includes('readImportFileText(jf)'));
   assert.ok(html.includes('guardedClickBusy'));
   assert.ok(html.includes('achRetryBusy'));
   // Seeded negative: подсаженная строка без реестра детектором ловится.

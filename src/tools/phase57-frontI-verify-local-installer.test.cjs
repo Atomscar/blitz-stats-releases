@@ -121,9 +121,10 @@ test('Ф57-I: seeded неизвестный аргумент по-прежнем
   assert.ok(src.includes('[--local-installer <Setup.exe>]'), 'usage');
   const headAt = src.indexOf('status = await headOk(expectedUrl);');
   const skipAt = src.indexOf('скачивание установщика пропущено');
-  const getAt = src.indexOf('const res = await fetch(expectedUrl,');
+  const getAt = src.indexOf('const dl = await downloadWithRetry(expectedUrl,'); // канон: GET с ретраями
+  const elseAt = src.indexOf('} else {', skipAt);
   assert.ok(
-    headAt !== -1 && skipAt > headAt && getAt > skipAt,
+    headAt !== -1 && skipAt > headAt && elseAt > skipAt && getAt > elseAt,
     'HEAD до пропуска, GET только в else',
   );
 });

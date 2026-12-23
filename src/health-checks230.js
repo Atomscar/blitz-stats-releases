@@ -171,11 +171,20 @@ function checkState(c) {
 }
 
 // Действие по умолчанию для проверки при state != ok.
-function actionFor(id, state) {
+function actionFor(id, state, detail) {
   if (state === 'ok') return '';
+  // П23WG234: INVALID_LANGUAGE — язык запроса приложения, подсказка не обвиняет ключ и интернет.
+  if (id === 'wg-api' && typeof detail === 'string' && detail.includes('INVALID_LANGUAGE'))
+    return 'Это ошибка языка запроса приложения, а не ключа и не интернета: обновите приложение, ключ заново вводить не нужно.';
   // IO12-230: '__proto__'/'constructor' — не проверки каталога.
   const def = typeof id === 'string' && Object.hasOwn(CHECK_CATALOG, id) ? CHECK_CATALOG[id] : null;
   return def ? def.action : 'Пришлите отчёт из экрана диагностики.';
+}
+// П23WG234: INVALID_LANGUAGE перекрывает и переиспользованную старую подсказку.
+function actionForCheck(id, state, detail, action) {
+  if (id === 'wg-api' && typeof detail === 'string' && detail.includes('INVALID_LANGUAGE'))
+    return actionFor(id, state, detail);
+  return String(action || actionFor(id, state, detail));
 }
 
 // Backoff сетевых проверок: 1 -> 2 -> 4 -> ... минут, потолок 1 час.
@@ -347,6 +356,7 @@ module.exports = {
   // (ai-monitoring230), чтобы state||status не маскировал fail.
   checkState,
   actionFor,
+  actionForCheck,
   networkBackoffMs,
   isNetworkCheck,
   dueChecks,

@@ -21,7 +21,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { replaceExeBytes } = require('./exe-replace230.cjs');
+const crypto = require('node:crypto');
 const { NtExecutable, NtExecutableResource, Resource, Data } = require('resedit');
 
 const exePath = process.argv[2];
@@ -60,8 +60,28 @@ for (const g of targets) {
 const groupId = targets[0].id;
 const lang = targets[0].lang;
 res.outputResource(exe);
-// Фаза 38: бэкап+атомарная замена — общий exe-replace230.cjs.
-replaceExeBytes(exePath, Buffer.from(exe.generate()), '[fix-icon] tmp cleanup:');
+// Бэкап + атомарная замена: падение посреди записи не должно убить exe.
+// HS22: непредсказуемые bak/tmp + O_EXCL — чужие .bak/tmp не затираем.
+const uniq = process.pid + '-' + crypto.randomBytes(6).toString('hex');
+const bakPath = exePath + '.bak-' + uniq;
+const tmpPath = exePath + '.tmp-' + uniq;
+fs.copyFileSync(exePath, bakPath, fs.constants.COPYFILE_EXCL);
+try {
+  fs.writeFileSync(tmpPath, Buffer.from(exe.generate()), { flag: 'wx' });
+  fs.renameSync(tmpPath, exePath);
+} catch (e) {
+  try {
+    fs.unlinkSync(tmpPath);
+  } catch (unlinkError) {
+    console.error('[fix-icon] tmp cleanup:', unlinkError.message);
+  }
+  fs.copyFileSync(bakPath, exePath);
+  fs.unlinkSync(bakPath);
+  throw e;
+}
+// ПDT8-230: .bak не остаётся рядом с exe — иначе File /r dist\* в
+// installer/portable унёс бы копию exe в поставку.
+fs.unlinkSync(bakPath);
 console.log(
   'icon replaced in ' +
     exePath +

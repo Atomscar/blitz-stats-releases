@@ -20,7 +20,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { argValue } = require('./cli-args230.cjs');
 
 const ESCAPE_LIMIT = 0.05; // строго ниже 5%
 const WINDOWS = [30, 90];
@@ -170,7 +169,10 @@ function loadLedger(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-// Фаза 38: argValue — общий cli-args230.cjs.
+function argValue(argv, name) {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : null;
+}
 
 function main() {
   const argv = process.argv.slice(2);

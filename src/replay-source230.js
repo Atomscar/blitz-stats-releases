@@ -36,7 +36,9 @@ const {
 } = require('./replay-source-core230.js');
 const { strictIsoMs } = require('./strict-num230.js');
 // ---------- drag-and-drop / импорт путей ----------
-// Пути от пользователя: .wotbreplay как есть, папки рекурсивно с капами.
+// Пути от пользователя (drop, диалог): файлы .wotbreplay берутся как
+// есть, папки разворачиваются рекурсивно (глубина и число файлов —
+// капы от случайного дропа корня диска), остальное честно ignored.
 function collectReplayPaths(paths, fs) {
   const files = []; // DH0949D16-ZAI03 кандидаты {x,mtime}: при капе — новейшие
   const seen = new Set();
@@ -121,8 +123,7 @@ function collectReplayPaths(paths, fs) {
         return;
       }
       const isFile = st && typeof st.isFile === 'function' ? st.isFile() : false;
-      // ФF-230: размер по stat до чтения — гигабайтный файл не едет
-      // в RAM ради отказа парсера на 64 МБ; FIFO/device isFile=false.
+      // ФF-230: размер по stat до чтения — гигабайтный файл не едет в RAM ради отказа парсера на 64 МБ; FIFO/device isFile=false.
       const sizeRaw = safeGet(st, 'size');
       const sizeOk =
         typeof sizeRaw === 'number' &&
@@ -158,8 +159,7 @@ function collectReplayPaths(paths, fs) {
       walk(x, 0, true);
     } else ignored++;
   }
-  // DH0949D16-ZAI03: сверх капа остаются новейшие по mtime (как вотчер),
-  // отброшенные старые названы в ignored; равный mtime — по имени.
+  // DH0949D16-ZAI03: сверх капа остаются новейшие по mtime (как вотчер), отброшенные старые названы в ignored; равный mtime — по имени.
   let outFiles = files.map((f) => f.x);
   if (files.length > MAX_DROP_FILES) {
     const sorted = files
@@ -183,7 +183,7 @@ function contentHash(buffer) {
    аналитике (arenaId+владелец+регион); com каноничен в na. */
 function canonRegion230(v) {
   const t = typeof v === 'string' ? v.trim().toLowerCase() : '';
-  return t === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(t) ? t : null;
+  return t === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(t) ? t : null; // П21REG ru — свой регион
 }
 function regionOfRec230(rec) {
   return (
@@ -201,8 +201,7 @@ function battleKeys(rec) {
   const arenaRaw = safeGet(rec, 'arenaId');
   // JR20: arenaId=0/мусор не блокирует валидный id.
   const arena = canonArena(arenaRaw) || canonArena(safeGet(rec, 'id'));
-  // DH1504-IY06: accountId — часть идентичности боя: тот же arenaId
-  // чужого аккаунта не блокирует свой реплей того же боя.
+  // DH1504-IY06: accountId — часть идентичности боя: тот же arenaId чужого аккаунта не блокирует свой реплей того же боя.
   const account = canonArena(safeGet(rec, 'accountId'));
   const region = regionOfRec230(rec); /* DH2034D16-ZIK06 */
   const regSuffix = region ? '|reg|' + region : '';
@@ -227,8 +226,7 @@ function battleKeys(rec) {
   }
   return keys;
 }
-// Компактная запись архива: всё для истории/сессий/знаков, без
-// stream-таймлайна и полного состава (они живут в ленте на 600).
+// Компактная запись архива: всё для истории/сессий/знаков, без stream-таймлайна и полного состава (они живут в ленте на 600).
 function archiveRecord(result) {
   const res = result && typeof result === 'object' ? result : {};
   const entryRaw = safeGet(res, 'entry');
@@ -239,8 +237,7 @@ function archiveRecord(result) {
       : stubRaw && typeof stubRaw === 'object'
         ? stubRaw
         : {};
-  // IY22/IY24-230: каждое поле — один snapshot и валидация типа/
-  // диапазона; ts=1e20, damage=-500, result-объект фактом не станут.
+  // IY22/IY24-230: каждое поле — один snapshot и валидация типа/ диапазона; ts=1e20, damage=-500, result-объект фактом не станут.
   const arenaRaw = safeGet(e, 'arenaId');
   const ts = validTs(safeGet(e, 'ts'));
   const accountRaw = safeGet(e, 'accountId');
@@ -270,8 +267,7 @@ function archiveRecord(result) {
       typeof resultRaw === 'string'
         ? canonResultEF(safeSlice(scrubSecretText(resultRaw.slice(0, 256)), 32))
         : '', // JR18 + П26EF-UK05
-    // П25CD-OP08: капы архива — физические капы одного боя (как
-    // карточка/карантин), невозможные счётчики не хранятся фактом.
+    // П25CD-OP08: капы архива — физические капы одного боя (как карточка/карантин), невозможные счётчики не хранятся фактом.
     damage: validIntIn(safeGet(e, 'damage'), 0, 50000),
     frags: validIntIn(safeGet(e, 'frags'), 0, 14),
     xp: validIntIn(safeGet(e, 'xp'), 0, 100000),
@@ -438,8 +434,7 @@ function mergeArchive(existing, results) {
   const addedKeySets = []; // П23CG-HD05: счёт после капа по ключам боя (запись могут заменить дублем)
   const addedRefs = []; /* П26EF-UK07 добавленное считается по самой записи */
   const upgradedKeySets = [];
-  // IY23-230: апгрейд не теряет известные поля (hash/ts/tankId) и
-  // регистрирует свои ключи для остальных записей того же batch.
+  // IY23-230: апгрейд не теряет известные поля (hash/ts/tankId) и регистрирует свои ключи для остальных записей того же batch.
   const resultsList = Array.isArray(results) ? results : [];
   const resultsLenRaw = safeGet(resultsList, 'length');
   const resultsLen = Number.isSafeInteger(resultsLenRaw) && resultsLenRaw > 0 ? resultsLenRaw : 0;
@@ -453,8 +448,7 @@ function mergeArchive(existing, results) {
     }
     const hitIdx = findHit(rec);
     if (hitIdx != null) {
-      // JR23: тот же arena, другой хэш — конфликт содержимого:
-      // поля чужой копии не подмешиваются (апгрейд заглушки — ниже).
+      // JR23: тот же arena, другой хэш — конфликт содержимого: поля чужой копии не подмешиваются (апгрейд заглушки — ниже).
       const hashConflict = archive[hitIdx].hash && rec.hash && archive[hitIdx].hash !== rec.hash;
       if (hashConflict && !(archive[hitIdx].resultsMissing && !rec.resultsMissing)) {
         skipped++;
@@ -489,8 +483,7 @@ function mergeArchive(existing, results) {
       return perAccCount[acc] <= 5000;
     })
     .slice(0, 20000);
-  // П23CG-HD05: added/upgraded — только записи, реально оставшиеся
-  // после капа 5000 (как BT03 в ленте, остаток на поверхности архива).
+  // П23CG-HD05: added/upgraded — только записи, реально оставшиеся после капа 5000 (как BT03 в ленте, остаток на поверхности архива).
   const keptKeys = new Set();
   for (const r of cappedArchive) for (const k of battleKeys(r)) keptKeys.add(k);
   added = addedKeySets.filter(
@@ -566,8 +559,7 @@ function archiveByDay(archive, timeZone) {
 const MAX_QUARANTINE = 500;
 const quarantineCanonCache = new WeakMap();
 function recordQuarantine(existing, item, reason) {
-  // IY27-230: null/мусор в списке не бросает; секрет в имени и
-  // причине скрабится до записи в store.
+  // IY27-230: null/мусор в списке не бросает; секрет в имени и причине скрабится до записи в store.
   const rawExisting = [];
   if (Array.isArray(existing)) {
     const len = safeGet(existing, 'length');
@@ -636,8 +628,7 @@ function recordQuarantine(existing, item, reason) {
       });
       return canonQ;
     });
-  // DH1814-MQ08: legacy-дубли одного хэша (и безхэшевые одного имени)
-  // схлопываются при записи, недостающие поля добираются из дублей.
+  // DH1814-MQ08: legacy-дубли одного хэша (и безхэшевые одного имени) схлопываются при записи, недостающие поля добираются из дублей.
   const list = [];
   const seenQ = new Map();
   for (const q of rawList) {
@@ -666,8 +657,7 @@ function recordQuarantine(existing, item, reason) {
     (q) =>
       (q.accountId || null) === (itemAcc || null) &&
       ((hash && q.hash === hash) ||
-        // DH1814-MQ08: по имени матчим только безхэшевую прежнюю запись —
-        // запись с хэшем и arenaId чужим файлом того же имени не затираем.
+        // DH1814-MQ08: по имени матчим только безхэшевую прежнюю запись — запись с хэшем и arenaId чужим файлом того же имени не затираем.
         (!hash && !q.hash && q.name === name)),
   );
   const reasonRaw = typeof reason === 'string' && reason ? reason : 'не удалось разобрать реплей';
@@ -689,8 +679,7 @@ function recordQuarantine(existing, item, reason) {
     if (!rec.arenaId && safeGet(list[idx], 'arenaId')) rec.arenaId = safeGet(list[idx], 'arenaId');
     if (rec.name === 'без имени' && safeGet(list[idx], 'name'))
       rec.name = safeGet(list[idx], 'name');
-    // П25BU-NV05: обновлённая запись — в конец перед капом, иначе кап
-    // срезает именно только что встреченный битый реплей.
+    // П25BU-NV05: обновлённая запись — в конец перед капом, иначе кап срезает именно только что встреченный битый реплей.
     list.splice(idx, 1);
     list.push(rec);
   } else list.push(rec);
@@ -733,8 +722,7 @@ function classifyParseError(message) {
   } catch (_e) {
     return 'broken';
   }
-  // IY26-230: «не является ZIP» — битый навсегда, не maybe-writing;
-  // обрезанный/недописанный ZIP и нет результатов — retry имеет смысл.
+  // IY26-230: «не является ZIP» — битый навсегда, не maybe-writing; обрезанный/недописанный ZIP и нет результатов — retry имеет смысл.
   if (/not-a-replay|не является ZIP|bad-pickle|bad-protobuf|запрещ/i.test(m))
     return 'broken'; /* DH2306D16-ZKD09 обрезанный protobuf внутри целого ZIP бит навсегда, не maybe-writing */
   if (
@@ -764,8 +752,7 @@ async function metaStub(buffer, name, Parser) {
       new TextDecoder('utf-8', { fatal: true }).decode(files.get('meta.json')),
     ); // П29PY01 битый UTF-8 meta — не заглушка с replacement-именами
     if (!meta || typeof meta !== 'object') return null;
-    // IY28-230: arena 0, dbid-объект, NaN roomType и ts на границе
-    // sec/ms не превращаются в факты вида '[object Object]'/1e14.
+    // IY28-230: arena 0, dbid-объект, NaN roomType и ts на границе sec/ms не превращаются в факты вида '[object Object]'/1e14.
     const arena = canonArena(safeGet(meta, 'arenaUniqueId'));
     if (!arena) return null;
     const tsNum = safeGet(meta, 'battleStartTime');
@@ -775,8 +762,7 @@ async function metaStub(buffer, name, Parser) {
     }
     const tankNameRaw = safeGet(meta, 'playerVehicleName');
     const mapRaw = safeGet(meta, 'mapName');
-    // DH1634-KO06: tankId/mapId/playerName из meta теми же капами, что
-    // sanitizeMeta полного импорта; карта — именем через Parser.mapName.
+    // DH1634-KO06: tankId/mapId/playerName из meta теми же капами, что sanitizeMeta полного импорта; карта — именем через Parser.mapName.
     const tankIdRaw = safeGet(meta, 'tankId');
     const mapIdRaw = safeGet(meta, 'mapId');
     const tankId = canonTankId(tankIdRaw); // П28MU28-MU03

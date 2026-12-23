@@ -19,6 +19,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const https = require('node:https');
+const { pipeline } = require('node:stream/promises');
 const { spawnSync } = require('node:child_process');
 const {
   toolsRoot,
@@ -130,9 +131,13 @@ function download(url, dest, redirects) {
           return;
         }
         const out = fs.createWriteStream(dest);
-        res.pipe(out);
-        out.on('finish', () => out.close(resolve));
-        out.on('error', reject);
+        // QC 12:04 класс ожиданий потоков: pipe не пробрасывает
+        // обрыв ответа в ожидание finish — pipeline отклоняется
+        // поименно по ошибке/преждевременному закрытию обоих концов.
+        pipeline(res, out).then(() => {
+          if (out.closed) resolve();
+          else out.once('close', resolve);
+        }, reject);
       })
       .on('error', reject);
   });
@@ -285,6 +290,7 @@ if (require.main === module) {
 
 module.exports = {
   NSIS,
+  download,
   NSIS_COMPONENTS,
   nsisDir,
   makensisPath,

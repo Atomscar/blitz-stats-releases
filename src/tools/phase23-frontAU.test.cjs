@@ -212,7 +212,11 @@ test('DY01–DY10: deep-link, share, приоритет, embed, games', () => {
   assert.equal(ru.BF.parseShareHash().unsupportedRegion, 'ru');
   assert.match(webHtml, /firstValidDlSL\('region'/); // Ф31: первый валидный дубль query
   assert.match(webHtml, /if\(player\)clan=''/);
-  assert.match(webHtml, /Object\.hasOwn\(ids,slug\)/);
+  // 2.3.4: deep-link танка вынесен в deeplink-tank-web232.js, статика за кодом.
+  assert.match(
+    test.readNeighbour(path.join(WEB, 'deeplink-tank-web232.js')),
+    /Object\.hasOwn\(ids, slug\)/,
+  );
   assert.match(webHtml, /IS_EMBED && IS_WIDGET/);
   assert.notEqual(core6.parseDeepLink('blitz-stats://tab/games'), null);
   const exeUi = read(path.join(SRC, 'renderer/section-a4-ui.js'));

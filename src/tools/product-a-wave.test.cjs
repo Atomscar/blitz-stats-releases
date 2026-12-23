@@ -58,7 +58,7 @@ test('ПКЛ1: дашборд клана локально, кандидаты с
     candidates: [{ nickname: '<b>X</b>', battles: 7000, winrate: 57, avgDamage: 1600 }],
   });
   assert.match(html, /Клановый дашборд \(локально\)/);
-  assert.match(html, /зелёный — опыт и винрейт/);
+  assert.match(html, /зелёный — 5 000\+ боёв, винрейт 55%\++, урон 1 200\+/);
   assert.match(html, /max-height:calc\(240px/); // Ф31: zoom
   assert.doesNotMatch(html, /<b>X<\/b>/); // ник экранирован
   assert.match(M.progressCardHtml({}), /Состав клана не загружен/);

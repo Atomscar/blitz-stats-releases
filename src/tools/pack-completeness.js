@@ -44,7 +44,6 @@ const {
   globToRegExp,
   expandBraces,
   patternMatches,
-  entryKind,
 } = require('./pack-refs.js');
 
 // П22УП232: служебные каталоги дерева — не поставка. Песочница
@@ -77,6 +76,9 @@ function walkRelFiles(rootDir) {
     }
     for (const e of entries) {
       if (SERVICE_DIRS.has(e.name)) continue;
+      // П23MUT232: временные мутанты параллельных тестов (.mutant-*.js)
+      // не прод-код и могут исчезнуть между readdir и чтением (гонка ENOENT).
+      if (e.name.startsWith('.mutant-')) continue;
       const r = rel ? rel + '/' + e.name : e.name;
       if (e.isDirectory()) walk(path.join(dir, e.name), r);
       else out.push(r);
@@ -178,24 +180,6 @@ function resolveLocal(fromFile, spec) {
   return null;
 }
 
-// Фаза 38: целевой файл bare require в node_modules — один расчёт
-// на замыкание asarUnpack и проверку bare require поставки.
-function bareTargetFile(rootDir, bare, pkgName) {
-  const sub = bare.slice(pkgName.length + 1);
-  let target = 'node_modules/' + pkgName + '/package.json';
-  if (sub) {
-    target = 'node_modules/' + pkgName + '/' + sub;
-    if (!/\.[A-Za-z0-9]+$/.test(sub)) {
-      // Как Node: файл с расширением главнее каталога/index.
-      const onDisk = ['.js', '.cjs', '.json'].find((ext) =>
-        fs.existsSync(path.join(rootDir, target + ext)),
-      );
-      target += onDisk || '.js';
-    }
-  }
-  return target;
-}
-
 // ПDH1109D15-ZA04: транзитивное замыкание asarUnpack. Воркер едет в
 // app.asar.unpacked и require('./x.js') разрешает рядом с собой, а не
 // в asar: файл только в build.files соседом воркера не окажется
@@ -240,11 +224,22 @@ function checkUnpackClosure(rootDir, pkg, errors) {
       }
       for (const e of entries) {
         if (SERVICE_DIRS.has(e.name)) continue;
+        // П23MUT232: временные мутанты параллельных тестов (.mutant-*.js)
+        // не прод-код и могут исчезнуть между readdir и чтением (гонка ENOENT).
+        if (e.name.startsWith('.mutant-')) continue;
         const r = rel ? rel + '/' + e.name : e.name;
         const full = path.join(dir, e.name);
-        const kind = entryKind(e, full);
-        if (!kind) continue;
-        const { isDir, isFile } = kind;
+        let isDir = e.isDirectory();
+        let isFile = e.isFile();
+        if (e.isSymbolicLink()) {
+          try {
+            const st = fs.statSync(full);
+            isDir = st.isDirectory();
+            isFile = st.isFile();
+          } catch {
+            continue;
+          }
+        }
         if (isDir) walk(full, r);
         else if (isFile && isJs(r) && patternMatches(r, pattern)) seeds.add(r);
       }
@@ -311,7 +306,17 @@ function checkUnpackClosure(rootDir, pkg, errors) {
         if (builtins.has(pkgName) || pkgName === 'electron' || pkgName === 'original-fs') {
           continue;
         }
-        const target = bareTargetFile(rootDir, bare, pkgName);
+        const sub = bare.slice(pkgName.length + 1);
+        let target = 'node_modules/' + pkgName + '/package.json';
+        if (sub) {
+          target = 'node_modules/' + pkgName + '/' + sub;
+          if (!/\.[A-Za-z0-9]+$/.test(sub)) {
+            const onDisk = ['.js', '.cjs', '.json'].find((ext) =>
+              fs.existsSync(path.join(rootDir, target + ext)),
+            );
+            target += onDisk || '.js';
+          }
+        }
         need(target, "require('" + spec + "')");
       }
     }
@@ -351,7 +356,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
         else escapes++;
       } else if (seg && seg !== '.') norm.push(seg);
     }
-    if (/^(?:\/|[A-Za-z]:[/\\])/.test(bare) || escapes) {
+    if (/^(?:\/|[A-Za-z]:[\/])/.test(bare) || escapes) {
       errors.push('build.files: паттерн выходит за корень: ' + pattern);
     }
     // HE08-230: литеральное исключение несуществующего файла — опечатка
@@ -454,9 +459,17 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
     }
     for (const e of entries) {
       const full = path.join(dir, e.name);
-      const kind = entryKind(e, full);
-      if (!kind) continue;
-      const { isDir, isFile } = kind;
+      let isDir = e.isDirectory();
+      let isFile = e.isFile();
+      if (e.isSymbolicLink()) {
+        try {
+          const st = fs.statSync(full);
+          isDir = st.isDirectory();
+          isFile = st.isFile();
+        } catch {
+          continue;
+        }
+      }
       if (isDir) {
         if (!SERVICE_DIRS.has(e.name) && !(depth === 0 && SKIP_DIRS.has(e.name)))
           collectJs(full, depth + 1);
@@ -523,9 +536,14 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
       }
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, e.name);
-        const kind = entryKind(e, full);
-        if (!kind) continue;
-        const isDir = kind.isDir;
+        let isDir = e.isDirectory();
+        if (e.isSymbolicLink()) {
+          try {
+            isDir = fs.statSync(full).isDirectory();
+          } catch {
+            continue;
+          }
+        }
         if (isDir) collectRenderer(full);
         else if (e.name.endsWith('.js') || e.name.endsWith('.cjs') || e.name.endsWith('.mjs'))
           rendererEntryFiles.push(full);
@@ -664,7 +682,18 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
         // BF2/HE06: покрытие именно запрашиваемого файла: исключение
         // '!node_modules/foo/bar.js' при foo/**/* раньше не виделось,
         // проверялся только package.json пакета.
-        const target = bareTargetFile(rootDir, bare, pkgName);
+        const sub = bare.slice(pkgName.length + 1);
+        let target = 'node_modules/' + pkgName + '/package.json';
+        if (sub) {
+          target = 'node_modules/' + pkgName + '/' + sub;
+          if (!/\.[A-Za-z0-9]+$/.test(sub)) {
+            // Как Node: файл с расширением главнее каталога/index.
+            const onDisk = ['.js', '.cjs', '.json'].find((ext) =>
+              fs.existsSync(path.join(rootDir, target + ext)),
+            );
+            target += onDisk || '.js';
+          }
+        }
         if (!coveredByFiles(target, patterns)) {
           errors.push(
             "bare require('" +

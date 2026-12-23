@@ -65,7 +65,7 @@ function sortByAt230(rows) {
     .sort((a, b) => a[0] - b[0] || a[1] - b[1])
     .map((pair) => pair[2]);
 }
-const WEB_VERSION = '2.3.3';
+const WEB_VERSION = '2.3.4';
 const UPDATE_BASE = 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main';
 // ---------- Журнал ошибок сайта (dev-security P0) ----------
 // Совместимо с пакетом github-ops2/error-reports (web-error-log.js,

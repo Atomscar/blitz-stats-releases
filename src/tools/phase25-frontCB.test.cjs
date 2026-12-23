@@ -177,7 +177,7 @@ test('OK класс: шаг 1, aria горячих клавиш, label for, пр
 test('OL класс: ключи регион|язык, дедлайн 60 с, джиттер, нормализация дедупа', () => {
   for (const src of [webBlitz, exeMain]) {
     assert.ok(src.includes('achMetaInFlightMap'));
-    assert.ok(src.includes("region + '|' + wgLanguage()"));
+    assert.match(src, /region \+ '\|' \+ wg(Api)?Language\(\)/); // web: wgApiLanguage, exe: wgLanguage
     assert.ok(src.includes('encycloInfoInFlightMap'));
     assert.ok(/Object\.keys\(meta\)\.length/.test(src));
     assert.ok(/Object\.keys\(secs\)\.length|bsWk\(secs\)\.length/.test(src));

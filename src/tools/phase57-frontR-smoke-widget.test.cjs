@@ -107,7 +107,9 @@ test('Ф57-R4: buyer-audit берёт видимость из main, hidden — �
 const specPath = path.join(REPO, 'tools', 'win-smoke-test', 'electron-smoke.spec.js');
 const hasSpec = fs.existsSync(specPath);
 
-test('Ф57-R5: спек без visibilityState-признака, ассерт поименный', { skip: !hasSpec }, () => {
+test('Ф57-R5: спек без visibilityState-признака, ассерт поименный', {
+  skip: !hasSpec && 'нет smoke-спека рядом — проверка только локально',
+}, () => {
   const spec = fs.readFileSync(specPath, 'utf8');
   assert.ok(
     !spec.includes('document.visibilityState ==='),

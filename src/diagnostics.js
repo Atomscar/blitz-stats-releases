@@ -72,6 +72,7 @@ async function runDiagnostics(deps) {
   };
   const ranAt = now().toISOString();
   const checks = [];
+  const accountKeyHash = sha256Hex(d.accountKey || d.accountId + ':' + d.accountRegion); // П23SNAP234
   // 2.3.0 пакет 1: честный state (ok/warn/fail/unknown) + конкретное действие при проблеме — для экрана (пакет 2). status — legacy провода:
   // skip === unknown; buildReport action/state срезает, строгая схема приёмника не меняется.
   const push = (id, status, detail, action, checkedAt, reused) => {
@@ -91,9 +92,11 @@ async function runDiagnostics(deps) {
         /\b(?=[A-Za-z0-9_-]{10,}\b)[A-Za-z0-9_-]*?(?:secret|password|passwd|credential)[A-Za-z0-9_-]*\b/gi,
         '[скрыто]',
       ),
-      action: state === 'ok' ? '' : scrubText(String(action || HealthChecks.actionFor(id, state))),
+      action:
+        state === 'ok' ? '' : scrubText(HealthChecks.actionForCheck(id, state, detail, action)), // П23WG234
       checkedAt: checkedAt || ranAt,
       ...(reused ? { reused: true } : {}),
+      ...(id === 'snapshots' ? { accountKeyHash } : {}),
     });
   };
   // Расписание (пакет 1): deps.schedule = {dueIds, previousChecks} от main по health-checks230.dueChecks. Не-due проверка не запускается
@@ -124,6 +127,7 @@ async function runDiagnostics(deps) {
         : 3600000;
     const age = now().getTime() - at;
     if (!Number.isFinite(at) || age < -5 * 60000 || age > interval * 2 + 5 * 60000) return false;
+    if (id === 'snapshots' && p.accountKeyHash !== accountKeyHash) return false; // П23SNAP234 та же пара id+регион
     push(id, p.status, p.detail, p.action, p.checkedAt, true);
     return true;
   };

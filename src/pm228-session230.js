@@ -11,13 +11,25 @@ const {
   validDateStr,
   strictIsoMs,
   normalizeId,
-  canonNumZLX,
 } = require('./strict-num230.js');
 // П28JA-ZQ06 (класс YZ08): кап суммарного урона согласован с капом
 // боя продукта 50000 при малом числе боёв, дальше 20000/бой.
 // DH0206D17-ZLX13: числовые формы импорта/синка одним каноном
 // ('+10', '10.0', '61,5', экспонента; тысячная точка '10.000'
 // неоднозначна — не число), как счётчики синка FN01/ZKY01.
+function canonNumZLX(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'bigint')
+    return v <= 9007199254740991n && v >= -9007199254740991n ? Number(v) : null;
+  if (
+    typeof v !== 'string' ||
+    !/^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/.test(v.trim()) ||
+    /^[+-]?0*[1-9]\d*\.000$/.test(v.trim())
+  )
+    return null;
+  const n = Number(v.trim().replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
 function damageCap230(battles) {
   return Math.max(20000 * battles, battles > 0 ? 50000 : 0);
 }

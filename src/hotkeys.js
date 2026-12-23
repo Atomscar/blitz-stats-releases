@@ -313,6 +313,7 @@ function validateAccelerator(acc, platform) {
         '/',
         'Enter', // HP06-230: Win+Enter — Narrator
         'F1', // HP06-230: Win+F1 — справка Windows
+        'F4', // П23BP234: Win+Ctrl+F4 закрывает виртуальный рабочий стол Windows при любом составе модификаторов (QC 12:54)
       ]);
   // GI06: Alt/AltGr+Tab/Escape — переключатель окон при любом модификаторе.
   const altSystem =

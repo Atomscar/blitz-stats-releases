@@ -16,7 +16,6 @@ const {
   cssEffectiveDecl,
   stripConditionalCss,
 } = require('./widget-audit-core230.js'); /* DH2106D16-ZIP01 */ /* DH1806D16-ZGE04 */
-const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 const INTERACTIVE_SELECTORS = Object.freeze([
   '.w-controls',
   '.w-grip',
@@ -51,7 +50,15 @@ function safeGet(o, k) {
 }
 function flagOn(v) {
   // ПDH1746D15-NR01: единый словарь string-bool продукта (KP08), как виды/попап.
-  return looseBool(v) === true;
+  return (
+    v === true ||
+    v === 1 ||
+    v === 1n ||
+    (typeof v === 'string' &&
+      ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
+        v.trim().toLowerCase(),
+      ))
+  );
 }
 
 // П28OM28DH-OM06: присутствующий мусорный флаг блокировки — флаг есть

@@ -107,7 +107,9 @@ const wfPath = path.join(REPO, '.github', 'workflows', 'windows-smoke-test.yml')
 const hasSpec = fs.existsSync(specPath);
 const hasWf = fs.existsSync(wfPath);
 
-test('Ф57-Q: спек использует актуальные локаторы и пути', { skip: !hasSpec }, () => {
+test('Ф57-Q: спек использует актуальные локаторы и пути', {
+  skip: !hasSpec && 'нет smoke-спека рядом — проверка только локально',
+}, () => {
   const spec = fs.readFileSync(specPath, 'utf8');
   assert.ok(spec.includes("locator('#btnWidgetWelcome')"), 'без ключа — welcome-кнопка');
   assert.ok(spec.includes("locator('#stOverlay h2:not(.lab)')"), 'заголовок настроек без .lab');
@@ -132,7 +134,9 @@ test('Ф57-Q: спек использует актуальные локатор�
   assert.ok(!spec.includes('s.lastApiError'), 'поллинг по lastApiError убран из обоих тестов');
 });
 
-test('Ф57-Q5: upload без wildcard по C:/Users, скриншоты через TEMP', { skip: !hasWf }, () => {
+test('Ф57-Q5: upload без wildcard по C:/Users, скриншоты через TEMP', {
+  skip: !hasWf && 'нет workflow рядом — проверка только локально',
+}, () => {
   const wf = fs.readFileSync(wfPath, 'utf8');
   assert.ok(!wf.includes('C:/Users/*/'), 'wildcard по профилям пользователей убран');
   assert.ok(

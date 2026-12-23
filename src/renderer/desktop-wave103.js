@@ -60,7 +60,7 @@
   // П25CZ-RB02: процент одним знаком не округляется через край (99,99 — не «100%», 0,01 — не «0%»); вне 0..100 — тире.
   // biome-ignore format: уплотнено (лимит модуля)
   const pctOrDash = (v) => (fin(v) && v >= 0 && v <= 100 ? num(v < 100 && Math.round(v * 10) / 10 >= 100 ? 99.9 : v) + '%' : '—');
-  // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
+  // biome-ignore format: уплотнено
   const pluralRu = (n, one, few, many) => { if (typeof n !== 'number' || !Number.isFinite(n)) return many; if (!Number.isInteger(n)) return few; /* П25CY-RA04 дробное — few, мусор — many */ const a = Math.abs(n) % 100; const b = a % 10; if (a > 10 && a < 20) return many; if (b > 1 && b < 5) return few; if (b === 1) return one; return many; };
   const dateOnly = (v) => {
     const dm = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null; /* UE04: дата-день локально, не полночь UTC */
@@ -173,7 +173,7 @@
           : 'Windows.Media.Ocr sidecar и windows-capture недоступны здесь — работает Tesseract и консенсус 2-из-3.',
     };
   }
-  // ПКОН2: скрим-режим по своим боям + карточка клана из уже загруженных данных (без нового сетевого вызова и без ключа). Только свои бои сессии: соперники и живые подсказки не считаются.
+  // ПКОН2: скрим-режим по своим боям + карточка клана из уже загруженных данных (без нового се…
   // П28KO28-KT01/KT02/KT03: канон исхода как exe stats230, серия по at, кап по ключу.
   const outcomeOf = (r) => { const w = get(r, 'win'); const byFlag = w === true || w === 1 ? 'win' : w === false || w === 0 ? 'loss' : null; const res = get(r, 'result'); let byResult = null; if (typeof res === 'string') { const s = res.trim().toLowerCase(); if (['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'] /* DH0026D17-ZKY02 */.includes(s)) byResult = 'win'; else if (['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'] /* DH0026D17-ZKY02 */.includes(s)) byResult = 'loss'; else if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'] /* DH0026D17-ZKY02 */.includes(s)) byResult = 'draw'; } if (byResult === 'draw' && byFlag === 'loss') return 'draw'; if (byResult && byFlag && byResult !== byFlag) return null; return byResult || byFlag; };
   const momentMsTM = (v) => { if (fin(v) && v > 0) return v < 1e12 ? v * 1000 : v; if (typeof v !== 'string' || !v.trim()) return null; const s = v.trim(); if (/^-?\d+(\.\d+)?$/.test(s)) { const n = Number(s); return n > 0 ? (n < 1e12 ? n * 1000 : n) : null; } const m = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*([Zz]|[+-]\d{2}:?\d{2}))$/.exec(s); if (!m) return null; const p = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (p.getUTCFullYear() !== +m[1] || p.getUTCMonth() !== +m[2] - 1 || p.getUTCDate() !== +m[3]) return null; if (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59)) return null; if (m[7].toUpperCase() !== 'Z' && (+m[7].slice(-2) > 59 || +m[7].slice(1, 3) * 60 + +m[7].slice(-2) > (m[7][0] === '+' ? 840 : 720))) return null; const t = Date.parse(s.replace(/\s+([Zz]|[+-]\d{2}:?\d{2})$/, '$1').replace(' ', 'T')); return Number.isFinite(t) && t > 0 ? t : null; }; // ПDH0214D16-TM01 единый строгий момент хронологии
@@ -181,8 +181,7 @@
   const rankCapW = (list, cap) => { if (list.length <= cap) return list; const key = (r) => [timeOfW(r) == null ? -Infinity : timeOfW(r), String(get(r, 'arenaId') ?? get(r, 'id') ?? ''), outcomeOf(r) || '', fin(get(r, 'damage')) ? get(r, 'damage') : -1]; return list.map((r) => ({ r, k: key(r) })).sort((a, b) => b.k[0] - a.k[0] || (a.k[1] < b.k[1] ? 1 : a.k[1] > b.k[1] ? -1 : 0) || (a.k[2] < b.k[2] ? 1 : a.k[2] > b.k[2] ? -1 : 0) || b.k[3] - a.k[3]).slice(0, cap).map((d) => d.r); };
   const canonId = (v) => { if (typeof v === 'bigint') return v > 0n ? v.toString() : null; if (typeof v === 'number') return Number.isInteger(v) && v > 0 ? BigInt(v).toString() : null; if (typeof v !== 'string') return null; const t = v.trim(); if (!t || /^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t)) return null; if (/^[+-]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) { const n = BigInt(t.replace(/^[+-]/, '')); return t[0] !== '-' && n > 0n ? n.toString() : null; } if (/^[+-]?0*[1-9]\d*\.000$/.test(t)) return null; const m = /^([+-]?\d+)(?:\.0*)?$/.exec(t); if (m) return BigInt(m[1]) > 0n ? BigInt(m[1]).toString() : null; const e = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))[eE]([+-]?\d+)$/.exec(t); if (e) { const fr = e[3] != null ? e[3] : e[4] || ''; const d = ((e[2] || '') + fr).replace(/^0+/, ''); const sh = Number(e[5]) - fr.length; if (!d || e[1] === '-' || sh > 10000) return null; if (sh >= 0) return d + '0'.repeat(sh); const cut = d.length + sh; return cut > 0 && /^0*$/.test(d.slice(cut)) ? d.slice(0, cut) : null; } if (/^[+-]?(\d+\.\d+|\.\d+)$/.test(t)) return null; return t; }; // П28OA28-OA01 канон id как normId сессии: '7.0'/'+7'/'0x7'/экспонента — один бой, placeholder/0/дробь — не идентичность
   function scrimSummary(rows) {
-    // П25DG-RO05: повторный импорт боя по arenaId/recordId/id — один бой;
-    // конфликтный дубль одного id исключается целиком, порядок не решает.
+    // П25DG-RO05: повторный импорт боя по arenaId/recordId/id — один бой; конфликтный дубль одного id исключается целиком, порядок не решает.
     const rawList = rankCapW(arr(rows).filter(isObj), 1000); // П28KO28-KT03
     const idOf = (r) => { for (const k of ['arenaId', 'arena_id', 'recordId', 'id']) { const c = canonId(get(r, k)); if (c) return (k === 'recordId' ? 'record:' : 'battle:') + c; } return null; }; // П28OA28-OA01
     const sigOf = (r) => [outcomeOf(r), get(r, 'damage'), get(r, 'tankId')].join('|'); // П28KO28-KT01
@@ -217,8 +216,7 @@
     // П28KO28-KT02: серия/последние по хронологии at, когда метки у всех.
     const orderedRecent = recentRows.length > 1 && recentRows.every((e) => timeOfW(e.r) != null) ? [...recentRows].sort((a, b) => timeOfW(a.r) - timeOfW(b.r) || String(get(a.r, 'arenaId') ?? '').localeCompare(String(get(b.r, 'arenaId') ?? ''), 'ru', { numeric: true })) : recentRows;
     for (const e of orderedRecent) recent.push(e.mark);
-    // DH0206D17-ZLZ09: последний бой с неизвестным исходом текущую
-    // серию не доказывает — серия сбрасывается, как в exe stats230.
+    // DH0206D17-ZLZ09: последний бой с неизвестным исходом текущую серию не доказывает — серия сбрасывается, как в exe stats230.
     const chronoListZLZ = list.length > 1 && list.every((r) => timeOfW(r) != null) ? [...list].sort((a, b) => timeOfW(a) - timeOfW(b)) : list;
     const lastUnknownZLZ = chronoListZLZ.length > 0 && !outcomeOf(chronoListZLZ[chronoListZLZ.length - 1]);
     const known = wins + losses + draws; // DH1349-HU01: ничьи в знаменателе, как карьера/карты
@@ -280,8 +278,8 @@
     const updForm = typeof get(c, 'updatedAt') === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|([+-])(\d{2}):(\d{2})))?$/.exec(c.updatedAt.trim()) : null;
     const updFormOk = !!updForm && (updForm[4] == null || (+updForm[4] <= 23 && +updForm[5] <= 59 && (updForm[6] == null || +updForm[6] <= 59) && (updForm[7] === 'Z' || (+updForm[10] <= 59 && (updForm[8] === '+' ? +updForm[9] * 60 + +updForm[10] <= 840 : +updForm[9] * 60 + +updForm[10] <= 720)))));
     const updOk = updCal && updFormOk && Number.isFinite(updMs) && updMs >= Date.UTC(2014, 0, 1) && updMs <= Date.now() + 5 * 60 * 1000;
-    // biome-ignore format: компактно (лимит модуля 600 строк)
-    // ПDH0954D15-YF02/YF08/YF09: own по паре clan_id+регион с каноном ID; участники — валидные уникальные строки; неполнота и покрытие средних названы, как основная карточка.
+    // biome-ignore format: компактно
+    // ПDH0954D15-YF02/YF08/YF09: own по паре clan_id+регион с каноном ID; участники…
     const canonIdHF = (v) => { if (Number.isSafeInteger(v) && v > 0) return v; if (typeof v !== 'string') return null; const t = v.trim(); if (!/^\+?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|\d+(?:\.(?:0|00|0{4,}))?)$/.test(t)) return null; try { const bn = BigInt(t.replace(/^\+/, '').replace(/\.0+$/, '')); return bn > 0n && bn <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(bn) : null; } catch { return null; } };
     const canonRegHF = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0006D17-ZKT06 */.includes(r) ? r : null; };
     const cntHF = (v, cap) => (Number.isSafeInteger(v) && v >= 0 && v <= (cap || 100000) ? v : null);
@@ -305,34 +303,34 @@
     return { tag: tag || '—', name: name || null, members: membersCount, region: clanRegionHF, avgWinratePct: winrateMembersHF === 0 || membersCount === 0 ? null : pctOrNull(get(avg, 'avgWinrate')) ?? pctOrNull(avg.winrate) ?? pctOrNull(get(c, 'avgWinrate')), avgDamage: damageMembersHF === 0 || membersCount === 0 ? null : dmgOrNull(get(avg, 'avgDamage')) ?? dmgOrNull(get(c, 'avgDamage')) /* DH1654-LB03: первый валидный источник, битый основной не прячет запасной */, updatedAt: updOk ? c.updatedAt : null, own: ownHF, stale: updOk && Date.now() - updMs > 48 * 36e5, dropped: droppedHF, duplicates: duplicatesHF, missingCareers: missingHF, invalidCareers: invalidHF, truncated: truncatedHF, expectedMembers: expectedHF, countMismatch: countMismatchHF, incomplete: incompleteHF, winrateMembers: winrateMembersHF, damageMembers: damageMembersHF }; // П23AB-BS03 avgWinrate первым; FQ01/FQ08-230 свой/чужой + устаревание >48ч
   }
   // ПКЛ1: светофор кандидата/участника — пороги product-aggregates230.clanCandidateLight; нет данных — серый, подпись текстом.
-  // biome-ignore format: компактно (лимит модуля 600 строк)
-  const LIGHT_LABEL = Object.freeze({ green: 'зелёный — опыт и винрейт', yellow: 'жёлтый — средний уровень', red: 'красный — ниже порога', gray: 'серый — нет данных' });
-  function clanCandidateLight(player) {
+  // biome-ignore format: компактно
+  const GREEN234 = '5 000+ боёв, винрейт 55%+, урон 1 200+'; const ll234 = (l, r) => ({ light: l, reason: r, label: ({ green: 'зелёный', yellow: 'жёлтый', red: 'красный', gray: 'серый' })[l] + ' — ' + r });
+  const LIGHT_LABEL = Object.freeze({ green: ll234('green', GREEN234).label, yellow: ll234('yellow', 'средний уровень').label, red: ll234('red', 'ниже порога').label, gray: ll234('gray', 'нет данных').label }); function clanCandidateLight(player) {
     const p = isObj(player) ? player : {};
     const battles = get(p, 'battles');
     const winsNA = get(p, 'wins'); const winrate = winsNA != null && Number.isInteger(battles) && battles > 0 && Number.isInteger(winsNA) && winsNA >= 0 && winsNA <= battles ? (100 * winsNA) / battles : effClanWr(p, battles); // ПDH0954D15-YF03 + П28NA28-NA09 порог по точному %, не округлённому
     const avgDamage = (() => { const dmg = get(p, 'damage'); if (dmg != null) return battles > 0 && Number.isInteger(dmg) && dmg >= 0 && dmg / battles <= 50000 ? dmg / battles : null; const ad = get(p, 'avgDamage'); return fin(ad) && ad >= 0 && ad <= 50000 ? ad : null; })(); /* DH0006D17-ZKT05 */
     const avgDamageInvalidHF = (get(p, 'damage') != null || get(p, 'avgDamage') != null) && avgDamage == null; // ПDH0954D15-YF03 присутствующий битый урон — серый, не «нет данных»
     // П23AP-DH05: та же валидация, что aggregates clanCandidateLight: дробные/огромные бои и невозможный урон — серый, не зелёный.
-    // biome-ignore format: компактно (лимит модуля 600 строк)
-    if (!fin(battles) || !Number.isInteger(battles) || battles <= 0 || battles > 1000000 || !fin(winrate) || winrate < 0 || winrate > 100 || (avgDamageInvalidHF || (avgDamage != null && (!fin(avgDamage) || avgDamage < 0 || avgDamage > 50000))) /* DH0006D17-ZKT05 */) return { light: 'gray', reason: 'нет данных' };
+    // biome-ignore format: компактно
+    if (!fin(battles) || !Number.isInteger(battles) || battles <= 0 || battles > 1000000 || !fin(winrate) || winrate < 0 || winrate > 100 || (avgDamageInvalidHF || (avgDamage != null && (!fin(avgDamage) || avgDamage < 0 || avgDamage > 50000))) /* DH0006D17-ZKT05 */) return ll234('gray', 'нет данных');
     // П25DG-RO01 (остаток NN07): зелёный — только при известном уроне не ниже порога, как web/ядро.
-    if (battles >= 5000 && winrate >= 55 && fin(avgDamage) && avgDamage >= 1200) return { light: 'green', reason: 'опыт и винрейт' };
-    if (battles >= 5000 && winrate >= 55 && !fin(avgDamage)) return { light: 'yellow', reason: 'нет данных об уроне' };
-    if (battles >= 1000 && winrate >= 50) return { light: 'yellow', reason: 'средний уровень' };
-    return { light: 'red', reason: 'ниже порога' };
+    if (battles >= 5000 && winrate >= 55 && fin(avgDamage) && avgDamage >= 1200) return ll234('green', GREEN234);
+    if (battles >= 5000 && winrate >= 55 && !fin(avgDamage)) return ll234('yellow', 'нет данных об уроне');
+    if (battles >= 5000 && winrate >= 55 && fin(avgDamage) && avgDamage < 1200) return ll234('yellow', 'урон ниже 1 200');
+    if (battles >= 1000 && winrate >= 50) return ll234('yellow', 'средний уровень'); return ll234('red', 'ниже порога');
   }
   // ПКЛ1: локальный дашборд клана по загруженным careers/members и кандидатам; сети/ключа нет, пусто — честно.
   function clanDashboardModel(clan, candidates, career) {
     const c = isObj(clan) ? clan : null;
     // П23AP-DH03: дедуп careers/кандидатов по account_id/нику.
-    // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
+    // biome-ignore format: уплотнено
     const dedupRows = (rows) => { const seen = new Map(); const conflicted = new Set(); const keyOf = (m) => { const aidSnake = get(m, 'account_id'); const aidCamel = get(m, 'accountId'); const aidRaw = aidSnake != null && aidCamel != null && canonIdDash(aidSnake) !== canonIdDash(aidCamel) ? null : aidSnake != null ? aidSnake : aidCamel; /* П28NA28-NA03 канон ID snake+camel, конфликт форм — не факт */ const aid = (() => { if (Number.isSafeInteger(aidRaw) && aidRaw > 0) return aidRaw; if (typeof aidRaw !== 'string') return null; const t = aidRaw.trim(); if (!/^\+?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|\d+(?:\.(?:0|00|0{4,}))?)$/.test(t)) return null; try { const bn = BigInt(t.replace(/^\+/, '').replace(/\.0+$/, '')); return bn > 0n && bn <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(bn) : null; } catch { return null; } })(); const nick = String(get(m, 'nickname') || '').trim().toLowerCase(); const regRaw = typeof get(m, 'region') === 'string' ? get(m, 'region').trim().toLowerCase() : ''; const reg = regRaw === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0006D17-ZKT06 */.includes(regRaw) ? regRaw : ''; return (aid != null ? 'id:' + aid : nick ? 'nick:' + nick : 'anon:' + JSON.stringify([get(m, 'battles'), get(m, 'wins'), get(m, 'winrate'), get(m, 'damage'), get(m, 'avgDamage')])) + '|' + reg; }; rows.forEach((m) => { const k = keyOf(m); const sig = JSON.stringify([get(m, 'battles'), get(m, 'wins'), get(m, 'winrate'), get(m, 'damage'), get(m, 'avgDamage')]); if (seen.has(k) && seen.get(k) !== sig) conflicted.add(k); else seen.set(k, sig); }); const kept = new Set(); return rows.filter((m) => { const k = keyOf(m); if (conflicted.has(k) || kept.has(k)) return false; kept.add(k); return true; }); }; // П26DZ-TQ05 пара ID+регион, конфликтный дубль не решает порядок
     const canonIdDash = (v) => { if (Number.isSafeInteger(v) && v > 0) return v; if (typeof v !== 'string') return null; const t = v.trim(); if (!/^\+?(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|\d+(?:\.(?:0|00|0{4,}))?)$/.test(t)) return null; try { const bn = BigInt(t.replace(/^\+/, '').replace(/\.0+$/, '')); return bn > 0n && bn <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(bn) : null; } catch { return null; } }; const compIdsDash = new Set(); const compNicksDash = new Set(); const compKnownDash = !!(c && Array.isArray(get(c, 'members'))); if (compKnownDash) arr(get(c, 'members')).forEach((m) => { const mid = canonIdDash(m) != null ? canonIdDash(m) : isObj(m) ? canonIdDash(get(m, 'account_id') != null ? get(m, 'account_id') : get(m, 'accountId')) : null; if (mid != null) compIdsDash.add(mid); const nick = isObj(m) && typeof get(m, 'nickname') === 'string' ? get(m, 'nickname').trim().toLowerCase() : ''; if (nick) compNicksDash.add(nick); }); const careersAll = c ? dedupRows(arr(get(c, 'careers')).filter(isObj)).filter((m) => { if (!compKnownDash) return true; const mid = canonIdDash(get(m, 'account_id') != null ? get(m, 'account_id') : get(m, 'accountId')); if (mid != null) return compIdsDash.has(mid); const nick = typeof get(m, 'nickname') === 'string' ? get(m, 'nickname').trim().toLowerCase() : ''; return !nick || compNicksDash.size === 0 || compNicksDash.has(nick); }) : []; // DH1654-LB04: обрезка после сортировки, не до
     // П23AP-DH02: 0 боёв — тире; сортировка с учётом выборки ≥50.
-    // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
-    const rowOf = (m) => { const battles = Number.isInteger(get(m, 'battles')) && m.battles >= 0 && m.battles <= 1000000 ? m.battles : null; const aidSnake = get(m, 'account_id'); const aidCamel = get(m, 'accountId'); const aidRaw = aidSnake != null && aidCamel != null && canonIdDash(aidSnake) !== canonIdDash(aidCamel) ? null : aidSnake != null ? aidSnake : aidCamel; /* П28NA28-NA03 */ const regRaw = typeof get(m, 'region') === 'string' ? get(m, 'region').trim().toLowerCase() : ''; return { accountId: canonIdDash(aidRaw) /* П28LA28-LG02: та же канонизация id, что дедуп */, region: regRaw === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0006D17-ZKT06 */.includes(regRaw) ? regRaw : null /* П28LA28-LG02: com->na, чужой регион не факт */, nickname: typeof get(m, 'nickname') === 'string' && m.nickname.trim() ? m.nickname.trim() : '—' /* DH1654-LB02: пробельный ник — прочерк */, battles, winratePct: battles > 0 ? effClanWr(m, battles) : null, _wrExactVZ: battles > 0 && Number.isInteger(get(m, 'wins')) && get(m, 'wins') >= 0 && get(m, 'wins') <= battles ? (100 * get(m, 'wins')) / battles : battles > 0 ? effClanWr(m, battles) : null, avgDamage: battles > 0 ? effClanDmg(m, battles) : null /* ПDH0544D16-VZ02 sweep: точный винрейт клановых строк */ /* ПDH0954D15-YF03 */ /* П24BH-MY15: 0 боёв — урон прочерк */, light: clanCandidateLight(m).light }; };
-    // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
+    // biome-ignore format: уплотнено
+    const rowOf = (m) => { const battles = Number.isInteger(get(m, 'battles')) && m.battles >= 0 && m.battles <= 1000000 ? m.battles : null; const aidSnake = get(m, 'account_id'); const aidCamel = get(m, 'accountId'); const aidRaw = aidSnake != null && aidCamel != null && canonIdDash(aidSnake) !== canonIdDash(aidCamel) ? null : aidSnake != null ? aidSnake : aidCamel; /* П28NA28-NA03 */ const regRaw = typeof get(m, 'region') === 'string' ? get(m, 'region').trim().toLowerCase() : ''; return { accountId: canonIdDash(aidRaw) /* П28LA28-LG02: та же канонизация id, что дедуп */, region: regRaw === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'] /* DH0006D17-ZKT06 */.includes(regRaw) ? regRaw : null /* П28LA28-LG02: com->na, чужой регион не факт */, nickname: typeof get(m, 'nickname') === 'string' && m.nickname.trim() ? m.nickname.trim() : '—' /* DH1654-LB02: пробельный ник — прочерк */, battles, winratePct: battles > 0 ? effClanWr(m, battles) : null, _wrExactVZ: battles > 0 && Number.isInteger(get(m, 'wins')) && get(m, 'wins') >= 0 && get(m, 'wins') <= battles ? (100 * get(m, 'wins')) / battles : battles > 0 ? effClanWr(m, battles) : null, avgDamage: battles > 0 ? effClanDmg(m, battles) : null /* ПDH0544D16-VZ02 sweep: точный винрейт клановых строк */ /* ПDH0954D15-YF03 */ /* П24BH-MY15: 0 боёв — урон прочерк */, light: clanCandidateLight(m).light, lightLabel: clanCandidateLight(m).label }; };
+    // biome-ignore format: уплотнено
     const memberRowsAll = careersAll.map(rowOf).sort((a, b) => { const ea = a.battles >= 50 && a.winratePct != null ? 1 : 0; const eb = b.battles >= 50 && b.winratePct != null ? 1 : 0; if (ea !== eb) return eb - ea; if (ea && a._wrExactVZ !== b._wrExactVZ) return b._wrExactVZ - a._wrExactVZ; return (b.battles ?? -1) /* ПDH0544D16-VZ02 sweep */ - (a.battles ?? -1) || String(a.nickname).localeCompare(String(b.nickname), 'ru', { numeric: true }) || String(a.region || '').localeCompare(String(b.region || '')) || (a.accountId ?? 0) - (b.accountId ?? 0); }); // П26DZ-TQ05 тай-брейк
     const memberRows = memberRowsAll.slice(0, 200);
     const counts = { green: 0, yellow: 0, red: 0, gray: 0 }; for (const r of memberRowsAll) counts[r.light]++; // DH1654-LB04 counts по всему составу, не по обрезанному
@@ -358,7 +356,7 @@
       membersTotal: memberRowsAll.length,
       membersTruncated: memberRowsAll.length > memberRows.length,
       // П23AP-DH04: пустой загруженный клан / нет статистики — не «не загружен».
-      // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
+      // biome-ignore format: уплотнено
       note: (candidateRowsAll.length > 50 ? 'Кандидаты: показаны первые 50 из ' + int(candidateRowsAll.length) + ' по сортировке. ' : '') + (memberRows.length ? (memberRowsAll.length > 200 ? 'Показаны первые 200 из ' + int(memberRowsAll.length) + ' по сортировке. ' : '') + 'Состав и светофор — по загруженной статистике участников (сначала ≥50 боёв по винрейту); пороги: зелёный ≥5000 боёв и ≥55% (урон ≥1200, если известен), жёлтый ≥1000 и ≥50%.' : c && Array.isArray(get(c, 'members')) ? (c.members.length ? 'Состав клана загружен, но статистики участников пока нет — обновите клан ниже.' : 'Клан загружен, но пуст: участников нет, дашборду считать некого.') : 'Состав клана не загружен — загрузите клан ниже, дашборд посчитается локально без нового запроса.'),
     };
   }
@@ -373,7 +371,7 @@
       ['Лоб башни', get(i, 'turretFront')],
     ];
     // П23BR-GE07: капы — не 1e308 мм и не миллиарды у 90°, а «—».
-    // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
+    // biome-ignore format: уплотнено
     // DH1644-KW04: одна база округления номинальной и приведённой
     return zones.map(([label, mm]) => { const keep = (v) => { const r = r2(v); return r === 0 && v > 0 ? Number(v.toPrecision(2)) : r; }; const nominal = fin(mm) && mm >= 0 && mm <= 2000 ? keep(mm) : null; const effRaw = nominal != null && fin(angle) && Math.abs(angle) < 90 ? nominal / Math.cos((Math.abs(angle) * Math.PI) / 180) : null; const eff = effRaw == null ? null : Math.round(effRaw * 10) / 10 === 0 && effRaw > 0 ? Number(effRaw.toPrecision(2)) : Math.round(effRaw * 10) / 10; return { label, nominalMm: nominal, effectiveMm: eff != null && eff <= 10000 ? eff : null }; }); // П29QB29DH2106-QB10: 0 мм факт, малое не ложный 0, угол по модулю
   }
@@ -430,8 +428,7 @@
     };
     let probPct = keepSmall(prob * 100);
     if (chancePct < 100 && probPct >= 100) probPct = 99.9; // П23CALC232: признак — введённый шанс, вероятность насыщается в единицу
-    // П29PL29-PL05: цена с капом 1e9 как containerCalc; переполнение —
-    // честный отказ целиком, малое ненулевое не округляется в ложный 0.
+    // П29PL29-PL05: цена с капом 1e9 как containerCalc; переполнение — честный отказ целиком, малое ненулевое не округляется в ложный 0.
     if (price != null && (!fin(price) || price < 0 || price > 1e9)) return null;
     const totalCost = fin(price) && price >= 0 ? keepSmall(price * tries) : null;
     if (price != null && totalCost == null) return null;
@@ -546,8 +543,8 @@
     const draw = drawCalc(isObj(get(s, 'draw')) ? s.draw : {});
     const bracket = tournamentBracket(get(s, 'tournamentTeams'));
     // П23AP-DH12: единицы только при числе; без статистики — «нет данных».
-    // biome-ignore format: уплотнено (лимит модуля ≤600 строк)
-    const lightRow = (r) => { const parts = []; if (r.battles != null) parts.push(int(r.battles) + ' ' + pluralRu(r.battles, 'бой', 'боя', 'боёв')); if (r.winratePct != null) parts.push(pctOrDash(r.winratePct)); if (r.avgDamage != null) parts.push('урон ' + int(r.avgDamage)); if (!parts.length) parts.push('нет данных'); parts.push(esc(LIGHT_LABEL[r.light])); return '<div class="p1-kv"><span>' + esc(r.nickname) + '</span><b>' + parts.join(' · ') + '</b></div>'; };
+    // biome-ignore format: уплотнено
+    const lightRow = (r) => { const parts = []; if (r.battles != null) parts.push(int(r.battles) + ' ' + pluralRu(r.battles, 'бой', 'боя', 'боёв')); if (r.winratePct != null) parts.push(pctOrDash(r.winratePct)); if (r.avgDamage != null) parts.push('урон ' + int(r.avgDamage)); if (!parts.length) parts.push('нет данных'); parts.push(esc(r.lightLabel || LIGHT_LABEL[r.light])); return '<div class="p1-kv"><span>' + esc(r.nickname) + '</span><b>' + parts.join(' · ') + '</b></div>'; };
     const memberRows = dash.members.slice(0, 30).map(lightRow).join('');
     const candRows = dash.candidates.slice(0, 10).map(lightRow).join('');
     const teamRows = bracket.teams.slice(0, 10).map((t) => { const partsWN = []; if (t.battles != null) partsWN.push(int(t.battles) + ' ' + pluralRu(t.battles, 'бой', 'боя', 'боёв')); if (t.wins != null) partsWN.push('побед ' + int(t.wins)); if (t.winratePct != null) partsWN.push(pctOrDash(t.winratePct)); if (!partsWN.length) partsWN.push('нет данных'); return '<div class="p1-kv"><span>' + esc(t.name) + '</span><b>' + partsWN.join(' · ') + '</b></div>'; }).join(''); // WN09 единицы только при числе

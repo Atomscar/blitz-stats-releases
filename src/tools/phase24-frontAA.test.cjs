@@ -92,7 +92,7 @@ test('П24AA детектор гейта зелёный на живом дере
   assert.equal(gates.split('widgetLayoutStep').length - 1, 2); // определение + шаг
   // Hover-кнопки: показ по w-hover и фокусу, скрыты без наведения.
   assert.ok(html.includes('html.w-hover body.widget .w-controls{opacity:1'));
-  assert.ok(html.includes('body.widget:focus-within .w-controls{opacity:1'));
+  assert.ok(html.includes('body.widget:has(:focus-visible) .w-controls{opacity:1')); // П234-HOVER
   // Модуль уже в упаковке — новый require в main не ломает установщик.
   const pkg = fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8');
   assert.ok(pkg.includes('"widget-layout-core230.js"'));

@@ -46,8 +46,7 @@
     let t = num(safeGet(r, 'ts'));
     const dateRaw = safeGet(r, 'date');
     if (t == null && typeof dateRaw === 'string') {
-      // CO-07-230: только строгий ISO с реальным календарём, как
-      // coach/pek: '2026-02-31' не перекатывается Date.parse в март.
+      // CO-07-230: только строгий ISO с реальным календарём, как coach/pek: '2026-02-31' не перекатывается Date.parse в март.
       const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(dateRaw.trim());
       if (m) {
         const probe = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
@@ -99,8 +98,7 @@
       let keys;
       try { keys = Object.keys(r); } catch { return null; }
       const m = {};
-      // Фаза31: собственный __proto__ снимка — defineProperty, иначе
-      // присваивание ставит прототип и ключ теряется до клона результата.
+      // Фаза31: собственный __proto__ снимка — defineProperty, иначе присваивание ставит прототип и ключ теряется до клона результата.
       for (const k of keys) { const v = safeGet(r, k); if (v !== undefined) { if (k === '__proto__') Object.defineProperty(m, k, { value: v, enumerable: true, writable: true, configurable: true }); else m[k] = v; } }
       return m;
     };
@@ -234,8 +232,7 @@
     return many;
   }
   const dec1Ru = (v) => (v == null ? '—' : String(round1(v)).replace('.', ','));
-  // C-230: особый roomType (уравнитель/реалистичный/тренировка) —
-  // настоящий режим; mode встречный/превосходство — подрежим обычного.
+  // C-230: особый roomType (уравнитель/реалистичный/тренировка) — настоящий режим; mode встречный/превосходство — подрежим обычного.
   function effectiveMode(r) {
     const roomRaw = safeGet(r, 'roomType');
     const room = typeof roomRaw === 'string' ? roomRaw.trim() : '';
@@ -291,8 +288,7 @@
       }
       const sh = num(safeGet(r, 'shots'));
       const hi = num(safeGet(r, 'hits'));
-      // HZ11: физический кап как battleCard (1000) — 1e308 выстрелов
-      // не даёт accuracy 100% из переполнения.
+      // HZ11: физический кап как battleCard (1000) — 1e308 выстрелов не даёт accuracy 100% из переполнения.
       const shOk = sh != null && Number.isInteger(sh) && sh >= 0 && sh <= 1000;
       const hiOk = hi != null && Number.isInteger(hi) && hi >= 0 && hi <= 1000;
       if ((sh != null && !shOk) || (hi != null && !hiOk)) shotsInvalid = true;
@@ -413,8 +409,7 @@
           winrateShrunk: pct1(m.wins + 10, m.knownResults + 20),
         }),
       )
-      // П27FA-VQ02: ранжирование по точной усадке (wins+10)/(known+20),
-      // округлённая winrateShrunk только для печати; тай-брейк — имя карты.
+      // П27FA-VQ02: ранжирование по точной усадке (wins+10)/(known+20), округлённая winrateShrunk только для печати; тай-брейк — имя карты.
       .sort((a, b) => (b.wins + 10) * (a.knownResults + 20) - (a.wins + 10) * (b.knownResults + 20) || b.knownResults - a.knownResults || String(a.key).localeCompare(String(b.key), 'ru', { numeric: true }) /* П28LA28-LG06 уровни 2 раньше 10 */); const mapsAll = groupStats(clean, (r) => safeGet(r, 'map'), 1, true); const modesAll = groupStats(clean, (r) => effectiveMode(r), 1, true); // ПDH0054D16-SQ02 итоги до обрезки 12 — класс DI04
     return {
       maps: mapsAll.slice(0, 12), mapsTotal: mapsAll.length,
@@ -430,8 +425,7 @@
       ),
       combos: combosTop, combosTotal,
       bestMap: rankedMaps[0] || null,
-      // CA06-230: «худшая» — только строго хуже лучшей по винрейту;
-      // равные карты (обе 100%) худшей не подписываются.
+      // CA06-230: «худшая» — только строго хуже лучшей по винрейту; равные карты (обе 100%) худшей не подписываются.
       worstMap:
         rankedMaps.length > 1
           ? rankedMaps
@@ -501,8 +495,7 @@
       if (prevRes === 'loss') afterLoss.push(asc[i]);
       else if (prevRes === 'win') afterWin.push(asc[i]);
     }
-    // ПРЕЗ-230: нужна только длина последней сессии — хвостовой скан
-    // по разрыву >3ч вместо полного sessionArchive с агрегатами.
+    // ПРЕЗ-230: нужна только длина последней сессии — хвостовой скан по разрыву >3ч вместо полного sessionArchive с агрегатами.
     let latestSessionBattles = 0;
     for (let i = asc.length - 1; i >= 0; i--) {
       if (i < asc.length - 1 && tsOf(asc[i + 1]) - tsOf(asc[i]) > 3 * 3600000) break;
@@ -529,21 +522,18 @@
       const durRaw = num(safeGet(r, 'durationSecs'));
       if (durRaw != null && Number.isInteger(durRaw) && durRaw >= 1 && durRaw <= 3600 && dmg != null && Number.isSafeInteger(dmg) && dmg >= 0 && dmg <= 50000) dpmN++;
       if (typeof safeGet(r, 'survived') === 'boolean') survN++;
-      // GU23-230: те же физические капы, что в карточке боя; assisted
-      // 100000 не даёт supportRatio 1000%.
+      // GU23-230: те же физические капы, что в карточке боя; assisted 100000 не даёт supportRatio 1000%.
       const cappedInt = (v) => (v == null ? null : Number.isInteger(v) && v >= 0 && v <= 50000 ? v : -1); // П27GR-XO07 как карточка
       const a = cappedInt(assisted);
       const b = cappedInt(blocked);
-      // П28OU28-OU06: пара assisted+blocked целиком; половина пары
-      // не публикуется как полная (неизвестное не равно нулю).
+      // П28OU28-OU06: пара assisted+blocked целиком; половина пары не публикуется как полная (неизвестное не равно нулю).
       if (dmg != null && Number.isInteger(dmg) && dmg >= 0 && dmg <= 50000 && a != null && b != null && a !== -1 && b !== -1) {
         supportDamage += dmg;
         supportSum += a + b;
         supportN++;
       }
     }
-    // П28OU28-OU05: ярлык и supportRatio — только при покрытии
-    // метрики не меньше половины боёв, не по одному бою из десяти.
+    // П28OU28-OU05: ярлык и supportRatio — только при покрытии метрики не меньше половины боёв, не по одному бою из десяти.
     const coverNeed = Math.ceil(asc.length / 2);
     const support = supportN >= coverNeed && supportDamage > 0 ? Math.min(10, supportSum / supportDamage) : null;
     const st = streaks(asc);

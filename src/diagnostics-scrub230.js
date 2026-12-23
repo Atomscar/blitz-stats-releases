@@ -98,7 +98,7 @@ const HWID_VALUE_RE =
 // П27FP-XH04/XH06: персональные поля объекта по имени ключа — паритет текстовых подписей (телефон/дата рождения/координаты/адрес/имя/клан/MAC не уезжают в отчёт ни числом, ни строкой, на любой глубине).
 const PERSONAL_KEY_NAME_RE =
   // П27HL-YI06: объектная форма не слабее текстовой — username/login/ nickname/displayName/accountId/mobileNumber/cvv и родственные имена полей режутся так же, как username=/phone=/cvv в тексте.
-  /^(?:phone|mobile|cellphone|telephone|tel|dateOfBirth|date_of_birth|dob|birthDate|birth_date|birthday|lat|lon|lng|latitude|longitude|address|pesel|passport|snils|inn|ssn|socialSecurityNumber|social_security_number|taxId|tax_id|geoLocation|geo_location|location|motherMaidenName|mother_maiden_name|securityQuestion|security_question|firstName|lastName|fullName|clanTag|clan_name|clanName|clan|coords|coordinates|macAddress|mac_address|username|user_name|userName|login|logname|nickname|nick_name|nick|playerName|player_name|displayName|display_name|accountId|account_id|playerId|player_id|userId|user_id|mobileNumber|mobile_number|cellNumber|telephoneNumber|phoneNumber|phone_number|cvv|cvc|mail|e-mail|e_mail|mailAddress|mail_address|user|owner|loginName|login_name|realName|real_name|recentNicks|recentNicknames|accountScopedOwnerId)$|(?:phone|mobileNumber|pesel|passport|snils|dateOfBirth|birthDate|firstName|lastName|clanTag|clanName|macAddress|address|username|nickname|displayName|email|ssid|latitude|longitude)/i; // П29PV29-PV14 // П28KJ28-KR03 почта/хэш почты по имени ключа, любая глубина
+  /^(?:phone|mobile|cellphone|telephone|tel|dateOfBirth|date_of_birth|dob|birthDate|birth_date|birthday|lat|lon|lng|latitude|longitude|address|pesel|passport|snils|inn|ssn|socialSecurityNumber|social_security_number|taxId|tax_id|geoLocation|geo_location|location|motherMaidenName|mother_maiden_name|securityQuestion|security_question|firstName|lastName|fullName|clanTag|clan_name|clanName|clan|coords|coordinates|macAddress|mac_address|username|user_name|userName|login|logname|nickname|nick_name|nick|playerName|player_name|displayName|display_name|accountId|account_id|playerId|player_id|userId|user_id|mobileNumber|mobile_number|cellNumber|telephoneNumber|phoneNumber|phone_number|cvv|cvc|mail|e-mail|e_mail|mailAddress|mail_address|user|owner|loginName|login_name|realName|real_name|recentNicks|recentNicknames|accountScopedOwnerId|accountScopedQuarantine232)$|(?:phone|mobileNumber|pesel|passport|snils|dateOfBirth|birthDate|firstName|lastName|clanTag|clanName|macAddress|address|username|nickname|displayName|email|ssid|latitude|longitude)/i; // П29PV29-PV14 // П28KJ28-KR03 почта/хэш почты по имени ключа, любая глубина
 const DEVICE_KEY_NAME_RE =
   // П29PV29-PV13: составные серийники/UUID/keyId — объект не слабее текста.
   /^(?:serial|serialNum|serialNumber|machineId|machine_id|hwid|hwidHash|uuid|boardSerial|diskSerial|ip|ipv4|ipv6|hostname|hostName|computerName|deviceName|device_name|pcName|pc_name|machineName|machine_name|workstation|netbios|motherboard|computer_name|host_name|pcname|fingerprint|checksum|deviceId|device_id|installId|install_id|machineGuid|hardwareId|hardware_id|guid|hash|checksum|hardwareSerial|cpuId|deviceUuid|machineUuid|machineUUID|keyId|accessKeyId|device|computer|machine)$/i; // П25CL-PP01 // DH1629-KN01
@@ -1090,8 +1090,7 @@ function scrubText(text, liveSecrets) {
   // CD-HB11: метки активационного кода/ключа лицензии — значение скрыто.
   out = out.replace(
     /(?<![A-Za-z0-9_А-Яа-яЁё])(activation\s+(?:code|key)|licen[cs]e\s+code|код\s+активации|ключ\s+(?:лицензии|активации)|лицензионный\s+ключ)(["']?\s*(?:[:=]|->|=>)\s*|\s+is\s+|\s+)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-    // П25CM-PS01: пробельная форма — только токеноподобное значение,
-    // проза «ключ лицензии неверный» не съедается.
+    // П25CM-PS01: пробельная форма — только токеноподобное значение, проза «ключ лицензии неверный» не съедается.
     (m, label, sep, val) =>
       /[:=]|->|=>|\bis\b/.test(sep) || /^["']/.test(val) || /\d/.test(val) || val.length >= 12
         ? label + ' [скрыто]'
@@ -1135,8 +1134,7 @@ function scrubText(text, liveSecrets) {
     /\b(api[_-]?key|aiKey|geminiKey|analyticsKey|discordClientId|nickname|account[_-]?id|diagInstallId|aiInstallId|rolloutSeedId|analyticsId|hwid[-_]?hash)(["']?\s*(?:[:=;|]|->|=>)\s*|\s+-\s+|\s*\n\s*|\s*\[\s*|\s+)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
     '$1=[скрыто]',
   );
-  // DH1629-KN01: IPv4/IPv6 и имя компьютера не уезжают в лог/отчёт;
-  // версии 2.3.0 (3 части) и время не трогаем.
+  // DH1629-KN01: IPv4/IPv6 и имя компьютера не уезжают в лог/отчёт; версии 2.3.0 (3 части) и время не трогаем.
   out = out.replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (m, off, str) =>
     // DH1629-KN01: четырёхчастная версия по метке (ver 2.1.10.27) — не IP.
     /(?:version|ver|версия|appVersion)["']?\s*[:=]?\s*["']?$/i.test(
@@ -1163,8 +1161,7 @@ function scrubText(text, liveSecrets) {
   out = out.replace(/(^|[\s"'(])home\/[^/\s"']+/g, '$1home/[пользователь]');
   out = out.replace(/(^|[\s"'(])~\/[^/\s"']+/g, '$1~/[пользователь]'); // ПDH0009D16-SF05
   out = out.replace(/(^|[\s"'(])~[^/\s"']+(?=\/)/g, '$1~[пользователь]');
-  // ПDH0009D16-SF09: ник/логин пробельной формой (title explainProblems
-  // «ник <значение>») — как ник: с разделителем.
+  // ПDH0009D16-SF09: ник/логин пробельной формой (title explainProblems «ник <значение>») — как ник: с разделителем.
   out = out.replace(
     /(?<![\p{L}])(никнейм|ник|логин)(\s+)(?!(?:\[)?скрыто)(\S+)/giu,
     '$1$2[скрыто]',
@@ -1182,8 +1179,7 @@ function scrubText(text, liveSecrets) {
     /(\/(?!(?:author|token[_-]?count|hotkey)\/)[A-Za-z0-9_-]{0,64}(?:token|reset|verify|verification|magic|confirm|activate|activation|invite|password[-_]?reset|reset[-_]?password|(?:api|private|license)[_-]?key|(?:access|refresh)[_-]?token|secret|auth|cookie|bearer|jwt|pass(?:word|wd|code)|(?:security|access)[_-]?code|magic[-_]?link|key|session|hwid|otp|pin|csrf|signature|player|profile|users?|member)[A-Za-z0-9_-]{0,64}\/)[^/?#\s"']+/gi,
     '$1[скрыто]',
   );
-  // ПDH0009D16-SF08: голый сегмент без схемы URL (token/<значение> в
-  // начале/после пробела) — как полная URL-форма выше.
+  // ПDH0009D16-SF08: голый сегмент без схемы URL (token/<значение> в начале/после пробела) — как полная URL-форма выше.
   out = out.replace(
     /(^|[\s"'(])((?:token|secret|key|auth|session|private)\/)(?!(?:\[)?скрыто)[^\s/?#"']+/gi,
     '$1$2[скрыто]',
@@ -1606,8 +1602,7 @@ function scrubObjectInner230(value, liveSecrets, depth, seen) {
 // biome-ignore format: компактно (модуль >600 строк до NH28, прирост запрещён)
 function scrubObject(value, liveSecrets, depth, seen) { // П28NH28-NH10: memo по (объект, глубина), цикл по предкам — маркер, экспоненты нет
   const st = seen || { anc: new Set(), memo: new WeakMap(), done: new WeakSet() }; const isObj = value != null && typeof value === 'object';
-  // DH0106D17-ZLN09: разделяемая ссылка второй раз — маркер, иначе
-  // JSON.stringify разворачивает DAG экспоненциально.
+  // DH0106D17-ZLN09: разделяемая ссылка второй раз — маркер, иначе JSON.stringify разворачивает DAG экспоненциально.
   if (isObj && (st.anc.has(value) || st.done?.has(value))) return '[скрыто: повторная ссылка]'; if (isObj) st.anc.add(value);
   let result; try { result = scrubObjectInner230(value, liveSecrets, depth, st); } catch { result = '[скрыто: getter]'; }
   if (isObj) { st.anc.delete(value); if (!st.done) st.done = new WeakSet(); st.done.add(value); } return result;

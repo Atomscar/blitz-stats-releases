@@ -282,10 +282,6 @@ try {
   write(okJs, 'console.log("ok");\n');
   const badJs = path.join(projDir, 'bad.js');
   write(badJs, 'const unusedVar = 1;\n');
-  // Фаза36 C: собственное дерево первым (releases: src/node_modules,
-  // живое: src-build/node_modules) — сосед exe-v2 только fallback.
-  // Раньше в CI без sibling-symlink (coverage-job) бинарь не находился,
-  // --biome не передавался и 6 проверок падали при зелёном unit.
   // Ф56K: на Windows .bin/biome без расширения spawnSync не запускает
   // (ENOENT release-build #2) — первым настоящий biome.exe.
   const biomeBin = [
@@ -300,18 +296,6 @@ try {
       'node_modules',
       '.bin',
       process.platform === 'win32' ? 'biome.cmd' : 'biome',
-    ),
-    path.resolve(
-      __dirname,
-      '..',
-      '..',
-      '..',
-      '..',
-      'blitz-stats-exe-v2',
-      'src-build',
-      'node_modules',
-      '.bin',
-      'biome',
     ),
   ].find((c) => fs.existsSync(c));
   const projBase = [

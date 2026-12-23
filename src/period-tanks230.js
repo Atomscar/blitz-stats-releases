@@ -7,10 +7,8 @@
 // n показан всегда, винрейт при n<5 — null («—» в UI), не 100% на
 // одном бое. Чистый модуль без Electron.
 
-const { compareTankId, tankIdValue } = require('./strict-num230.js'); // Ф38-A дедуп тай-брейка tankId
 const MIN_BATTLES_FOR_WINRATE = 5;
-// IY03-230: счётчики боёв/побед — целые в разумном капе; урон —
-// целый суммарный. Дробные/огромные значения — битый вход, не факт.
+// IY03-230: счётчики боёв/побед — целые в разумном капе; урон — целый суммарный. Дробные/огромные значения — битый вход, не факт.
 const MAX_COUNT = 10000000;
 const MAX_DAMAGE_TOTAL = 1000000000000;
 
@@ -22,8 +20,7 @@ function validCount(v, cap) {
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= cap ? n : null;
 }
 
-// IY01/IY08-230: tankId — положительный целый id (число или его
-// каноническая строка); '__proto__'/мусор строкой в базу не попадает.
+// IY01/IY08-230: tankId — положительный целый id (число или его каноническая строка); '__proto__'/мусор строкой в базу не попадает.
 function canonTankId(v) {
   if (typeof v === 'number') {
     return Number.isSafeInteger(v) && v > 0 && v <= MAX_COUNT ? String(v) : null;
@@ -46,8 +43,7 @@ function canonTankId(v) {
   return null;
 }
 
-// IY04-230: только реальная календарная дата YYYY-MM-DD
-// (2026-02-30 не превращается молча в март).
+// IY04-230: только реальная календарная дата YYYY-MM-DD (2026-02-30 не превращается молча в март).
 function validDateStr(s) {
   if (typeof s !== 'string') return false;
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -61,8 +57,7 @@ function shiftDate(dateStr, days) {
   if (!validDateStr(dateStr) || !Number.isSafeInteger(days)) return null;
   const t = Date.parse(dateStr + 'T00:00:00Z');
   if (!Number.isFinite(t)) return null;
-  // П28LY28-MB05 класс: за краем YYYY-MM-DD насыщаемся, не печатаем
-  // отрицательный/пятизначный год из toISOString.
+  // П28LY28-MB05 класс: за краем YYYY-MM-DD насыщаемся, не печатаем отрицательный/пятизначный год из toISOString.
   const d = new Date(t + days * 86400000);
   if (!Number.isFinite(d.getTime())) return days > 0 ? '9999-12-31' : '0000-01-01';
   if (d.getUTCFullYear() > 9999) return '9999-12-31';
@@ -85,8 +80,7 @@ function safeGet(obj, key) {
   }
 }
 
-// Обе формы id танка — один факт только при согласии: конфликт
-// tankId/tank_id карантин строки, а не выбор первой формы.
+// Обе формы id танка — один факт только при согласии: конфликт tankId/tank_id карантин строки, а не выбор первой формы.
 function resolveTankId(row) {
   const raws = [safeGet(row, 'tankId'), safeGet(row, 'tank_id'), safeGet(row, 'id')].filter(
     (v) => v != null && v !== '',
@@ -96,8 +90,7 @@ function resolveTankId(row) {
   return canon.every((c) => c != null && c === canon[0]) ? canon[0] : null;
 }
 
-// DH0206D17-ZLZ18: владелец записи снимка/тоталов парой id+region;
-// конфликт форм — 'bad', отсутствие меток — null (legacy).
+// DH0206D17-ZLZ18: владелец записи снимка/тоталов парой id+region; конфликт форм — 'bad', отсутствие меток — null (legacy).
 function ownerKeyZLZ(o) {
   if (!o || typeof o !== 'object') return null;
   const ids = ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id']
@@ -164,9 +157,7 @@ function dayCanonEntries(day) {
   }
   return byCanon;
 }
-// Carry-forward состояние на дату: последний известный вход каждого
-// танка из снимков не позже dateStr. IY02-230: carry-forward по
-// полям — частичный снимок {b:12} не зануляет w/d прежнего снимка.
+// Carry-forward состояние на дату: последний известный вход каждого танка из снимков не позже dateStr. IY02-230: carry-forward по полям — частичный снимок {b:12} не зануляет w/d прежнего снимка.
 function stateAt(snaps, dateStr) {
   const state = Object.create(null);
   if (!validDateStr(dateStr)) return state;
@@ -182,8 +173,7 @@ function stateAt(snaps, dateStr) {
       } /* DH1906D16-ZHC06 база карантинится, не выбирается порядком ключей */
       const hadPrev = Object.hasOwn(state, cid);
       const prev = hadPrev ? state[cid] : { b: null, w: null, d: null, owner: null };
-      // DH0206D17-ZLZ18: снимок другого владельца поверх прежнего —
-      // база карантинится, дельта между аккаунтами не считается.
+      // DH0206D17-ZLZ18: снимок другого владельца поверх прежнего — база карантинится, дельта между аккаунтами не считается.
       if (ownerConflictZLZ(entryZHC.obs.owner, prev.owner)) {
         state[cid] = { b: null, w: null, d: null, owner: entryZHC.obs.owner, ownerConflict: true };
         continue;
@@ -296,18 +286,14 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
   const shortHistory = baseDates.length === 0;
   const baseDate = shortHistory ? dates[0] : baseDates[baseDates.length - 1];
   const base = stateAt(snaps, baseDate);
-  // JD01-230: база намного старше начала периода — дельта реально за
-  // больший срок, чем days: явный baseGap, а не тихий «период 30 дней».
+  // JD01-230: база намного старше начала периода — дельта реально за больший срок, чем days: явный baseGap, а не тихий «период 30 дней».
   const baseGapDays = shortHistory
     ? 0
     : Math.max(0, Math.round((Date.parse(target) - Date.parse(baseDate)) / 86400000));
   const baseGap = baseGapDays > 0; // AH5: любой зазор базы — оговорка
-  // CO-03-230: потанковый снимок дня перезаписывается внутри дня без
-  // метки времени: база ровно на целевой дате — фактически до days+1
-  // игровых дней, точные days без оговорки не подписываем.
+  // CO-03-230: потанковый снимок дня перезаписывается внутри дня без метки времени: база ровно на целевой дате — фактически до days+1 игровых дней, точные days без оговорки не подписываем.
   const intradayUnknown = !shortHistory && baseDate === target;
-  // JD02-230: танк есть в поздних снимках, но нет в базовом — база
-  // неизвестна, а не 0 lifetime (иначе весь lifetime = «период»).
+  // JD02-230: танк есть в поздних снимках, но нет в базовом — база неизвестна, а не 0 lifetime (иначе весь lifetime = «период»).
   const latest = stateAt(snaps, todayStr);
   const rows = [];
   const contradictionSetZEP =
@@ -331,9 +317,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
       }
     }
   }
-  // П29PN29-PN02: танк без известной базы периода исключён из строк,
-  // но назван числом танков и боёв за всё время — сумма строк не
-  // молча меньше дельты карьеры.
+  // П29PN29-PN02: танк без известной базы периода исключён из строк, но назван числом танков и боёв за всё время — сумма строк не молча меньше дельты карьеры.
   let excludedNewTanks = 0;
   let excludedLifetimeBattles = 0;
   const excludedSeenZEP =
@@ -376,8 +360,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
             dRaw,
             MAX_DAMAGE_TOTAL,
           ); /* DH1519D16-ZEP04 один битый алиас урона строку не стирает: урон неизвестен, как оба битых HU11 */
-    // П28NP28-NP09: конфликт алиасов урона — часть подписи канона,
-    // порядок дублей avgDamage не решает.
+    // П28NP28-NP09: конфликт алиасов урона — часть подписи канона, порядок дублей avgDamage не решает.
     const aliasConflictNP =
       (dtRawNP != null &&
         daRawNP != null &&
@@ -458,9 +441,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     }
     canonCurrent.set(cid, dominates ? champ.sig : null);
   }
-  // П25CC-ON06: имя канона детерминированно из строк канонической подписи:
-  // настоящее имя раньше fallback «Танк N», затем лексикографически первое —
-  // порядок дублей имя не выбирает.
+  // П25CC-ON06: имя канона детерминированно из строк канонической подписи: настоящее имя раньше fallback «Танк N», затем лексикографически первое — порядок дублей имя не выбирает.
   for (const [cid, list] of groups) {
     const sig = canonCurrent.get(cid);
     if (sig == null) continue;
@@ -474,8 +455,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     );
     if (names.length) canonName.set(cid, names[0]);
   }
-  // JD09-230: элементы через safeGet — бросающий геттер индекса не
-  // абортит весь период, валидные танки остаются.
+  // JD09-230: элементы через safeGet — бросающий геттер индекса не абортит весь период, валидные танки остаются.
   for (const idx of safeKeys(currentList)) {
     if (!/^(0|[1-9]\d*)$/.test(idx)) continue;
     const t = safeGet(currentList, idx);
@@ -483,15 +463,12 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     // Каждое поле читается ровно один раз (snapshot).
     const cid = resolveTankId(t);
     if (!cid || seen.has(cid)) continue;
-    // JD08-230: seen только после валидации — битый первый дубль не
-    // блокирует валидный второй.
+    // JD08-230: seen только после валидации — битый первый дубль не блокирует валидный второй.
     const battlesTotal = validCount(safeGet(t, 'battles'), MAX_COUNT);
     const winsRaw = safeGet(t, 'wins');
     // JD03-230: отсутствующие wins — null («—»), а не 0/0% как факт.
     let winsTotal = winsRaw == null ? null : validCount(winsRaw, MAX_COUNT);
-    // KB13-230: оба алиаса урона присутствуют и расходятся (или один
-    // битый) — средний урон неизвестен, а не молча выбранный алиас;
-    // равные алиасы — один факт. Один алиас — прежняя семантика.
+    // KB13-230: оба алиаса урона присутствуют и расходятся (или один битый) — средний урон неизвестен, а не молча выбранный алиас; равные алиасы — один факт. Один алиас — прежняя семантика.
     const damageTotalRaw = safeGet(t, 'damageTotal');
     const damageAliasRaw = safeGet(t, 'damage');
     let damageConflict =
@@ -506,8 +483,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
         validCount(damageTotalRaw != null ? damageTotalRaw : damageAliasRaw, MAX_DAMAGE_TOTAL) ==
           null); /* DH1519D16-ZEP04 один битый алиас — урон неизвестен и назван, строка цела */
     const damageRaw = damageTotalRaw != null ? damageTotalRaw : damageAliasRaw;
-    // DH1349-HU11: оба алиаса битые — урон неизвестен (как отсутствующий),
-    // строка с известными боями/победами остаётся, avgDamage null (KB13).
+    // DH1349-HU11: оба алиаса битые — урон неизвестен (как отсутствующий), строка с известными боями/победами остаётся, avgDamage null (KB13).
     let damageMissing =
       damageRaw == null ||
       (damageConflict &&
@@ -523,16 +499,13 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     if (battlesTotal == null) continue;
     if (winsRaw != null && winsTotal == null) continue;
     if (!damageMissing && damageTotal == null) continue;
-    // П27GC-XF05 (остаток UZ07): невозможные победы танка с базой периода
-    // названы противоречием, танк не исчезает молча.
+    // П27GC-XF05 (остаток UZ07): невозможные победы танка с базой периода названы противоречием, танк не исчезает молча.
     if (winsTotal != null && winsTotal > battlesTotal) {
       if (base[cid]) contradictionSetZEP.add(cid);
       else noteExcludedNoBase(cid, battlesTotal); // П29PN29-PN02
       continue;
     }
-    // DH1719-LQ07 + П28OA28DH OA05: строка периода — по слитым тоталам
-    // канона; поглощённая каноном копия (известные поля совпадают или
-    // отсутствуют) эмитит канон, остальные дубли танк не занимают.
+    // DH1719-LQ07 + П28OA28DH OA05: строка периода — по слитым тоталам канона; поглощённая каноном копия (известные поля совпадают или отсутствуют) эмитит канон, остальные дубли танк не занимают.
     if (canonCurrent.has(cid)) {
       const canon = canonTotals.get(cid);
       const dRawSig = damageTotalRaw != null ? damageTotalRaw : damageAliasRaw;
@@ -554,13 +527,9 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
       damageMissing = canon.d == null;
       damageTotal = canon.d == null ? 0 : canon.d;
     }
-    // DH1349-HU10: валидная строка занимает танк до базы/дельты — дубль
-    // после нулевой дельты итог порядком строк не решает (битый первый
-    // по-прежнему не блокирует валидный второй, JD08).
+    // DH1349-HU10: валидная строка занимает танк до базы/дельты — дубль после нулевой дельты итог порядком строк не решает (битый первый по-прежнему не блокирует валидный второй, JD08).
     seen.add(cid);
-    // JD02-230 + HF04-230: нет базы танка — строки периода нет вовсе:
-    // отсутствие во всех снимках не доказывает покупку внутри периода,
-    // весь lifetime под подписью периода не выдаётся.
+    // JD02-230 + HF04-230: нет базы танка — строки периода нет вовсе: отсутствие во всех снимках не доказывает покупку внутри периода, весь lifetime под подписью периода не выдаётся.
     if (!base[cid]) {
       noteExcludedNoBase(cid, battlesTotal);
       continue;
@@ -581,8 +550,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
       continue;
     }
     const b0 = base[cid];
-    // DH0206D17-ZLZ18: база и текущие тоталы разных аккаунтов —
-    // названное противоречие, строка периода не считается.
+    // DH0206D17-ZLZ18: база и текущие тоталы разных аккаунтов — названное противоречие, строка периода не считается.
     const ownerRowZLZ = (canonCurrent.has(cid) && canonTotals.get(cid)?.owner) || ownerKeyZLZ(t);
     if (
       b0.ownerConflict ||
@@ -598,8 +566,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     } // DH1114-FJ06 + П29PN29-PN02: база боёв неизвестна — не lifetime, исключение названо
     const battles = battlesTotal - b0.b;
     if (battles < 0) contradictionSetZEP.add(cid); // П26EK-UZ07 база впереди тоталов
-    // П28NP28-NP10: прыжок побед/урона (или откат побед) при нулевой
-    // дельте боёв — названное противоречие, не честное «не играл».
+    // П28NP28-NP10: прыжок побед/урона (или откат побед) при нулевой дельте боёв — названное противоречие, не честное «не играл».
     if (
       battles === 0 &&
       ((winsTotal != null && b0.w != null && winsTotal !== b0.w) ||
@@ -607,22 +574,30 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     )
       contradictionSetZEP.add(cid);
     if (battles <= 0) continue;
-    // IY08-230: победы/урон «назад» — противоречие снимков: честный
-    // null, а не выдуманные 0%. KT09-230: неизвестная (null) база
-    // побед/урона — тоже null, не дельта от нуля.
+    // IY08-230: победы/урон «назад» — противоречие снимков: честный null, а не выдуманные 0%. KT09-230: неизвестная (null) база побед/урона — тоже null, не дельта от нуля.
     const winsDelta = b0.w == null || winsTotal == null ? null : winsTotal - b0.w;
     const winsOk = winsDelta != null && winsDelta >= 0 && winsDelta <= battles;
     if (winsDelta != null && !winsOk) contradictionSetZEP.add(cid); // П27GC-XF05 дельта побед вне боёв периода — противоречие названо, wins/winrate null
     const damageDelta = b0.d == null || damageMissing ? null : damageTotal - b0.d;
-    // П28JA-ZQ05 (класс XF05/UZ07): откат/абсурд урона периода назван
-    // противоречием, как невозможные победы, а не молчаливым null.
-    // Кап суммарного урона периода — как YZ08: max(20000/бой, 50000).
+    // П28JA-ZQ05 (класс XF05/UZ07): откат/абсурд урона периода назван противоречием, как невозможные победы, а не молчаливым null. Кап суммарного урона периода — как YZ08: max(20000/бой, 50000).
     const damageCapPeriod = Math.max(20000 * battles, 50000);
     const damageOk =
       !damageConflict && damageDelta != null && damageDelta >= 0 && damageDelta <= damageCapPeriod;
     if (damageDelta != null && !damageConflict && !damageOk) contradictionSetZEP.add(cid);
     rows.push({
-      tankId: tankIdValue(cid), // JD07-230: id числом, огромный — точной строкой
+      tankId: ((v) => {
+        const t =
+          typeof v === 'bigint'
+            ? v.toString()
+            : typeof v === 'number' && Number.isInteger(v)
+              ? BigInt(v).toString()
+              : typeof v === 'string'
+                ? v.trim()
+                : String(v);
+        const c = /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : t;
+        const n = Number(c);
+        return Number.isSafeInteger(n) && String(n) === c ? n : c;
+      })(cid), // JD07-230: id числом, огромный — точной строкой
       name: canonName.get(cid) || cleanPeriodName(nameRaw, cid), // П25CC-ON06
       battles,
       wins: winsOk ? winsDelta : null,
@@ -638,8 +613,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
               return winsDelta < battles && v >= 100 ? 99.99 : winsDelta > 0 && v <= 0 ? 0.01 : v;
             })()
           : null,
-      // JD04-230 + П28JA-ZQ05: кап периода max(20000/бой, 50000) —
-      // 1e12 урона за бой не факт, честный бой 30000 — факт.
+      // JD04-230 + П28JA-ZQ05: кап периода max(20000/бой, 50000) — 1e12 урона за бой не факт, честный бой 30000 — факт.
       avgDamage: damageOk ? Math.round(damageDelta / battles) : null,
     });
   }
@@ -648,9 +622,33 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     (a, b) =>
       b.battles - a.battles ||
       String(a.name).localeCompare(String(b.name), 'ru', { numeric: true }) ||
-      // П26DN-SI02: финальный тай-брейк по tankId — равные имя и бои
-      // не перетасовываются от порядка входа (был только в комментарии).
-      compareTankId(a.tankId, b.tankId),
+      // П26DN-SI02: финальный тай-брейк по tankId — равные имя и бои не перетасовываются от порядка входа (был только в комментарии).
+      ((x, y) => {
+        const s = (v) => {
+          const t =
+            typeof v === 'bigint'
+              ? v.toString()
+              : typeof v === 'number' && Number.isInteger(v)
+                ? BigInt(v).toString()
+                : typeof v === 'string'
+                  ? v.trim()
+                  : '';
+          return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
+        };
+        const sx = s(x),
+          sy = s(y);
+        return sx === sy
+          ? 0
+          : !sx
+            ? 1
+            : !sy
+              ? -1
+              : sx.length !== sy.length
+                ? sx.length - sy.length
+                : sx < sy
+                  ? -1
+                  : 1;
+      })(a.tankId, b.tankId),
   ); // DH1634-KQ06
   // IY06-230: limit=0 — ноль строк; отрицательный/мусорный — дефолт 8.
   const limCanon =
@@ -674,9 +672,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
     exact: !shortHistory && !baseGap && !intradayUnknown,
     // JD06-230: тихое усечение запрещено — сколько строк всего/отрезано.
     truncated: rows.length > lim,
-    // П25CC-ON04: танки базового снимка, отсутствующие в текущем списке
-    // (например топ-6 вместо всей техники), — названное усечение области.
-    // П25CU-QL05: конфликтный дубль базового танка — тоже названное усечение области.
+    // П25CC-ON04: танки базового снимка, отсутствующие в текущем списке (например топ-6 вместо всей техники), — названное усечение области. П25CU-QL05: конфликтный дубль базового танка — тоже названное усечение области.
     scopeTruncated:
       contradictionTanks > 0 ||
       Object.keys(base).some(
@@ -701,8 +697,7 @@ function perTankPeriods(snaps, current, daysList, todayStr, limit) {
     for (let i = 0; i < n; i++) out.push(safeGet(daysList, i));
     return out;
   })(); /* DH2306D16-ZKC06 геттер элемента и кап списка периодов 16 */
-  // ПDH0859-WR04: снимки материализуются одним проходом (b/w/d читаются
-  // один раз), периоды дальше работают по plain-копии, не пересканируют вход.
+  // ПDH0859-WR04: снимки материализуются одним проходом (b/w/d читаются один раз), периоды дальше работают по plain-копии, не пересканируют вход.
   const plain = {};
   for (const date of safeKeys(snaps || {})) {
     const day = safeGet(snaps, date);
@@ -719,8 +714,7 @@ function perTankPeriods(snaps, current, daysList, todayStr, limit) {
               b: safeGet(v, 'b'),
               w: safeGet(v, 'w'),
               d: safeGet(v, 'd'),
-              // P3 01:24: все формы метки владельца, что признаёт страж,
-              // включая snake_case и метку дня, переживают материализацию.
+              // P3 01:24: все формы метки владельца, что признаёт страж, включая snake_case и метку дня, переживают материализацию.
               accountId: safeGet(v, 'accountId') ?? safeGet(day, 'accountId'),
               account_id: safeGet(v, 'account_id') ?? safeGet(day, 'account_id'),
               ownerAccountId: safeGet(v, 'ownerAccountId') ?? safeGet(day, 'ownerAccountId'),

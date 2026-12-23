@@ -24,6 +24,13 @@
 // теперь каждое названное число реестра сверяется поименно, а
 // строка названий обязана быть ровно из четырёх ячеек с непустыми
 // разделом и названием и каноническим номером пункта.
+// 23 Dec 2026 11:17 CET: раскрытие обрезанных названий называло
+// только запятую, а незакрытые скобки и обрыв без запятой вне его
+// оставались; детектор обрезанность не предупреждал. Теперь все
+// механические признаки обрыва раскрыты поименно в заголовке файла
+// названий и в честной границе документа пересечений, инвентарь
+// сверяется поименно, новое обрезанное название краснеет поименно,
+// а слепота критерия близости к отрезанным хвостам названа прямо.
 // Запуск: node --test tools/registry-overlaps232.test.cjs
 'use strict';
 const test = require('node:test');
@@ -118,6 +125,104 @@ function parseTitles(text) {
     'номера списка не 1-186 каждый ровно один раз',
   );
   return { systemic, list };
+}
+
+// Обрезанные названия поименно (QC 11:17 CET): названия сохранены
+// дословно, хвосты не додумываются. Инвентарь механических признаков
+// обрыва раскрыт в заголовке файла названий и сверяется здесь
+// поименно: новое обрезанное название вне раскрытия и раскрытое
+// название без признака краснеют поименно. Косая черта в конце пути
+// вида «/tanks/» признаком обрыва не считается.
+const TRUNCATED_TITLES = {
+  'запятая или точка с запятой': [
+    2, 37, 39, 40, 44, 45, 47, 55, 58, 62, 69, 70, 71, 83, 88, 91, 94, 99, 110, 114, 118, 122, 123,
+    124, 126, 137, 138, 139, 144, 159, 161, 167, 168, 169, 171, 180, 181, 183, 184, 186,
+  ],
+  'незакрытая круглая скобка': [44, 45, 52, 63, 65, 69, 73, 75, 110, 112, 114, 158],
+  'незакрытая квадратная скобка': [149, 151, 155, 156],
+  'знак продолжения или косая черта': [48, 63, 75, 89, 129, 130, 151, 155, 157, 176],
+};
+
+function truncationSigns(title) {
+  const signs = [];
+  const count = (char) => title.split(char).length - 1;
+  if (title.endsWith(',') || title.endsWith(';')) signs.push('запятая или точка с запятой');
+  if (count('(') > count(')')) signs.push('незакрытая круглая скобка');
+  if (count('[') > count(']')) signs.push('незакрытая квадратная скобка');
+  const lastWord = title.split(/\s+/).at(-1) || '';
+  if (
+    title.endsWith('+') ||
+    title.endsWith('→') ||
+    title.endsWith('—') ||
+    (title.endsWith('/') && !lastWord.startsWith('/'))
+  ) {
+    signs.push('знак продолжения или косая черта');
+  }
+  return signs;
+}
+
+const normalizeSpace = (text) => text.replace(/\s+/g, ' ');
+const namedItems = (items) =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} и ${items.at(-1)}` : `${items[0]}`;
+
+function checkTruncatedTitles(systemic, list, titlesHeader, doc) {
+  const actual = {};
+  for (const sign of Object.keys(TRUNCATED_TITLES)) actual[sign] = [];
+  const rows = [
+    ...systemic.map((r) => ({ id: `SYS:${r.title}`, title: r.title })),
+    ...list.map((r) => ({ id: `REQ:${r.item}`, item: r.item, title: r.title })),
+  ];
+  for (const row of rows) {
+    for (const sign of truncationSigns(row.title)) actual[sign].push(row.id);
+  }
+  for (const [sign, items] of Object.entries(TRUNCATED_TITLES)) {
+    const expected = items.map((item) => `REQ:${item}`);
+    const extra = actual[sign].filter((id) => !expected.includes(id));
+    const missing = expected.filter((id) => !actual[sign].includes(id));
+    assert.ok(
+      extra.length === 0 && missing.length === 0,
+      `обрезанное название вне раскрытия поименно (${sign}): ` +
+        `вне раскрытия ${extra.join(', ') || 'нет'}; ` +
+        `раскрыто без признака ${missing.join(', ') || 'нет'}`,
+    );
+  }
+  const truncatedItems = new Set(Object.values(TRUNCATED_TITLES).flat());
+  const round = TRUNCATED_TITLES['незакрытая круглая скобка'];
+  const roundNoComma = round.filter((item) => {
+    const title = list.find((r) => r.item === item).title;
+    return !title.endsWith(',') && !title.endsWith(';');
+  });
+  const header = normalizeSpace(titlesHeader);
+  const disclosure = [
+    `${truncatedItems.size} названий пунктов`,
+    `${TRUNCATED_TITLES['запятая или точка с запятой'].length} оканчиваются запятой или точкой с запятой`,
+    `${round.length} имеют незакрытую круглую скобку (пункты ${namedItems(round)})`,
+    `${roundNoComma.length} обрываются без запятой посреди фразы (пункты ${namedItems(roundNoComma)})`,
+    `${TRUNCATED_TITLES['незакрытая квадратная скобка'].length} имеют незакрытую квадратную скобку ` +
+      `(пункты ${namedItems(TRUNCATED_TITLES['незакрытая квадратная скобка'])})`,
+    'Слова из отрезанных хвостов в критерий близости не попадают',
+    'пара, близкая только по хвосту, детектором не будет поймана',
+  ];
+  for (const phrase of disclosure) {
+    assert.ok(
+      header.includes(phrase),
+      `раскрытие обрезанных названий в заголовке файла названий неполно поименно: нет «${phrase}»`,
+    );
+  }
+  const boundary = normalizeSpace(doc);
+  const boundaryPhrases = [
+    `${truncatedItems.size} названий пунктов с механическими признаками обрыва`,
+    `${TRUNCATED_TITLES['запятая или точка с запятой'].length} с запятой или точкой с запятой в конце`,
+    `${round.length} с незакрытой круглой скобкой, из них ${roundNoComma.length} без запятой посреди фразы`,
+    'слова из отрезанных хвостов в критерий близости не попадают',
+    'пара, близкая только по хвосту, детектором не будет поймана',
+  ];
+  for (const phrase of boundaryPhrases) {
+    assert.ok(
+      boundary.includes(phrase),
+      `честная граница документа пересечений не называет обрезанные названия поименно: нет «${phrase}»`,
+    );
+  }
 }
 
 // Близкая пара поименно: не менее двух общих значимых слов и общие
@@ -244,6 +349,8 @@ function workCounts(systemic, list, same, intraSame) {
 
 function checkDoc(doc, titlesText) {
   const { systemic, list } = parseTitles(titlesText);
+  const titlesHeader = titlesText.split(/^(?:SYS|REQ)\|/m)[0];
+  checkTruncatedTitles(systemic, list, titlesHeader, doc);
   const close = closePairs(systemic, list);
   const classified = parseClassifications(doc);
   const closeKeys = new Set(close.map(key));
@@ -335,7 +442,6 @@ function checkDoc(doc, titlesText) {
       `${counts.полностью}/${counts.частично}/${counts.неприменимо}; найдено: ${workLines.join(' // ') || 'ничего'}`,
   );
   // Заголовок файла названий называет оба прохода поименно (QC 07:17).
-  const titlesHeader = titlesText.split(/^(?:SYS|REQ)\|/m)[0];
   assert.ok(
     titlesHeader.includes('между разделами') && titlesHeader.includes('внутри разделов'),
     'заголовок файла названий не называет оба прохода: между разделами и внутри разделов',
@@ -563,6 +669,39 @@ test('seeded: новая непомеченная пара и двойной с�
     () => checkDoc(doc, titles.replace(/^REQ\|1\|/m, 'REQ|01|')),
     /номер пункта не канонической записью поименно: REQ\|01\|/,
   );
+  // Новое обрезанное название вне раскрытия — красный поименно:
+  // незакрытая скобка без запятой и обрыв на запятой (QC 11:17 CET).
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace(/^REQ\|24\|.*$/m, 'REQ|24|Новая работа (обрыв без запятой|частично'),
+      ),
+    /обрезанное название вне раскрытия поименно \(незакрытая круглая скобка\): вне раскрытия REQ:24/,
+  );
+  assert.throws(
+    () =>
+      checkDoc(doc, titles.replace(/^REQ\|24\|.*$/m, 'REQ|24|Новая работа, обрезанная,|частично')),
+    /обрезанное название вне раскрытия поименно \(запятая или точка с запятой\): вне раскрытия REQ:24/,
+  );
+  // Раскрытое название без признака обрыва — инвентарь устарел, красный.
+  assert.throws(
+    () => checkDoc(doc, titles.replace('(ru/en + языки|', '(ru/en + языки)|')),
+    /обрезанное название вне раскрытия поименно \(незакрытая круглая скобка\): вне раскрытия нет; раскрыто без признака REQ:52/,
+  );
+  // Снятое раскрытие в заголовке и в честной границе — красный поименно.
+  assert.throws(
+    () => checkDoc(doc, titles.replace('12 имеют незакрытую круглую скобку', '12 имеют скобку')),
+    /раскрытие обрезанных названий в заголовке файла названий неполно поименно/,
+  );
+  assert.throws(
+    () =>
+      checkDoc(
+        doc.replace('57 названий пунктов с механическими признаками обрыва', '57 названий пунктов'),
+        titles,
+      ),
+    /честная граница документа пересечений не называет обрезанные названия поименно/,
+  );
   assert.throws(
     () => checkLink(agents.replace('docs/registry-338-overlaps-232.md', 'docs/___')),
     /ссылка на документ пересечений из AGENTS\.md потеряна/,
@@ -570,5 +709,151 @@ test('seeded: новая непомеченная пара и двойной с�
   assert.throws(
     () => checkLink(agents.replace('tools/registry-overlaps232.test.cjs', 'tools/___')),
     /ссылка на детектор пересечений из AGENTS\.md потеряна/,
+  );
+});
+
+// П23BP234 (QC 14:14): у каждой строки «неприменимо» поименная
+// причина с видом; отложенное не смешивается с запрещённым.
+function checkNaReasons(titlesText) {
+  const naRows = [];
+  const reasons = new Map();
+  for (const line of titlesText.split('\n')) {
+    const cells = line.split('|').map((c) => c.trim());
+    if (
+      (cells[0] === 'SYS' || cells[0] === 'REQ') &&
+      cells.length === 4 &&
+      cells[3] === 'неприменимо'
+    ) {
+      naRows.push(cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`);
+    } else if (cells[0] === 'NA') {
+      const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
+      const reason = cells[1] === 'SYS' ? cells[4] : cells[3];
+      assert.ok(
+        reason &&
+          /^(запрещено|отложено владельцем|условно при расходах|заменено другим решением):/.test(
+            reason,
+          ),
+        `причина «неприменимо» без вида поименно: ${line}`,
+      );
+      assert.ok(!reasons.has(key), `причина «неприменимо» продублирована поименно: ${key}`);
+      reasons.set(key, reason);
+    }
+  }
+  for (const key of naRows) {
+    assert.ok(reasons.has(key), `строка «неприменимо» без поименной причины: ${key}`);
+  }
+  for (const key of reasons.keys()) {
+    assert.ok(naRows.includes(key), `причина без строки «неприменимо» поименно: ${key}`);
+  }
+  return naRows.length;
+}
+
+test('причины «неприменимо» поименно у всех строк реестра', () => {
+  assert.equal(checkNaReasons(readTitles()), 47);
+  // Seeded: удалённая причина и причина без вида краснеют поименно.
+  const titles = readTitles();
+  const seeded = titles
+    .split('\n')
+    .filter((l) => !l.startsWith('NA|REQ|173|'))
+    .join('\n');
+  assert.throws(() => checkNaReasons(seeded), /REQ\|173/);
+  assert.throws(
+    () => checkNaReasons(titles.replace('NA|REQ|173|запрещено:', 'NA|REQ|173|просто так:')),
+    /без вида/,
+  );
+});
+
+function checkFullProof(titlesText) {
+  const fullRows = [];
+  const proofs = new Map();
+  for (const line of titlesText.split('\n')) {
+    const cells = line.split('|').map((c) => c.trim());
+    if (
+      (cells[0] === 'SYS' || cells[0] === 'REQ') &&
+      cells.length === 4 &&
+      cells[3] === 'полностью'
+    ) {
+      fullRows.push(cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`);
+    } else if (cells[0] === 'FULL') {
+      const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
+      const proof = cells[1] === 'SYS' ? cells[4] : cells[3];
+      assert.ok(
+        proof && /^(тест|экран упакованной программы|внешняя проверка|фаза-31):/.test(proof),
+        `доказательство «полностью» без вида поименно: ${line}`,
+      );
+      assert.ok(!proofs.has(key), `доказательство «полностью» продублировано поименно: ${key}`);
+      proofs.set(key, proof);
+    }
+  }
+  for (const key of fullRows) {
+    assert.ok(proofs.has(key), `строка «полностью» без поименного доказательства: ${key}`);
+  }
+  for (const key of proofs.keys()) {
+    assert.ok(fullRows.includes(key), `доказательство без строки «полностью» поименно: ${key}`);
+  }
+  return fullRows.length;
+}
+
+test('каждая строка «полностью» имеет поименное доказательство с видом (QC 14:59)', () => {
+  assert.equal(checkFullProof(readTitles()), 52);
+  const titles = readTitles();
+  const seeded = titles
+    .split('\n')
+    .filter((l) => !l.startsWith('FULL|REQ|1|'))
+    .join('\n');
+  assert.throws(() => checkFullProof(seeded), /REQ\|1/);
+  assert.throws(
+    () => checkFullProof(titles.replace('FULL|REQ|1|фаза-31:', 'FULL|REQ|1|просто так:')),
+    /без вида/,
+  );
+});
+
+function checkPartRemainder(titlesText) {
+  const partRows = [];
+  const rests = new Map();
+  const kinds =
+    /^(проверка на Windows и аудит покупателя|нет данных с честным прочерком|прочее|обновление 2\.0 и уровень XI|остаток классов|сайт и деплой|проводка в упакованной программе|фаза-31):/;
+  for (const line of titlesText.split('\n')) {
+    const cells = line.split('|').map((c) => c.trim());
+    if (
+      (cells[0] === 'SYS' || cells[0] === 'REQ') &&
+      cells.length === 4 &&
+      cells[3] === 'частично'
+    ) {
+      partRows.push(cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`);
+    } else if (cells[0] === 'PART') {
+      const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
+      const rest = cells[1] === 'SYS' ? cells[4] : cells[3];
+      assert.ok(rest && kinds.test(rest), `остаток «частично» без вида поименно: ${line}`);
+      assert.ok(!rests.has(key), `остаток «частично» продублирован поименно: ${key}`);
+      rests.set(key, rest);
+    }
+  }
+  for (const key of partRows) {
+    assert.ok(rests.has(key), `строка «частично» без поименного остатка: ${key}`);
+  }
+  for (const key of rests.keys()) {
+    assert.ok(partRows.includes(key), `остаток без строки «частично» поименно: ${key}`);
+  }
+  return partRows.length;
+}
+
+test('каждая строка «частично» имеет поименный остаток с видом (QC 15:44)', () => {
+  assert.equal(checkPartRemainder(readTitles()), 239);
+  const titles = readTitles();
+  const firstPart = titles.split('\n').find((l) => l.startsWith('PART|REQ|'));
+  const seeded = titles
+    .split('\n')
+    .filter((l) => l !== firstPart)
+    .join('\n');
+  assert.throws(() => checkPartRemainder(seeded), /без поименного остатка/);
+  assert.throws(
+    () =>
+      checkPartRemainder(titles.replace(firstPart, firstPart.replace('|фаза-31:', '|просто так:'))),
+    /без вида/,
+  );
+  assert.throws(
+    () => checkPartRemainder(titles + '\nPART|REQ|9999|фаза-31: остаток без строки'),
+    /остаток без строки/,
   );
 });

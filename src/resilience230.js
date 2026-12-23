@@ -3,17 +3,15 @@
 // MAD+EWMA своим кодом, без новой зависимости в установщик. Чистые
 // фабрики: время, сон и случайность инжектятся, всё тестируется node.
 // Crash-loop safe mode уже живёт в stability.js (лестница GPU/boot) —
-// здесь только недостающие политики и детектор аномалий для диагностики.
 
 function posInt(v, fallback, max) {
+  // здесь только недостающие политики и детектор аномалий для диагностики.
   return Number.isInteger(v) && v > 0 ? Math.min(v, max || v) : fallback;
 }
 function posNum(v, fallback) {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback;
 }
-// DH0944D16-ZAB02/ZAB03: чужие часы и поля чужой ошибки читаются
-// безопасно один раз: бросок/NaN/строка-мусор — «неизвестно» (null),
-// исходная ошибка не маскируется.
+// DH0944D16-ZAB02/ZAB03: чужие часы и поля чужой ошибки читаются безопасно один раз: бросок/NaN/строка-мусор — «неизвестно» (null), исходная ошибка не маскируется.
 function safeClockMs(nowFn) {
   try {
     const v = nowFn();
@@ -31,8 +29,7 @@ function safeErrNum(err, key) {
   try {
     const v = err ? err[key] : null;
     if (typeof v === 'number' && Number.isFinite(v)) return v;
-    // ПDH1546D16-ZEZ02: каноническая числовая строка синка — то же число,
-    // что в гейте/санитизации (retryAfterMs '5000' — пол паузы 5000 мс).
+    // ПDH1546D16-ZEZ02: каноническая числовая строка синка — то же число, что в гейте/санитизации (retryAfterMs '5000' — пол паузы 5000 мс).
     if (typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(v.trim())) {
       const n = Number(v.trim());
       return Number.isFinite(n) ? n : null;
@@ -52,14 +49,11 @@ function isAbortErr230(err) {
   }
 }
 
-// Retry с экспоненциальным backoff и джиттером. shouldRetry(err, attempt)
-// решает, повторять ли; sleep/random инжектятся для детерминированных
-// тестов. Последняя ошибка пробрасывается как есть (не маскируется).
+// Retry с экспоненциальным backoff и джиттером. shouldRetry(err, attempt) решает, повторять ли; sleep/random инжектятся для детерминированных тестов. Последняя ошибка пробрасывается как есть (не маскируется).
 async function withRetry(fn, opts) {
   const o = opts || {};
   const attempts = posInt(o.attempts, 3, 10);
-  // ПPERF230: капы пауз — baseMs=1e12 давал sleep>2^31-1, Node
-  // укорачивал таймер до 1 мс и retry превращался в шторм.
+  // ПPERF230: капы пауз — baseMs=1e12 давал sleep>2^31-1, Node укорачивал таймер до 1 мс и retry превращался в шторм.
   const baseMs = Math.min(60000, posNum(o.baseMs, 200));
   const maxMs = Math.max(baseMs, Math.min(300000, posNum(o.maxMs, 5000)));
   const sleep =
@@ -72,11 +66,9 @@ async function withRetry(fn, opts) {
       return await fn(attempt);
     } catch (e) {
       lastErr = e;
-      // ПDH1546D16-ZEZ01: отмена — не сеть (класс TC01): AbortError/
-      // ABORT_ERR не повторяется независимо от предиката вызывающего.
+      // ПDH1546D16-ZEZ01: отмена — не сеть (класс TC01): AbortError/ ABORT_ERR не повторяется независимо от предиката вызывающего.
       if (isAbortErr230(e)) throw e;
-      // П29PE29-PE07: бросающий shouldRetry не маскирует исходную ошибку.
-      let retryWanted = false;
+      let retryWanted = false; // П29PE29-PE07: бросающий shouldRetry не маскирует исходную ошибку.
       try {
         retryWanted = !!(await shouldRetry(e, attempt)); // П29RR29-RR04 async-предикат дожидается
       } catch {
@@ -92,18 +84,13 @@ async function withRetry(fn, opts) {
       } // П29PE29-PE07
       const rnd = Number.isFinite(rndRaw) ? Math.min(1, Math.max(0, rndRaw)) : 0.5;
       const jitter = backoff * 0.25 * (rnd * 2 - 1);
-      // П25BW-NQ01: Retry-After — пол паузы (кап 5 мин), не шторм в лимит.
-      const retryAfterRaw = safeErrNum(e, 'retryAfterMs');
+      const retryAfterRaw = safeErrNum(e, 'retryAfterMs'); // П25BW-NQ01: Retry-After — пол паузы (кап 5 мин), не шторм в лимит.
       const retryAfterMs =
         retryAfterRaw != null && retryAfterRaw > 0 ? Math.min(retryAfterRaw, 300000) : 0;
-      // П26DU-TC03: Retry-After дольше бюджета паузы (maxMs) — честный
-      // отказ сразу с исходной ошибкой, а не сон внутри вызывающего
-      // bulkhead: 503 с Retry-After 300 с держал единственную загрузку
-      // турниров так же, как 429 до SK04. Раньше срока сервера не
-      // повторяем и бюджет вызывающего не превышаем.
-      if (retryAfterMs > maxMs) throw e;
-      // П29PE29-PE07: бросающий sleep/random-класс не маскирует исходную.
+      // П26DU-TC03: Retry-After дольше бюджета паузы (maxMs) — честный отказ сразу с исходной ошибкой, а не сон внутри вызывающего bulkhead: 503 с Retry-After 300 с держал единственную загрузку турниров так же, как 429 до SK04. Раньше срока сервера не
+      if (retryAfterMs > maxMs) throw e; // повторяем и бюджет вызывающего не превышаем.
       try {
+        // П29PE29-PE07: бросающий sleep/random-класс не маскирует исходную.
         await sleep(Math.max(retryAfterMs, Math.max(0, Math.round(backoff + jitter))));
       } catch {
         throw e;
@@ -113,9 +100,7 @@ async function withRetry(fn, opts) {
   throw lastErr;
 }
 
-// Circuit breaker: closed -> open после failureThreshold подряд ошибок,
-// open отклоняет сразу (code CIRCUIT_OPEN) resetMs, затем half-open
-// пропускает одну пробу: успех закрывает, ошибка снова открывает.
+// Circuit breaker: closed -> open после failureThreshold подряд ошибок, open отклоняет сразу (code CIRCUIT_OPEN) resetMs, затем half-open пропускает одну пробу: успех закрывает, ошибка снова открывает.
 function createCircuitBreaker(opts) {
   const o = opts || {};
   const threshold = posInt(o.failureThreshold, 5, 1000);
@@ -126,8 +111,7 @@ function createCircuitBreaker(opts) {
   let openedAt = null;
   let probeInFlight = false;
   let generation = 0; // ПPERF230: stale-результат не трогает новое состояние
-  // П28JE-ZO07: сбои помечены порядком старта вызова; устаревший успех
-  // гасит только сбои, начавшиеся не позже него, свежие не сбрасывает.
+  // П28JE-ZO07: сбои помечены порядком старта вызова; устаревший успех гасит только сбои, начавшиеся не позже него, свежие не сбрасывает.
   let callSeq = 0;
   let failureSeqs = [];
   async function exec(fn) {
@@ -142,8 +126,7 @@ function createCircuitBreaker(opts) {
       // сверх resetMs — проба разрешена, если часы ушли назад.
       // DH0944D16-ZAB02: битые часы (NaN/бросок/строка) — «неизвестно»:
       // проба не проходит и resetMs не обходится; момент открытия при
-      // битых часах фиксируется при первом живом чтении часов.
-      const nowMs = safeClockMs(now);
+      const nowMs = safeClockMs(now); // битых часах фиксируется при первом живом чтении часов.
       if (nowMs == null || openedAt == null) {
         if (nowMs != null && openedAt == null) openedAt = nowMs;
         const err = new Error('circuit-open');
@@ -165,8 +148,7 @@ function createCircuitBreaker(opts) {
     try {
       const out = await fn();
       if (gen === generation) {
-        // П25CV-QP05 проба применяется только в своём поколении
-        failureSeqs = probe ? [] : failureSeqs.filter((seq) => seq > mySeq);
+        failureSeqs = probe ? [] : failureSeqs.filter((seq) => seq > mySeq); // П25CV-QP05 проба применяется только в своём поколении
         failures = failureSeqs.length;
         state = 'closed';
         probeInFlight = false;
@@ -174,11 +156,8 @@ function createCircuitBreaker(opts) {
       }
       return out;
     } catch (e) {
-      // MAXR2-X04: не-сетевой отказ (isFailure=false) breaker не открывает.
-      // П29PE29-PE06: бросающий классификатор = отказ (проба переоткрывает
-      // breaker и сбрасывает probeInFlight), а не вечный half-open;
-      // наружу по-прежнему исходная ошибка e.
-      let failure = true;
+      // MAXR2-X04: не-сетевой отказ (isFailure=false) breaker не открывает. П29PE29-PE06: бросающий классификатор = отказ (проба переоткрывает breaker и сбрасывает probeInFlight), а не вечный half-open;
+      let failure = true; // наружу по-прежнему исходная ошибка e.
       if (typeof o.isFailure === 'function') {
         try {
           failure = !!(await o.isFailure(e)); // П29RR29-RR04 async-предикат дожидается
@@ -230,8 +209,7 @@ function createCircuitBreaker(opts) {
   };
 }
 
-// Bulkhead: не больше limit одновременных выполнений, очередь капается
-// (queueLimit), переполнение — честный отказ BULKHEAD_FULL, не рост памяти.
+// Bulkhead: не больше limit одновременных выполнений, очередь капается (queueLimit), переполнение — честный отказ BULKHEAD_FULL, не рост памяти.
 function createBulkhead(opts) {
   const o = opts || {};
   const limit = posInt(o.limit, 4, 256);
@@ -241,8 +219,7 @@ function createBulkhead(opts) {
   // queueTimeoutMs вызывающего (турниры задают явно) и всегда
   // сбрасывается reset() при смене аккаунта/закрытии: зависшая задача
   // не блокирует очередь до перезапуска. Дефолт без дедлайна — иначе
-  // таймер очереди держал бы процесс после завершения работы.
-  const queueTimeoutMs =
+  const queueTimeoutMs = // таймер очереди держал бы процесс после завершения работы.
     o.queueTimeoutMs === 0 || o.queueTimeoutMs === Number.POSITIVE_INFINITY
       ? 0
       : Math.min(3600000, posNum(o.queueTimeoutMs, 0));
@@ -337,8 +314,7 @@ function createBulkhead(opts) {
   return { exec, running: () => running, queued: queuedCount, reset };
 }
 
-// Timeout одной операции: поздний результат не воскрешает вызывающего
-// (Promise.race с честной ошибкой ETIMEDOUT; отмена — дело самой операции).
+// Timeout одной операции: поздний результат не воскрешает вызывающего (Promise.race с честной ошибкой ETIMEDOUT; отмена — дело самой операции).
 async function withTimeout(fn, timeoutMs) {
   const ms = Math.min(600000, posNum(timeoutMs, 10000));
   let timer = null;
@@ -365,8 +341,8 @@ async function withTimeout(fn, timeoutMs) {
 // виджет, клавиатура). Поздняя запись после дедлайна не затирает более
 // новую копию: последнее успешное копирование восстанавливается.
 // Renderer/тост регистрируют успешные копии через IPC copy-registry,
-// смена аккаунта/ротация OBS-токена сбрасывают lastText.
 function copyRegistry230() {
+  // смена аккаунта/ротация OBS-токена сбрасывают lastText.
   if (!globalThis.__bsCopyRegMain230)
     globalThis.__bsCopyRegMain230 = { gen: 0, lastGen: 0, lastText: null, lastAt: 0 };
   return globalThis.__bsCopyRegMain230;
@@ -450,19 +426,15 @@ function restoreLatestCopy230(clipboard) {
   return false;
 }
 function copyResetSince230(since) {
-  // П23CR232: сброс реестра (ротация токена OBS, смена аккаунта, явная
-  // очистка) после начала копирования окна — локальный реестр окна
-  // прежнюю копию не восстанавливает, main называет сброс поименно.
+  // П23CR232: сброс реестра (ротация токена OBS, смена аккаунта, явная очистка) после начала копирования окна — локальный реестр окна прежнюю копию не восстанавливает, main называет сброс поименно.
   const reg = copyRegistry230();
   return typeof since === 'number' && typeof reg.resetAt === 'number' && reg.resetAt > since;
 }
 function restoreCopy230(text, since, clipboard) {
-  // DH1009D16-ZAR02: позднее копирование узкого окна не получает чужой
-  // lastText — main сам возвращает в буфер более новую копию.
+  // DH1009D16-ZAR02: позднее копирование узкого окна не получает чужой lastText — main сам возвращает в буфер более новую копию.
   const reg = copyRegistry230();
   if (!reg.lastKind) {
-    // П23CR232: после сброса восстанавливать нечего — устаревшая поздняя
-    // запись убирается из буфера, старая ссылка OBS не возвращается.
+    // П23CR232: после сброса восстанавливать нечего — устаревшая поздняя запись убирается из буфера, старая ссылка OBS не возвращается.
     if (!copyResetSince230(since) || !clipboard) return false;
     try {
       const settleReset232 = (r) =>
@@ -633,11 +605,9 @@ function median(sorted) {
   return n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
 }
 
-// MAD+EWMA аномалии ряда (№306): минимум наблюдений, модифицированный
-// z-score по медиане/MAD и EWMA-отклонение; точка аномальна, только если
-// оба сигнала согласны (hold против одиночного шума). Не-числа ряда —
-// пропуск наблюдения, не ноль. Возврат индексов аномалий исходного ряда.
+// MAD+EWMA аномалии ряда (№306): минимум наблюдений, модифицированный z-score по медиане/MAD и EWMA-отклонение; точка аномальна, только если оба сигнала согласны (hold против одиночного шума). Не-числа ряда —
 function madEwmaAnomalies(series, opts) {
+  // пропуск наблюдения, не ноль. Возврат индексов аномалий исходного ряда.
   const o = opts || {};
   const minObs = posInt(o.minObservations, 12, 10000);
   const zThreshold = posNum(o.zThreshold, 3.5);

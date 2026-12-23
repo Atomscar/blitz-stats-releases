@@ -285,7 +285,7 @@ test('ПКЛ1: дашборд клана — светофор, невозмож�
   assert.match(html, /Клановый дашборд \(локально\)/);
   assert.match(html, /AUDIT Buyer Audit/);
   assert.match(html, /обновлено 13.12.2026/);
-  assert.match(html, /зелёный — опыт и винрейт/);
+  assert.match(html, /зелёный — 5 000\+ боёв, винрейт 55%\++, урон 1 200\+/);
   const main = require('node:fs').readFileSync(
     require('node:path').join(__dirname, '..', 'main.js'),
     'utf8',

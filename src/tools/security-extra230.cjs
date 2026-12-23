@@ -10,7 +10,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { scancodeVerdict } = require('./security-ci230.cjs');
 
 const fails = [];
 const notes = [];
@@ -554,17 +553,87 @@ function cmdRegexList(root) {
   }
 }
 
-// --- ФF-230: ScanCode вердикт (фаза 38: общий scancodeVerdict
-// из security-ci230.cjs — паритет по построению, whitelist
-// фазы 32 и сообщения FAIL те же, что раньше копией здесь) ---
+// --- ФF-230: ScanCode вердикт (паритет desktop security-ci230) ---
+// lgpl AND gpl — copyleft; scan_errors/0 файлов/0 выражений — FAIL;
+// SPDX-поля проверяются как обычные выражения.
+// Фаза 32, решение владельца 17 Dec 2026: whitelist ровно одного
+// файла и выражения. src-build/assets/offline/README.md — собственная
+// опись офлайн-ассетов; ScanCode прочитал раздел «Лицензии и
+// атрибуция»: код BlitzKit (AGPL-3.0) не копировался, взяты только
+// данные/картинки; CC BY-SA 3.0 — лицензия текста вики. Атрибуция:
+// THIRD-PARTY-NOTICES.md и assets/ATTRIBUTION.md. Любой другой файл
+// или выражение, scan_errors и пустой скан остаются FAIL.
+const SCANCODE_WHITELIST = [
+  {
+    pathSuffix: 'src-build/assets/offline/README.md',
+    tokens: ['agpl-3.0', 'agpl-3.0-plus', 'cc-by-sa-3.0'],
+  },
+];
+function isScancodeWhitelisted(filePath, expr) {
+  const p = String(filePath || '')
+    .split('\\')
+    .join('/');
+  const tokens = new Set(
+    String(expr || '')
+      .toLowerCase()
+      .split(/[^a-z0-9.+-]+/)
+      .filter((t) => t && t !== 'and' && t !== 'or' && t !== 'with'),
+  );
+  return SCANCODE_WHITELIST.some(
+    (w) =>
+      p.endsWith(w.pathSuffix) &&
+      tokens.size === w.tokens.length &&
+      w.tokens.every((t) => tokens.has(t)),
+  );
+}
 function cmdScancode(file) {
   if (!fs.existsSync(file)) return fail('scancode: нет отчёта ' + file + ' (SKIP не зелёный)');
   const data = readJson(file);
   if (!data) return;
-  const verdict = scancodeVerdict(data);
-  for (const p of verdict.problems) fail(p);
-  if (verdict.files !== undefined)
-    note('scancode: файлов ' + verdict.files + ', выражений ' + verdict.expressions);
+  const files = Array.isArray(data.files) ? data.files : null;
+  if (!files) return fail('scancode: нет массива files в отчёте');
+  if (!files.length) fail('scancode: 0 файлов — скан пуст, SKIP не зелёный');
+  if (Array.isArray(data.errors) && data.errors.length)
+    fail('scancode: ошибки в заголовке отчёта: ' + data.errors.length);
+  let expressions = 0;
+  for (const raw of files) {
+    const f = raw && typeof raw === 'object' ? raw : {};
+    if (Array.isArray(f.scan_errors) && f.scan_errors.length)
+      fail('scancode: scan_errors в ' + (f.path || '(без пути)'));
+    const rawExprs = []
+      .concat(f.license_expressions || [])
+      .concat(f.detected_license_expression ? [f.detected_license_expression] : [])
+      .concat(f.license_expression_spdx ? [f.license_expression_spdx] : [])
+      .concat(f.detected_license_expression_spdx ? [f.detected_license_expression_spdx] : []);
+    // Фронт C: SPDX-поле — зеркало того же выражения, не вторая
+    // находка: дедуп по нормализованной форме, FAIL честен (1 файл).
+    const seenExpr = new Set();
+    const exprs = rawExprs.filter((e) => {
+      const norm = String(e || '')
+        .toLowerCase()
+        .replace(/(a?gpl-3\.0)-(only|or-later|plus)/g, '$1')
+        .replace(/[()]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean)
+        .sort()
+        .join(' ');
+      if (seenExpr.has(norm)) return false;
+      seenExpr.add(norm);
+      return true;
+    });
+    for (const e of exprs) {
+      expressions++;
+      const tokens = String(e || '')
+        .toLowerCase()
+        .split(/[^a-z0-9.+-]+/)
+        .filter(Boolean);
+      if (tokens.some((t) => /^(a?gpl)(-|$)/.test(t)) && !isScancodeWhitelisted(f.path, e))
+        fail('scancode: copyleft ' + e + ' в ' + (f.path || '(без пути)'));
+    }
+  }
+  if (files.length && expressions === 0)
+    fail('scancode: 0 лицензионных выражений — скан ничего не доказал');
+  note('scancode: файлов ' + files.length + ', выражений ' + expressions);
 }
 
 const cmd = process.argv[2];

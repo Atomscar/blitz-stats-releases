@@ -79,7 +79,9 @@ test('П22ISO232 канон слияния/пригодности копии: к
   assert.strictEqual(bound.length, 2);
   for (const l of bound) {
     assert.ok(
-      l.includes("'snapshotsByAccount', 'careerFloorByAccount', 'careerFloor'"),
+      l.includes(
+        "'snapshotsByAccount', 'userSectionsByAccount', 'historySectionsByAccount', 'careerFloorByAccount', 'careerFloor'",
+      ), // П23USL232 карта разделов в каноне слияния поименно
       'exe канон без карты полов',
     );
     assert.strictEqual(
@@ -94,7 +96,9 @@ test('П22ISO232 канон слияния/пригодности копии: к
   }
   const webBackup = fs.readFileSync(path.join(WEB, 'blitz-store-backup.js'), 'utf8');
   assert.ok(
-    webBackup.includes("'snapshotsByAccount', 'careerFloorByAccount', 'careerFloor'"),
+    webBackup.includes(
+      "'snapshotsByAccount', 'userSectionsByAccount', 'historySectionsByAccount', 'careerFloorByAccount', 'careerFloor'",
+    ), // П23USL232 как exe
     'web канон без карты полов',
   );
   const web = fs.readFileSync(path.join(WEB, 'web-blitz.js'), 'utf8');
@@ -104,6 +108,7 @@ test('П22ISO232 канон слияния/пригодности копии: к
   );
   for (const x of [
     'store.snapshotsByAccount = {}',
+    'store.userSectionsByAccount = {}', // П23USL232 явная очистка гасит разделы
     'store.careerFloorByAccount = {}',
     'store.settings.questsByAccount = {}',
     'store.settings.questsUnlocked = {}',
@@ -418,6 +423,8 @@ test('П23DP232 обратный паритет: разделы слияния �
     'recentNicks',
     'recentNicknames',
     'snapshotsByAccount',
+    'userSectionsByAccount', // П23USL232 лёгкие разделы вне предела снимков, ключ — пара ID+регион
+    'historySectionsByAccount', // П23HS232 история аккаунтов, ключ — пара ID+регион
     'careerFloorByAccount',
   ];
   const extra = (list) => list.filter((f) => !canon.includes(f));
@@ -428,7 +435,12 @@ test('П23DP232 обратный паритет: разделы слияния �
   );
   assert.deepStrictEqual(
     extra(listOf(main, 'boundZDH')),
-    ['snapshotsByAccount', 'careerFloorByAccount'],
+    [
+      'snapshotsByAccount',
+      'userSectionsByAccount',
+      'historySectionsByAccount',
+      'careerFloorByAccount',
+    ],
     'exe пригодность: раздел вне канона без причины',
   );
   // seeded: новый раздел слияния без канона и без исключения краснит поименно
@@ -508,6 +520,8 @@ test('П23DP232 обратный паритет: разделы слияния �
     webMerge.filter((f) => !canon.includes(f)),
     [
       'snapshotsByAccount',
+      'userSectionsByAccount', // П23USL232 как exe
+      'historySectionsByAccount', // П23HS232 как exe
       'careerFloorByAccount',
       'recentNicks',
       'recentNicknames',
@@ -522,4 +536,84 @@ test('П23DP232 обратный паритет: разделы слияния �
   );
   assert.ok(/\bcareer: null/.test(webCanon), 'web канон без карьеры');
   assert.ok(/\bdailyProgress: null/.test(webCanon), 'web канон без прогресса дня');
+});
+
+test('П23QK232 карантин немаркированных данных гасится явной очисткой, выходом и сменой ключа', (t) => {
+  const Pm = require(path.join(SRC, 'pm228.js'));
+  // Проба на настоящем модуле сброса: карантин создан, живые поля очищены.
+  const st = {
+    battleHistory: [{ battles: 1 }],
+    goals: [{ id: 1 }],
+    career: { regularBattles: 100 },
+  };
+  const r = Pm.resetAccountScoped(st, 222, 'eu');
+  assert.ok(r.quarantined.includes('battleHistory'), 'карантин не создан пробой');
+  assert.strictEqual(st.accountScopedQuarantine232.entries.length, 1);
+  assert.deepStrictEqual(st.battleHistory, []);
+  // Карантин вне канона смены аккаунта поименно: обычная смена его не
+  // стирает (паритет web clearAccountScopedWeb), гасят только явные пути.
+  assert.ok(
+    !Object.hasOwn(Pm.ACCOUNT_SCOPED_FIELDS, 'accountScopedQuarantine232'),
+    'карантин в каноне смены аккаунта — обычная смена сотрёт его молча',
+  );
+  const needle = "setStoreField('accountScopedQuarantine232', null)";
+  for (const [name, s] of [
+    ['clear', seg("ipcMain.handle('clear-account'", "ipcMain.handle('set-mode'")],
+    ['logout', seg('async function wgLogout()', 'function wgAuthState()')],
+    ['key', seg('keyChanged = true;', 'if (typeof s.gpuSafeMode')],
+  ]) {
+    assert.ok(s.includes(needle), name + ': карантин немаркированных данных не гасится');
+    assert.strictEqual(s.replace(needle, '').includes(needle), false, name + ' seeded карантин');
+  }
+  // Обычная смена аккаунта карантин сохраняет, как сайт.
+  const sel = seg('async function selectAccount', 'async function fetchAchSections');
+  assert.ok(!sel.includes(needle), 'смена аккаунта карантин не стирает');
+  // Полное удаление данных сносит папку целиком — карантин с хранилищем.
+  const del = seg("ipcMain.handle('delete-all-data'", "ipcMain.handle('set-daily-goals'");
+  assert.ok(
+    del.includes('fs.rmSync(path.join(dir, name), { recursive: true, force: true })'),
+    'delete-all-data: папка данных не сносится целиком',
+  );
+  assert.strictEqual(
+    del
+      .replace('fs.rmSync(path.join(dir, name), { recursive: true, force: true })', '')
+      .includes('fs.rmSync(path.join(dir, name)'),
+    false,
+    'delete-all-data seeded',
+  );
+  if (!fs.existsSync(path.join(WEB, 'web-blitz.js'))) {
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    return;
+  }
+  const web = fs.readFileSync(path.join(WEB, 'web-blitz.js'), 'utf8');
+  const wReset = web.slice(
+    web.indexOf('function resetAccountState()'),
+    web.indexOf('// ---------- Публичный интерфейс'),
+  );
+  const wNeedle = 'store.accountScopedQuarantine232 = null';
+  assert.ok(wReset.includes(wNeedle), 'web явный сброс карантин не гасит');
+  assert.strictEqual(wReset.replace(wNeedle, '').includes(wNeedle), false, 'web seeded карантин');
+  const wScoped = web.slice(
+    web.indexOf('function clearAccountScopedWeb'),
+    web.indexOf('function quarantineUnmarkedScopedWeb'),
+  );
+  assert.ok(!wScoped.includes(wNeedle), 'web смена аккаунта карантин не стирает');
+});
+
+test('П23WG234 очистка аккаунта гасит и отзывает токен Wargaming, prolongate сверяет владельца', () => {
+  const clear = seg("ipcMain.handle('clear-account'", "ipcMain.handle('set-mode'");
+  for (const x of [
+    "setStoreField('wgAuth', null)",
+    'authProlongateAbortZEZ.abort()',
+    "'/wot/auth/logout/'",
+    "session.fromPartition('wg-auth').clearStorageData()",
+  ]) {
+    assert.ok(clear.includes(x), 'clear-account без ' + x);
+    assert.strictEqual(clear.replace(x, '').includes(x), false, 'seeded ' + x);
+  }
+  const prolong = seg('async function maybeProlongateToken()', 'function wgAuthAppId()');
+  assert.ok(
+    prolong.includes('String(store.account.account_id) !== String(a.account_id)'),
+    'prolongate без сверки владельца токена с текущим аккаунтом',
+  );
 });

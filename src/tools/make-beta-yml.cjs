@@ -13,7 +13,6 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { peBufferContainsVersion } = require('./pe-version230.cjs');
 
 const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:alpha|beta|rc)\.(0|[1-9]\d*)))?$/;
@@ -43,10 +42,126 @@ function compareSemver(a, b) {
   return 0;
 }
 
-/* DH1146D16-ZCC02 версия внутри PE: общий pe-version230.cjs,
-   мягкий MZ-гейт и numericSuffix — прежняя семантика beta. */
+/* DH1146D16-ZCC02 версия внутри PE: все языковые записи RT_VERSION,
+   ProductVersion несёт полную beta-версию, FileVersion — ядро/полную. */
+// Ф56P: ключ ресурса — VS_VERSION_INFO (Electron/Chromium и resedit
+// electron-builder 26 пишут именно так) или VS_VERSIONINFO (прежняя
+// форма); обе — честные формы одного VS_VERSIONINFO-ресурса. Ключ
+// обязан стоять на своём месте структуры (offset 6, после
+// wLength/wValueLength/wType): подстрока где угодно не доказательство,
+// прежний includes('VS_VERSIONINFO') реальный Electron exe отвергал.
+function hasVersionInfoKey(versionData) {
+  if (!Buffer.isBuffer(versionData) || versionData.length < 6) return false;
+  const keyAt6 = (key) => {
+    const kb = Buffer.from(key + '\0', 'utf16le');
+    return versionData.length >= 6 + kb.length && versionData.subarray(6, 6 + kb.length).equals(kb);
+  };
+  return keyAt6('VS_VERSION_INFO') || keyAt6('VS_VERSIONINFO');
+}
+
+function peVersionInfoZCC(buf) {
+  try {
+    if (!Buffer.isBuffer(buf) || buf.length < 0x40 || buf[0] !== 0x4d || buf[1] !== 0x5a)
+      return null;
+    const peOff = buf.readUInt32LE(0x3c);
+    if (peOff < 0x40 || peOff + 24 > buf.length) return null;
+    const numSections = buf.readUInt16LE(peOff + 6);
+    const optSize = buf.readUInt16LE(peOff + 20);
+    const opt = peOff + 24;
+    const magic = buf.readUInt16LE(opt);
+    const dataDir = opt + (magic === 0x20b ? 112 : 96);
+    const rsrcRva = buf.readUInt32LE(dataDir + 16);
+    const rsrcSize = buf.readUInt32LE(dataDir + 20);
+    if (!rsrcRva || !rsrcSize) return null;
+    const sections = [];
+    for (let i = 0; i < numSections; i++) {
+      const so = opt + optSize + i * 40;
+      sections.push({
+        vsize: buf.readUInt32LE(so + 8),
+        vaddr: buf.readUInt32LE(so + 12),
+        rawSize: buf.readUInt32LE(so + 16),
+        rawPtr: buf.readUInt32LE(so + 20),
+      });
+    }
+    const rvaToOff = (rva) => {
+      for (const sec of sections) {
+        const span = Math.max(sec.vsize, sec.rawSize);
+        if (rva >= sec.vaddr && rva < sec.vaddr + span) return sec.rawPtr + (rva - sec.vaddr);
+      }
+      return null;
+    };
+    const rsrcOff = rvaToOff(rsrcRva);
+    if (rsrcOff == null) return null;
+    const entries = (dirOff) => {
+      const named = buf.readUInt16LE(dirOff + 12);
+      const ids = buf.readUInt16LE(dirOff + 14);
+      const out = [];
+      for (let i = 0; i < named + ids; i++) {
+        const e = dirOff + 16 + i * 8;
+        out.push({ name: buf.readUInt32LE(e), off: buf.readUInt32LE(e + 4) });
+      }
+      return out;
+    };
+    const versionEntries = [];
+    for (const type of entries(rsrcOff)) {
+      if (type.name !== 16 || !(type.off & 0x80000000)) continue;
+      for (const name of entries(rsrcOff + (type.off & 0x7fffffff))) {
+        if (!(name.off & 0x80000000)) continue;
+        for (const lang of entries(rsrcOff + (name.off & 0x7fffffff))) {
+          if (lang.off & 0x80000000) continue;
+          const de = rsrcOff + lang.off;
+          const off = rvaToOff(buf.readUInt32LE(de));
+          const size = buf.readUInt32LE(de + 4);
+          if (off != null && size > 0 && off + size <= buf.length)
+            versionEntries.push(buf.subarray(off, off + size));
+        }
+      }
+    }
+    if (!versionEntries.length) return null;
+    const parsed = [];
+    for (const versionData of versionEntries) {
+      if (!hasVersionInfoKey(versionData)) return null;
+      const out = {};
+      for (const key of ['FileVersion', 'ProductVersion']) {
+        const keyBuf = Buffer.from(key + '\0', 'utf16le');
+        const at = versionData.indexOf(keyBuf);
+        if (at < 0) continue;
+        let pp = at + keyBuf.length;
+        while (pp % 4 !== 0) pp++;
+        let end = pp;
+        while (end + 1 < versionData.length && versionData.readUInt16LE(end) !== 0) end += 2;
+        out[key] = versionData.subarray(pp, end).toString('utf16le').trim();
+      }
+      if (!Object.keys(out).length) return null;
+      parsed.push(out);
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 function peContainsVersionZCC(buf, version) {
-  return peBufferContainsVersion(buf, version, { strictPe: false });
+  const entries = peVersionInfoZCC(buf);
+  if (!entries?.length) return false;
+  const want = String(version);
+  const matchWant = (v, w) =>
+    v === w ||
+    (typeof v === 'string' && v.startsWith(w + '.') && /^\d+$/.test(v.slice(w.length + 1)));
+  if (want.includes('-')) {
+    const core = want.split('-')[0];
+    return entries.every(
+      (info) =>
+        matchWant(info.ProductVersion, want) &&
+        (info.FileVersion === undefined ||
+          matchWant(info.FileVersion, want) ||
+          matchWant(info.FileVersion, core)),
+    );
+  }
+  return entries.every(
+    (info) =>
+      [info.FileVersion, info.ProductVersion].some((v) => typeof v === 'string') &&
+      [info.FileVersion, info.ProductVersion].every((v) => v === undefined || matchWant(v, want)),
+  );
 }
 
 function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {

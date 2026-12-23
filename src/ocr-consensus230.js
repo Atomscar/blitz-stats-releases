@@ -6,58 +6,7 @@
 // Расхождение движков = низкая уверенность, а не «среднее» выдуманное
 // число: экономика боя не должна получать факт из спора движков.
 
-const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const MAX_FIELDS = 64;
-// Ф38-A дедуп: латинские гомоглифы внутри кириллических слов OCR.
-const OCR_MIXED_FOLD = Object.freeze({
-  a: 'а',
-  b: 'в',
-  c: 'с',
-  e: 'е',
-  h: 'н',
-  k: 'к',
-  m: 'м',
-  n: 'и',
-  o: 'о',
-  p: 'р',
-  t: 'т',
-  x: 'х',
-  y: 'у',
-});
-// Ф38-A дедуп: физические капы полей боя одной таблицей.
-const BATTLE_FIELD_CAPS_ZCX = Object.freeze({
-  damage: 50000,
-  frags: 14,
-  credits: 10000000,
-  xp: 100000,
-  baseXp: 100000,
-  freeXp: 100000,
-  assisted: 50000,
-  blocked: 50000,
-  shots: 1000,
-  hits: 1000,
-  penetrations: 1000,
-  accuracy: 100,
-  mastery: 4,
-  masteryDegree: 4,
-  hitpointsLeft: 20000,
-  hitpointsMax: 20000,
-  hpLeft: 20000,
-  hpMax: 20000,
-  creditsSpent: 10000000,
-  consumablesCost: 10000000,
-  repairCost: 10000000,
-  ammoCost: 10000000,
-  durationSecs: 3600,
-  spotted: 14,
-  droppedCapture: 100,
-  capture: 100,
-  capturePoints: 100,
-  dropped_capture_points: 100,
-  damageReceived: 50000,
-  battleTime: 3600,
-});
-
 const MAX_ROI_PIXELS = 1920 * 1200;
 
 // П25CT-QJ02: одна канонизация имени движка для дедупа и подсчёта
@@ -65,8 +14,7 @@ const MAX_ROI_PIXELS = 1920 * 1200;
 // схлопываются — один источник с невидимой добавкой не второй движок.
 function canonEngineName(nm) {
   if (typeof nm !== 'string') return '';
-  // П29PV29-PV07: гомоглифы кириллицы/греческого в имени движка — тот же
-  // движок (tessеract = tesseract), второй источник не фабрикуется.
+  // П29PV29-PV07: гомоглифы кириллицы/греческого в имени движка — тот же движок (tessеract = tesseract), второй источник не фабрикуется.
   const homo = {
     а: 'a',
     е: 'e',
@@ -107,6 +55,14 @@ function canonEngineName(nm) {
 function finiteNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
+function safeGet(o, k) {
+  try {
+    return o == null ? undefined : o[k];
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    return undefined;
+  }
+}
 
 // Одно поле, голоса движков: [{ value, confidence? }, ...] или числа/null.
 // Согласие — значения в пределах tolerance (для целых полей 0).
@@ -117,8 +73,7 @@ function finiteNum(v) {
 // (дробные кредиты, отрицательный урон) не факт, а отсутствие голоса.
 function consensusField(votes, opts) {
   const o = opts && typeof opts === 'object' ? opts : {};
-  // DH2049-H/F06: каждое поле opts читается ровно один раз (flip-геттер
-  // не меняет tolerance между проверкой и кластеризацией).
+  // DH2049-H/F06: каждое поле opts читается ровно один раз (flip-геттер не меняет tolerance между проверкой и кластеризацией).
   const toleranceRaw = safeGet(o, 'tolerance');
   const tolerance = finiteNum(toleranceRaw) != null && toleranceRaw >= 0 ? toleranceRaw : 0;
   const min = finiteNum(safeGet(o, 'min'));
@@ -129,11 +84,9 @@ function consensusField(votes, opts) {
     (!integer || Number.isSafeInteger(v)) &&
     (min == null || v >= min) &&
     (max == null || v <= max);
-  // DH1814-MQ09: один объект голоса дважды — один голос; кап 8 после
-  // фильтра пустых/невозможных, а не до него.
+  // DH1814-MQ09: один объект голоса дважды — один голос; кап 8 после фильтра пустых/невозможных, а не до него.
   const seenVotes = new Set();
-  // П29PV29-PV06: кап не прячет спор и не зависит от порядка: голоса
-  // учитываются все до большого bounded-капа, сверх него — честный low.
+  // П29PV29-PV06: кап не прячет спор и не зависит от порядка: голоса учитываются все до большого bounded-капа, сверх него — честный low.
   const votesTruncated = Array.isArray(votes) && votes.length > 10000;
   const list = (Array.isArray(votes) ? votes.slice(0, 10000) : [])
     .filter((v) => {
@@ -153,8 +106,7 @@ function consensusField(votes, opts) {
         return {
           value,
           confidence: c == null ? null : c >= 0 && c <= 1 ? c : c > 1 && c <= 100 ? c / 100 : 0,
-          // ПDH0246D16-TV06: именованный голос несёт движок; безымянный
-          // объект-копия distinct-идентичности для high не даёт.
+          // ПDH0246D16-TV06: именованный голос несёт движок; безымянный объект-копия distinct-идентичности для high не даёт.
           engine: canonEngineName(
             safeGet(v, 'engine') != null ? safeGet(v, 'engine') : safeGet(v, 'engineName'),
           ),
@@ -201,9 +153,7 @@ function consensusField(votes, opts) {
   clusters.sort((a, b) => b.votes.length - a.votes.length || a.value - b.value);
   const best = clusters[0];
   const rival = clusters[1] || null;
-  // Измеренная уверенность соперника не ниже, чем у согласия, — не
-  // high. Неизвестная уверенность (голые числа 2-из-3) не блокирует:
-  // большинство голосов и есть консенсус.
+  // Измеренная уверенность соперника не ниже, чем у согласия, — не high. Неизвестная уверенность (голые числа 2-из-3) не блокирует: большинство голосов и есть консенсус.
   const explicitConf = (votes) => {
     const cs = votes.map((v) => v.confidence).filter((c) => c != null);
     return cs.length ? Math.max(...cs) : null;
@@ -215,8 +165,7 @@ function consensusField(votes, opts) {
   // записи) или без confidence (голые числа — прежняя семантика:
   // большинство и есть консенсус). Согласие движков на 0.05 — low.
   const strongVotes = best.votes.filter((v) => v.confidence == null || v.confidence >= 0.6).length;
-  // ПDH0246D16-TV06: high — два различных сильных источника: именованные
-  // движки по канону имени, голые числа по позиции; безымянные объекты нет.
+  // ПDH0246D16-TV06: high — два различных сильных источника: именованные движки по канону имени, голые числа по позиции; безымянные объекты нет.
   const strongSources = new Set();
   best.votes.forEach((v, i) => {
     if (v.confidence != null && v.confidence < 0.6) return;
@@ -252,14 +201,12 @@ function consensusField(votes, opts) {
 // умолчанию — целые >= 0 (кредиты/опыт/урон); opts[k] может ослабить.
 function consensusNumbers(engineFields, opts) {
   const enginesRaw = Array.isArray(engineFields) ? engineFields : []; // DH1814-MQ09: кап после дедупа/фильтра
-  // DH1634-KO05: один движок дважды — один голос: дедуп по идентичности
-  // объекта и по имени движка (engine/name), если оно задано строкой.
+  // DH1634-KO05: один движок дважды — один голос: дедуп по идентичности объекта и по имени движка (engine/name), если оно задано строкой.
   const seenEngines = new Set();
   const seenEngineNames = new Map();
   const conflictFields = new Set(); // П29QY29-QY09 спор внутри движка
   const engines = [];
-  // П28JP-KA03: та же правдоподобность, что у голоса поля ниже
-  // (дефолты целые >= 0, opts ослабляет честно); {value} — как голос.
+  // П28JP-KA03: та же правдоподобность, что у голоса поля ниже (дефолты целые >= 0, opts ослабляет честно); {value} — как голос.
   const plausibleField = (k, v) => {
     const per = opts && typeof opts === 'object' ? safeGet(opts, k) : null;
     const src =
@@ -274,7 +221,38 @@ function consensusNumbers(engineFields, opts) {
       integer: k !== 'accuracy',
       min: 0,
     }; /* DH2319D16-ZKI04 accuracy — процент, не счётчик */
-    const capZCX = BATTLE_FIELD_CAPS_ZCX[k];
+    const capZCX = {
+      damage: 50000,
+      frags: 14,
+      credits: 10000000,
+      xp: 100000,
+      baseXp: 100000,
+      freeXp: 100000,
+      assisted: 50000,
+      blocked: 50000,
+      shots: 1000,
+      hits: 1000,
+      penetrations: 1000,
+      accuracy: 100,
+      mastery: 4,
+      masteryDegree: 4,
+      hitpointsLeft: 20000,
+      hitpointsMax: 20000,
+      hpLeft: 20000,
+      hpMax: 20000,
+      creditsSpent: 10000000,
+      consumablesCost: 10000000,
+      repairCost: 10000000,
+      ammoCost: 10000000,
+      durationSecs: 3600,
+      spotted: 14,
+      droppedCapture: 100,
+      capture: 100,
+      capturePoints: 100,
+      dropped_capture_points: 100,
+      damageReceived: 50000,
+      battleTime: 3600,
+    }[k];
     if (capZCX != null)
       /* DH1709D16-ZFR05 капы spotted/droppedCapture и соседних полей боя */ o.max =
         capZCX; /* ПDH1246D16-ZCX05 физические капы известных полей боя по умолчанию, как парсер экрана */
@@ -421,10 +399,40 @@ function consensusNumbers(engineFields, opts) {
               safeGet(opts, 'max') != null)
           ? opts
           : null;
-    // DH2049-H/F04: дефолты полей боя (целые >= 0) не теряются от того,
-    // что передан только tolerance; явный min/max/integer ослабляет честно.
+    // DH2049-H/F04: дефолты полей боя (целые >= 0) не теряются от того, что передан только tolerance; явный min/max/integer ослабляет честно.
     const fieldOpts = { integer: k !== 'accuracy', min: 0 }; /* DH2319D16-ZKI04 */
-    const capFieldZCX = BATTLE_FIELD_CAPS_ZCX[k];
+    const capFieldZCX = {
+      damage: 50000,
+      frags: 14,
+      credits: 10000000,
+      xp: 100000,
+      baseXp: 100000,
+      freeXp: 100000,
+      assisted: 50000,
+      blocked: 50000,
+      shots: 1000,
+      hits: 1000,
+      penetrations: 1000,
+      accuracy: 100,
+      mastery: 4,
+      masteryDegree: 4,
+      hitpointsLeft: 20000,
+      hitpointsMax: 20000,
+      hpLeft: 20000,
+      hpMax: 20000,
+      creditsSpent: 10000000,
+      consumablesCost: 10000000,
+      repairCost: 10000000,
+      ammoCost: 10000000,
+      durationSecs: 3600,
+      spotted: 14,
+      droppedCapture: 100,
+      capture: 100,
+      capturePoints: 100,
+      dropped_capture_points: 100,
+      damageReceived: 50000,
+      battleTime: 3600,
+    }[k];
     if (capFieldZCX != null)
       /* DH1709D16-ZFR05 */ fieldOpts.max =
         capFieldZCX; /* ПDH1246D16-ZCX05 согласие движков невозможное не легализует */
@@ -446,9 +454,7 @@ function consensusNumbers(engineFields, opts) {
       }),
       fieldOpts,
     );
-    // П25BZ-OD10: high только при двух различных именованных движках,
-    // согласившихся со значением: безымянные копии одного источника
-    // не фабрикуют уверенность.
+    // П25BZ-OD10: high только при двух различных именованных движках, согласившихся со значением: безымянные копии одного источника не фабрикуют уверенность.
     if (enginesTruncated && result.confidence === 'high') result.confidence = 'low';
     if (conflictFields.has(k)) {
       result.confidence = 'low';
@@ -457,8 +463,7 @@ function consensusNumbers(engineFields, opts) {
     if (!KNOWN_FIELDS.includes(k) && result.confidence === 'high')
       result.confidence = 'low'; /* DH1826D16-ZGM05 мусорное поле high не получает */
     if (result.confidence === 'high') {
-      // П26DX-230 (TL05): тот же нормализованный tolerance, что в
-      // кластеризации: строка '2' не расширяет согласие именованных.
+      // П26DX-230 (TL05): тот же нормализованный tolerance, что в кластеризации: строка '2' не расширяет согласие именованных.
       const tol =
         typeof fieldOpts.tolerance === 'number' &&
         Number.isFinite(fieldOpts.tolerance) &&
@@ -476,9 +481,7 @@ function consensusNumbers(engineFields, opts) {
           rawVote && typeof rawVote === 'object'
             ? finiteNum(safeGet(rawVote, 'value'))
             : finiteNum(rawVote);
-        // ПDH0126D16-TB02: именованное согласие — только правдоподобный
-        // голос с уверенностью не ниже порога; слабые/невалидные и
-        // безымянные копии high не фабрикуют.
+        // ПDH0126D16-TB02: именованное согласие — только правдоподобный голос с уверенностью не ниже порога; слабые/невалидные и безымянные копии high не фабрикуют.
         const confRawTB =
           rawVote && typeof rawVote === 'object' ? finiteNum(safeGet(rawVote, 'confidence')) : null;
         const confTB =
@@ -501,8 +504,7 @@ function consensusNumbers(engineFields, opts) {
       }
       if (namedAgree.size < 2) result.confidence = 'low';
     }
-    // '__proto__'/'constructor' — обычное поле результата, не мутация
-    // прототипа и не потерянное поле.
+    // '__proto__'/'constructor' — обычное поле результата, не мутация прототипа и не потерянное поле.
     Object.defineProperty(out, k, {
       value: result,
       enumerable: true,
@@ -604,8 +606,7 @@ function pixelDiffRoi(a, b, frame, opts) {
     (v instanceof Uint8Array || v instanceof Uint8ClampedArray) && v.length >= need;
   if (!okBuf(a) || !okBuf(b)) return null;
   const roi = (opts && safeGet(opts, 'roi')) || { x: 0, y: 0, width, height };
-  // DH2049-H/F07: ROI клиппится пересечением с кадром: x=-5 при ширине
-  // 10 даёт 5 пикселей, а не 10 со сдвигом.
+  // DH2049-H/F07: ROI клиппится пересечением с кадром: x=-5 при ширине 10 даёт 5 пикселей, а не 10 со сдвигом.
   const rxRaw = Math.floor(finiteNum(safeGet(roi, 'x')) || 0);
   const ryRaw = Math.floor(finiteNum(safeGet(roi, 'y')) || 0);
   const rwRaw = Math.floor(finiteNum(safeGet(roi, 'width')) || 0);
@@ -624,9 +625,7 @@ function pixelDiffRoi(a, b, frame, opts) {
   for (let y = ry; y < ry + rh; y++) {
     let i = (y * width + rx) * 4;
     for (let x = 0; x < rw; x++, i += 4) {
-      // EY08-230: сравниваем premultiplied RGB — смена только альфы
-      // (мерцание прозрачности статичного экрана) не изменение кадра
-      // и не повод гонять повторный OCR того же экрана.
+      // EY08-230: сравниваем premultiplied RGB — смена только альфы (мерцание прозрачности статичного экрана) не изменение кадра и не повод гонять повторный OCR того же экрана.
       const aA = a[i + 3] / 255;
       const bA = b[i + 3] / 255;
       if (
@@ -650,4 +649,4 @@ function pixelDiffRoi(a, b, frame, opts) {
   return { diffPixels: diff, totalPixels: total, ratio, changed: ratio > changedRatio };
 }
 
-module.exports = { consensusField, consensusNumbers, pixelDiffRoi, OCR_MIXED_FOLD };
+module.exports = { consensusField, consensusNumbers, pixelDiffRoi };

@@ -229,6 +229,7 @@ test('C TIA: известный модуль -> его тест + импортё
     'tools/automation.test.cjs',
     'tools/career-floor-core.test.cjs',
     'tools/career-floor.test.cjs',
+    'tools/career-ratio-infinity232.test.cjs', // импортирует career-floor
     'tools/legacy-bare-eu232.test.cjs', // импортирует career-floor (П21LEG)
     'tools/methods36-230.test.cjs',
     'tools/phase23-frontBL.test.cjs', // импортирует career-floor (граф TIA)

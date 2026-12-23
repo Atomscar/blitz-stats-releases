@@ -2,11 +2,9 @@
 // Чистые функции без Electron: диагностика/тесты получают вердикт и
 // текст, а живая проверка на Windows остаётся отдельным остатком и
 // здесь не имитируется. Ничего не отключает и не обходит защиту.
-
 const NO_DATA = '—';
 const fin = (v) => typeof v === 'number' && Number.isFinite(v);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-
 // MAXC1/ПSKILL1: SAC и SmartScreen — разные ветки. У SAC нет кнопки
 // «Выполнить в любом случае» и per-app исключения; MSIX пока не
 // опубликован, поэтому обещать установку из Store нельзя.
@@ -51,18 +49,20 @@ function installBlockGuide(input) {
     action: 'Пришлите точный текст окна Windows и отчёт из диагностики; защиту не отключайте.',
   };
 }
-
 // MAXC3: репутация — процесс релиза, а не обещание в приложении.
 const REPUTATION_POLICY = Object.freeze({
   evInstantReputation: false,
   note:
     'EV-сертификат с марта 2024 мгновенной SmartScreen-репутации не даёт: ' +
-    'репутация копится загрузками. Хэш каждого релизного Setup отправляется в ' +
-    'Microsoft Security Intelligence как Software developer до переключения канала, ' +
-    'submission ID записывается в чеклист; подпись не покупается без решения владельца.',
+    'репутация копится загрузками. Хэш каждого релизного Setup и каждого ' +
+    'релизного Portable отправляется в Microsoft Security Intelligence как ' +
+    'Software developer до переключения канала отдельными заявками: репутация ' +
+    'Setup переносимый файл не покрывает. Submission ID Setup и submission ID ' +
+    'Portable записываются в чеклист поименно; подпись не покупается без ' +
+    'решения владельца.',
+  submissionIds: Object.freeze({ setup: null, portable: null }),
   submissionId: null,
-});
-
+}); /* П23BP234 QC 14:04 */
 function clampBoundsToWorkArea(bounds, workArea) {
   const rawB = obj(bounds);
   const rawWa = obj(workArea);
@@ -92,7 +92,6 @@ function clampBoundsToWorkArea(bounds, workArea) {
     height,
   };
 }
-
 // MAXC4: скрытое создание на целевом дисплее, setBounds после показа,
 // сверка getBounds ±2 DIP. DIP-размер не зависит от scaleFactor primary.
 function twoPassBoundsPlan(input) {
@@ -119,7 +118,6 @@ function twoPassBoundsPlan(input) {
     toleranceDip: 2,
   };
 }
-
 function boundsWithinTolerance(actual, target, tolerance) {
   const a = obj(actual);
   const t = obj(target);
@@ -128,7 +126,6 @@ function boundsWithinTolerance(actual, target, tolerance) {
     (k) => fin(a[k]) && fin(t[k]) && Math.abs(a[k] - t[k]) <= tol,
   );
 }
-
 // MAXC9: RDP/display churn — clamp на живой дисплей с сохранением
 // размера; maximized восстанавливается только на своём дисплее.
 function displayChurnPlan(input) {
@@ -184,7 +181,6 @@ function displayChurnPlan(input) {
             ' дисплей с сохранением размера.',
   };
 }
-
 // MAXC5: три сетевых пути поимённо; сертификат не принимается вслепую.
 function proxyPathsVerdict(input) {
   const i = obj(input);
@@ -212,7 +208,6 @@ function proxyPathsVerdict(input) {
         : 'Renderer, main и updater работают через системный прокси.',
   };
 }
-
 // MAXC6: read-back манифеста и бюджет пути; живой глубокий профиль — smoke.
 function longPathCheck(input) {
   const i = obj(input);
@@ -233,7 +228,6 @@ function longPathCheck(input) {
       'ярлыки и деинсталл. Локально доказуемы только манифест read-back и бюджет пути.',
   };
 }
-
 // MAXC7: собственный попап — основной канал; toast при DND не доставка.
 function dndDeliveryVerdict(input) {
   const i = obj(input);
@@ -250,7 +244,6 @@ function dndDeliveryVerdict(input) {
       'приоритетные уведомления для Blitz Stats. Попап приложения от DND не зависит.',
   };
 }
-
 // MAXC8: OneDrive placeholder / Controlled Folder Access — понятная ошибка.
 function cloudFileErrorVerdict(input) {
   const i = obj(input);
@@ -288,7 +281,6 @@ function cloudFileErrorVerdict(input) {
     retryable: false,
   };
 }
-
 // MAXC10: Win10 22H2 — EOL/ESU, не «как Win11»; трей не единственный выход.
 function osPolicy(input) {
   const i = obj(input);
@@ -319,7 +311,6 @@ function osPolicy(input) {
       'приложения, трей — не единственный выход.',
   };
 }
-
 // MAXC11 (условный): Rich Presence есть — чеклист перебора, не живой клиент.
 function discordRpcPlan(input) {
   const i = obj(input);
@@ -341,7 +332,6 @@ function discordRpcPlan(input) {
     liveCheck: 'Живой Discord-клиент на Windows — остаток, локально не доказывается.',
   };
 }
-
 // ПEXTAI5: кольца выпуска; канал последним, откат только испытанный.
 function releaseRingsPlan(input) {
   const i = obj(input);
@@ -365,7 +355,6 @@ function releaseRingsPlan(input) {
     canSwitchChannel: next === null && i.attestationOk === true && i.rollbackTested === true,
   };
 }
-
 // MAXC5: PAC-ответ разбирается честно (DIRECT/PROXY host:port),
 // мусор не превращается в прокси. Секреты из PAC не вытаскиваем:
 // возвращаем только тип и host:port прокси, без URL/путей/запросов.
@@ -406,7 +395,6 @@ function pacProxyDecision(pacText, url) {
     detail: 'PAC-ответ не распознан — честно «не проверен», не DIRECT.',
   };
 }
-
 // MAXC5: ошибка сертификата — отказ и честный экран: только хост и
 // код ошибки, без URL с параметрами (там могут быть ключи), без
 // предложения «принять всё равно».
@@ -431,7 +419,6 @@ function certificateErrorModel(input) {
       '. Если в сети корпоративный прокси со своим CA — установите CA в системное хранилище Windows; приложение сертификат вслепую не принимает.',
   };
 }
-
 // MAXC5: диагностика трёх путей по отдельности по результатам проб;
 // каждая проба — {ok:true|false|null, detail}. Упавший называется.
 function scrubProxyDetail(v) {
@@ -480,7 +467,6 @@ function proxyDiagnostics(probes) {
         : 'Все три пути (renderer, main, updater) работают через системную сетевую политику.',
   };
 }
-
 // MAXC5: секция диагностики по пробе resolveProxy (без сетевого
 // запроса и без хоста прокси в отчёте — только вид решения).
 function proxySection(probes) {
@@ -504,7 +490,6 @@ function proxySection(probes) {
     unknown: diag.unknown,
   };
 }
-
 // MAXC5/ПRUN8: вписать секции прокси/contentTracing в существующие
 // проверки диагностики (internet/memory), без новых id схемы.
 function applyNetDiagSections(checks, proxyState, tracingState, tracingSection, stateOf) {
@@ -544,14 +529,12 @@ function applyNetDiagSections(checks, proxyState, tracingState, tracingSection, 
   }
   return list;
 }
-
 // B15-230: сборка Windows из os.release() («10.0.19045» -> 19045);
 // мусор/не-Windows — null, подпись не выдумывается.
 function parseOsBuild(release) {
   const m = /^10\.0\.(\d{4,6})(?:\.\d+)?$/.exec(String(release || '').trim());
   return m ? Number(m[1]) : null;
 }
-
 // B15-230: честная подпись Win10/Win11 в существующей проверке
 // smart-app-control, без нового id и без блока: статус не ухудшается,
 // Win10 не запрещается — только называется ограничение (EOL/ESU).
@@ -572,7 +555,6 @@ function applyOsDiagSection(checks, osState) {
   c.detail = [c.detail, pol.detail].filter(Boolean).join(' ');
   return list;
 }
-
 module.exports = {
   NO_DATA,
   installBlockGuide,

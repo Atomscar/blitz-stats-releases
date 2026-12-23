@@ -288,8 +288,8 @@ test('ПД UI: все пути сброса сессии через подтве
   // сброса, чей обработчик спрашивает, а без кнопки спрашивает сама.
   // Снятие подтверждения из ветки краснит здесь, даже если на вкладке
   // askDestructive('reset-session') остался.
-  const paletteStart = palette.indexOf("if(id==='new-session')");
-  const paletteEnd = palette.indexOf("if(id==='go-main')", paletteStart);
+  const paletteStart = palette.indexOf("if (id === 'new-session')");
+  const paletteEnd = palette.indexOf("if (id === 'go-main')", paletteStart);
   assert.ok(paletteStart >= 0 && paletteEnd > paletteStart, 'ветка Ctrl+K в модуле палитры');
   const paletteBranch = palette.slice(paletteStart, paletteEnd);
   assert.ok(

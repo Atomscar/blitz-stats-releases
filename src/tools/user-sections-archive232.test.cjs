@@ -68,10 +68,15 @@ function roundtrip(ps, pm, label) {
     accountScopedOwnerRegion: 'eu',
     snapshots: [],
     snapshotsByAccount: store.snapshotsByAccount,
+    userSectionsByAccount: store.userSectionsByAccount, // П23USL232 разделы в отдельной карте
     ...sections('b'),
   };
   ps.archiveAccount(foreign, 111, 'eu');
-  const back = { snapshots: [], snapshotsByAccount: store.snapshotsByAccount };
+  const back = {
+    snapshots: [],
+    snapshotsByAccount: store.snapshotsByAccount,
+    userSectionsByAccount: store.userSectionsByAccount, // П23USL232
+  };
   ps.restoreAccount(back, 111, 'eu');
   assert.deepEqual(pick(back), sections('a'), label + ': чужие разделы перезаписали архив');
   // Старый архив без пользовательских разделов честно пуст.
@@ -103,7 +108,11 @@ test('QC 10:04: полный проход канона и путей смены 
   const pm = require(path.join(SRC, 'pm228.js'));
   const canon = Object.keys(pm.ACCOUNT_SCOPED_FIELDS);
   for (const f of USER) assert.ok(canon.includes(f), 'канон без ' + f);
-  const psSrc = fs.readFileSync(path.join(SRC, 'ps228.js'), 'utf8');
+  // 2.3.4: канон разделов вынесен при распиле в ps228-history232.js —
+  // полный проход читает оба файла поименно, набор тот же.
+  const psSrc =
+    fs.readFileSync(path.join(SRC, 'ps228.js'), 'utf8') +
+    fs.readFileSync(path.join(SRC, 'ps228-history232.js'), 'utf8');
   assert.match(psSrc, /П23US232/, 'нет канона пользовательских разделов в архиве');
   for (const f of USER) assert.ok(psSrc.includes("'" + f + "'"), 'архив без ' + f);
   // Явная очистка вотчлиста после восстановления в путях выбора

@@ -289,7 +289,11 @@ test('ПЭК-2: проводка — одна карточка, дубль rpEco
   assert.ok(
     pkg.build.files.includes('renderer/**/*') /* CW33: renderer/pek228.js покрыт renderer-glob */,
   );
-  assert.equal(pkg.version, '2.3.3');
+  // Единый источник версии: первая запись changelog.json, не число.
+  assert.equal(
+    pkg.version,
+    JSON.parse(fs.readFileSync(path.join(root, 'changelog.json'), 'utf8'))[0].version,
+  );
 });
 
 test('QC1605-1222: журнал экономики — несуществующие даты не перекатываются в итог', () => {

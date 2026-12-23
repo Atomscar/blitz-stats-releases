@@ -189,15 +189,6 @@ async function waitForAssets(opts, deps) {
   const deadline = nowFn() + timeoutSec * 1000;
   const maxAttempts = Math.ceil(timeoutSec / intervalSec) + 2;
   let attempt = 0;
-  // Фаза 38: единый отказ по исчерпании попыток/дедлайна.
-  const exhausted = () => attempt >= maxAttempts || nowFn() + opts.intervalSec * 1000 > deadline;
-  const failResult = (message) => ({
-    ok: false,
-    tag: opts.tag,
-    version: opts.version,
-    attempts: attempt,
-    message,
-  });
   for (;;) {
     attempt += 1;
     let release = null;
@@ -223,14 +214,19 @@ async function waitForAssets(opts, deps) {
             (opts.tag || 'semver') +
             ' — жду',
         );
-        if (exhausted()) {
-          return failResult(
-            'Релиз ' +
+        if (attempt >= maxAttempts || nowFn() + opts.intervalSec * 1000 > deadline) {
+          return {
+            ok: false,
+            tag: opts.tag,
+            version: opts.version,
+            attempts: attempt,
+            message:
+              'Релиз ' +
               (release.tag_name || '(без тега)') +
               ' не тот, что ожидался (' +
               (opts.tag || 'последний semver') +
               ') — ассеты не засчитаны.',
-          );
+          };
         }
         await sleepFn(opts.intervalSec * 1000);
         continue;
@@ -258,14 +254,19 @@ async function waitForAssets(opts, deps) {
             String(wantPrerelease) +
             ' — жду',
         );
-        if (exhausted()) {
-          return failResult(
-            'Релиз ' +
+        if (attempt >= maxAttempts || nowFn() + opts.intervalSec * 1000 > deadline) {
+          return {
+            ok: false,
+            tag: opts.tag,
+            version: opts.version,
+            attempts: attempt,
+            message:
+              'Релиз ' +
               (release.tag_name || opts.tag) +
               ' в неверном состоянии prerelease для версии ' +
               version +
               ' — ассеты не засчитаны.',
-          );
+          };
         }
         await sleepFn(opts.intervalSec * 1000);
         continue;
@@ -310,16 +311,21 @@ async function waitForAssets(opts, deps) {
           ')',
       );
     }
-    if (exhausted()) {
-      return failResult(
-        'Ассеты релиза ' +
+    if (attempt >= maxAttempts || nowFn() + opts.intervalSec * 1000 > deadline) {
+      return {
+        ok: false,
+        tag: opts.tag,
+        version: opts.version,
+        attempts: attempt,
+        message:
+          'Ассеты релиза ' +
           (opts.tag || '(последний)') +
           ' не появились за ' +
           opts.timeoutSec +
           ' с. Это не битый установщик, а незавершённая публикация: ' +
           'проверьте, что build-release загрузил Setup exe, blockmap, Portable exe и repair zip, ' +
           'и перезапустите workflow вручную.',
-      );
+      };
     }
     await sleepFn(opts.intervalSec * 1000);
   }

@@ -616,17 +616,17 @@ function createP6(deps) {
       const parsed = text ? d.SectionA.parseBattleResultText(text) : {};
       // ПП6-КАРТА230: честный парсинг — «12,5» это 12.5 (не 125), «1e3» и «-500» не превращаются в 13/+500 вырезанием символов, а
       // отклоняются. Пробелы-разделители тысяч («30 000») допустимы.
-      const numOrUndef = (v) => {
-        if (typeof v === 'number') return Number.isFinite(v) && v >= 0 ? v : undefined;
+      const numOrUndef = (v, signed) => {
+        if (typeof v === 'number') return Number.isFinite(v) && (signed || v >= 0) ? v : undefined;
         if (typeof v !== 'string') return undefined;
         // П27GB-XE01/XE06-класс: группировка только строго по три («12 34» — не 1234).
         const raw = v.trim();
-        if (!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d+)?$/.test(raw)) return undefined;
+        if (!/^-?(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d+)?$/.test(raw)) return undefined;
         const n = Number(raw.replace(/[ \u00a0\u202f]/g, '').replace(',', '.'));
-        return Number.isFinite(n) && n >= 0 ? n : undefined;
+        return Number.isFinite(n) && (signed || n >= 0) ? n : undefined;
       };
       // AO64: дробные кредиты и астрономический xp отклоняются здесь, а не полагаемся только на валидатор модели.
-      const creditsIn = numOrUndef(snap.credits);
+      const crIn = numOrUndef(snap.credits, true);
       const xpIn = numOrUndef(snap.xp);
       const durIn = numOrUndef(snap.durationMin);
       // П27GB-XE01: пустое необязательное поле = «не задано» (форма шлёт ''), а не ошибка всей записи.
@@ -636,15 +636,15 @@ function createP6(deps) {
       const badParts = [];
       if (
         present(snap.credits) &&
-        (creditsIn == null || !Number.isInteger(creditsIn) || Math.abs(creditsIn) > 10000000)
+        (crIn == null || !Number.isInteger(crIn) || Math.abs(crIn) > 10000000)
       )
         badParts.push(
           'кредиты — целое число от -10 000 000 до 10 000 000, группировка только строго по три цифры',
         );
       if (present(snap.xp) && (xpIn == null || !Number.isInteger(xpIn) || xpIn > 100000))
         badParts.push('опыт — целое число от 0 до 100 000, группировка только строго по три цифры');
-      if (present(snap.durationMin) && (durIn == null || durIn <= 0 || durIn > 180))
-        badParts.push('длительность — число минут больше 0 и не больше 180');
+      if (present(snap.durationMin) && (durIn == null || durIn <= 0 || durIn > 60))
+        badParts.push('длительность — число минут больше 0 и не больше 60');
       if (badParts.length)
         return {
           ok: false,
@@ -655,7 +655,7 @@ function createP6(deps) {
         {
           text: text,
           tank: snap.tank,
-          credits: creditsIn,
+          credits: crIn,
           xp: xpIn,
           durationMin: durIn,
         },

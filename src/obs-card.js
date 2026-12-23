@@ -1,7 +1,7 @@
 // obs-card.js — карточка боя SVG 1200x630 и строгие числовые/текстовые помощники OBS-оверлея (вынесено из obs-overlay.js ради ratchet ≤600). Нет данных — null и «—», не 0; невозможное — null, не кламп.
 // ПKPR3-1-остаток: строгие парсеры даты/исхода/win живут в strict-num230.js (там же validDateStr/strictIsoMs), здесь реэкспорт прежним API ради ratchet ≤600.
-const { isoOrNull, normalizeResult, parseWinBool, safeGet } = require('./strict-num230.js');
-const { hideLabelledZJR230 } = require('./diagnostics-scrub230.js'); // Ф38-A дедуп hideLabelled
+const { hideLabelledZJR230 } = require('./diagnostics-scrub230.js'); // дедуп 2.3.4: канон в diagnostics-scrub230, дословно тот же
+const { isoOrNull, normalizeResult, parseWinBool } = require('./strict-num230.js');
 
 function strictNum(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
@@ -28,9 +28,7 @@ function cleanText(v, max) {
         ? Math.floor(max)
         : 0;
   if (limit === 0) return '';
-  // JP20-230: скан останавливается на limit графем; невидимый префикс не съедает лимит.
-  // ПDH0859-WP05: кап по графемам — флаг/ZWJ-семья/combining не делятся,
-  // ZWJ/VS внутри видимой графемы сохраняются, одинокие невидимки режутся.
+  // JP20-230: скан останавливается на limit графем; невидимый префикс не съедает лимит.…
   const bad = (code, ch) =>
     code === 0x034f ||
     (code >= 0x180b && code <= 0x180f) ||
@@ -231,8 +229,7 @@ function escXml(s) {
     .replace(/`/g, '&#96;'); // RZ02 sweep
 }
 function fmtInt(n) {
-  // ПAZ230 (AZ10): дробное — невозможное для целого счётчика: fmtInt(0.4) округлял в выдуманный «0» вместо «—».
-  // DH0224D17-ZMD09 sweep: подписанные кредиты печатаются со знаком.
+  // ПAZ230 (AZ10): дробное — невозможное для целого счётчика: fmtInt(0.4) округлял в выдуманный «0» вместо «—». DH0224D17-ZMD09 sweep: подписанные кредиты печатаются со знаком.
   const v = Number.isSafeInteger(n) ? n : countOrNull(n);
   // AF12: абсурд не печатаем как факт и не как 1e+308.
   if (v == null || Math.abs(v) > 1e12) return '—';
@@ -258,10 +255,16 @@ function firstCleanText(values, max) {
 }
 
 // ---------- п.49: карточка боя (отсутствующее — null/«—», не ноль) ---------- GL18-230: бросающий getter поля — отсутствующее значение, не throw.
+function safeGet(o, k) {
+  try {
+    return o == null ? undefined : o[k];
+  } catch (_e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+    return undefined;
+  }
+}
 function pickBattleCardBattle(feed, accountId, region, lastBattle) {
-  // П27IL-ZC03: первый бой своего аккаунта (id+регион парой, канон
-  // ведущих нулей и com→na); чужой реплей карточку не захватывает.
-  // Без своего боя — account-bound lastBattle с ownerVerified.
+  // П27IL-ZC03: первый бой своего аккаунта (id+регион парой, канон ведущих нулей и com→na); чужой реплей карточку не захватывает. Без своего боя — account-bound lastBattle с ownerVerified.
   const canonId = (v) =>
     typeof v === 'number' && Number.isSafeInteger(v) && v > 0
       ? String(v)
@@ -340,8 +343,7 @@ function battleCardData(battle, opts) {
         (battleRegion == null || battleRegion !== optsRegion)))
   )
     return { empty: true, ownerMismatch: true }; // П27IL-ZC03 регион пары обязателен при метке региона боя
-  // ownerVerified ставит только вызывающий для account-bound lastBattle
-  // (раздел чистится при смене аккаунта), не для реплеев из ленты.
+  // ownerVerified ставит только вызывающий для account-bound lastBattle (раздел чистится при смене аккаунта), не для реплеев из ленты.
   const ownerKnown =
     !!(battleOwner && optsOwner && battleOwner === optsOwner) ||
     (!battleOwner && safeGet(o, 'ownerVerified') === true && !!optsOwner);
@@ -659,7 +661,7 @@ function renderBattleCardSvg(data) {
   );
 }
 
-// Строгая цифра: число или числовая строка. null/''/false/[]/объекты цифрой НЕ являются (Number(null)===0, Number(false)===0, Number([])===0 — битый store не должен молча менять поведение, напр. превращать длительность в «не закрывать сам»).
+// Строгая цифра: число или числовая строка.…
 function strictNumLoose(v) {
   if (typeof v === 'bigint')
     return v <= 9007199254740991n && v >= -9007199254740991n
@@ -732,8 +734,7 @@ function dailyGoalProgress(daily, goals) {
     const wr = strictNum(d.winrate);
     return wr != null && wr >= 0 && wr <= 100 && wr - 0.5 >= tw;
   };
-  // П25CV-QQ10: обе цели — done только при обеих, как виджет GR09:
-  // бои выполнены, винрейт нет — попап показывает невыполненный винрейт.
+  // П25CV-QQ10: обе цели — done только при обеих, как виджет GR09: бои выполнены, винрейт нет — попап показывает невыполненный винрейт.
   const twBoth = strictNum(g.targetWinrate);
   if (
     targetBattles != null &&
@@ -765,8 +766,7 @@ function dailyGoalProgress(daily, goals) {
     };
   }
   if (targetBattles != null && targetBattles > 0) {
-    // П27HK-YH06: битый счётчик боёв дня не прячет валидную цель по
-    // винрейту — падаем в винрейтную ветку ниже, а не в null целиком.
+    // П27HK-YH06: битый счётчик боёв дня не прячет валидную цель по винрейту — падаем в винрейтную ветку ниже, а не в null целиком.
     if (d.battles == null) {
       // П29RS29-RS02: неизвестные бои дня — cur/pct null, не фабрика 0.
       return { kind: 'battles', cur: null, target: targetBattles, pct: null, done: false };
@@ -861,8 +861,7 @@ function vsAveragePills(battle, exp) {
     out.damage = Math.sign(dmg - expDmg) * Math.round(Math.abs(dmg - expDmg)) || 0; // DA09-230: не -0, половина от нуля
   const frags = countInt(b.frags);
   const expFrags = strictNumLoose(e.frags);
-  // П27HK-YH05: кап фрагов боя 14 (режимы с возрождением), как парсер;
-  // средний эталон выше 7 тоже возможен в таких режимах.
+  // П27HK-YH05: кап фрагов боя 14 (режимы с возрождением), как парсер; средний эталон выше 7 тоже возможен в таких режимах.
   if (frags != null && frags <= 14 && expFrags != null && expFrags > 0 && expFrags <= 14)
     out.frags = +(frags - expFrags).toFixed(2) || 0; // DA09-230: не -0
   const xp = strictNumLoose(b.xp);

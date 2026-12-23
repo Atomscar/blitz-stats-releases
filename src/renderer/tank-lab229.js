@@ -61,7 +61,7 @@
     if (typeof v !== 'string') return null;
     const clean = [
       ...v.replace(/<[!]--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][^>]*>?|<![^>]*>?/g, ' '),
-    ] /*DH1814D16-ZGH02 только тегоподобное*/
+    ] /* DH1814D16-ZGH02 только тегоподобное */
       .filter((ch) => !/\p{Cf}/u.test(ch))
       .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? ' ' : ch))
       .join('')
@@ -95,7 +95,7 @@
     // II08/10-230: положительная сумма не округляется в ложный 0.
     return r === 0 && v !== 0 ? Number(v.toPrecision(3)) : r;
   }
-  // DH1644-KW06: имя отдаётся как есть, экранирует потребитель (escHtml в UI). ПBC4-230: проценты модификаторов ограничены в модуле, а не только атрибутом input: -150% давало HP -500, +1e9% — скорость 500 млн км/ч. Нижняя граница -90 (не -100): ноль/минус у HP и перезарядки невозможны.
+  // DH1644-KW06: имя отдаётся как есть, экранирует потребитель (escHtml в UI).…
   function clampPct(v) {
     const n = num(v);
     return n == null ? 0 : Math.max(-90, Math.min(100, n));
@@ -135,8 +135,7 @@
   function gunCode(v) {
     return typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v;
   }
-  // DH2349D16-ZKP08: перезарядка — факт только обычного орудия;
-  // барабан/дозарядка и заданный битый код типа (9) — «—», как WM14.
+  // DH2349D16-ZKP08: перезарядка — факт только обычного орудия; барабан/дозарядка и заданный битый код типа (9) — «—», как WM14.
   function reloadBlocked(spec) {
     const g = spec ? gunCode(safeGet(spec, 9)) : null;
     return g != null && g !== 0;
@@ -226,9 +225,7 @@
             : baseRaw; // WM14
       const pct = clampPct(safeGet(m, f.key));
       const rawValue = base == null ? null : base * (1 + pct / 100);
-      // DH2349D16-ZKP07: результат сборки не выходит за физические
-      // капы ТТХ (HP 20000, скорость 240, перезарядка 0,1 — не факт);
-      // дельта и процент — фактические после капа.
+      // DH2349D16-ZKP07: результат сборки не выходит за физические капы ТТХ (HP 20000, скорость 240, перезарядка 0,1 — не факт); дельта и процент — фактические после капа.
       const cap = SPEC_CAPS[f.key];
       const value =
         rawValue != null && Number.isFinite(rawValue) && cap
@@ -242,8 +239,7 @@
     const dmg = rows.find((r) => r.key === 'damage');
     const rel = rows.find((r) => r.key === 'reload');
     const dpm = rows.find((r) => r.key === 'dpm');
-    // П26EL-VC10 + П27GX-YA04: прямой процент ДПМ — поверх согласованного пересчёта, не вместо;
-    // тип орудия неизвестен при изменённых уроне/перезарядке — ДПМ честно null, не база.
+    // П26EL-VC10 + П27GX-YA04: прямой процент ДПМ — поверх согласованного пересчёта, не вместо; тип орудия неизвестен при изменённых уроне/перезарядке — ДПМ честно null, не база.
     const directPct = dpm
       ? clampPct(safeGet(m, 'dpm'))
       : 0; /* DH2349D16-ZKP07 прямой процент ДПМ — входной, не после капа */
@@ -260,9 +256,7 @@
       dpm.deltaPct = null;
       // biome-ignore format: компактно (лимит строк модуля)
     } else if (dpm && dmg && rel && (rel.deltaPct || dmg.deltaPct)) {
-      // П28OB28DH-OB01: барабан/дозарядка и неполная строка обычного
-      // орудия — ДПМ масштабируется процентами урона/перезарядки от
-      // известной базы, а не показывается прежним с дельтой 0.
+      // П28OB28DH-OB01: барабан/дозарядка и неполная строка обычного орудия — ДПМ масштабируется процентами урона/перезарядки от известной базы, а не показывается прежним с дельтой 0.
       dpm.value =
         dpmGivenRaw != null && dpm.base == null
           ? null /* DH2349D16-ZKP07 несходящаяся строка: ДПМ честно «—» */
@@ -327,16 +321,14 @@
     if (pen == null || pen <= 0 || armor == null || armor < 0) return null;
     // HZ08: угол задан, но не число — шанс неизвестен, не 100%.
     if (angleDeg != null && angle == null) return null;
-    // II30-230: |угол|>=90 невозможен, как в effectiveArmor — null,
-    // а не «рикошет» при 100°/720°.
+    // II30-230: |угол|>=90 невозможен, как в effectiveArmor — null, а не «рикошет» при 100°/720°.
     if (angle != null && Math.abs(angle) >= 90) return null;
     // FO06-230: брони нет (0 мм) — пробитие гарантировано, рикошета нет.
     // biome-ignore format: компактно (лимит 600 строк модуля)
     if (armor === 0) return { chancePct: 100, ricochet: false, note: 'Брони нет (0 мм): пробитие гарантировано по модели.' };
     // biome-ignore format: компактно (лимит 600 строк модуля)
     if (angle != null && Math.abs(angle) >= 70) return { chancePct: 0, ricochet: true, note: 'Угол >= 70°: по модели ББ без нормализации — рикошет (оценка). Реальный рикошет и нормализация зависят от типа снаряда: подкалиберный, кумулятивный (HEAT) и ОФ ведут себя иначе.' };
-    // GU10-230: через отношение armor/pen — pen*1.25 переполнялся в
-    // Infinity и шанс становился NaN на астрономических входах.
+    // GU10-230: через отношение armor/pen — pen*1.25 переполнялся в Infinity и шанс становился NaN на астрономических входах.
     const ratio = armor / pen;
     const chance = ratio <= 0.75 ? 1 : ratio >= 1.25 ? 0 : (1.25 - ratio) / 0.5;
     // II07-230: 99,98% не округляется в ложные 100 (и >0 — не в 0).
@@ -362,8 +354,7 @@
       }
       const out = isArr ? [] : {};
       map.set(v, out);
-      // П28ML28-ML11: Proxy с бросающим ownKeys — копия по известным
-      // плитам брони через safeGet, а не throw всей схемы.
+      // П28ML28-ML11: Proxy с бросающим ownKeys — копия по известным плитам брони через safeGet, а не throw всей схемы.
       let keys;
       try {
         keys = Object.keys(v);
@@ -396,9 +387,7 @@
   }
   // Ранги ТТХ среди танков того же уровня: ранг и перцентиль (лучше X%).
   function specRanks(specs, tankId) {
-    // П28ML28-ML04: сам танк — только канонический положительный
-    // safe-integer id, как пиры PV01 и сравнение танков: 0/abc/-5/
-    // дробный/огромный id ранга «1 из 1» не получает.
+    // П28ML28-ML04: сам танк — только канонический положительный safe-integer id, как пиры PV01 и сравнение танков: 0/abc/-5/ дробный/огромный id ранга «1 из 1» не получает.
     const canonKey = (k) => {
       /* DH2206D16-ZJK01 */
       const n = canonTankIdNum(k);
@@ -420,8 +409,7 @@
       tierRaw != null && Number.isInteger(tierRaw) && tierRaw >= 1 && tierRaw <= 11
         ? tierRaw
         : null;
-    // DH2144-U: уровень вне 1..11 — рангов нет совсем (null), а не
-    // «ранг 1 из 1» у невозможного танка.
+    // DH2144-U: уровень вне 1..11 — рангов нет совсем (null), а не «ранг 1 из 1» у невозможного танка.
     if (tier == null) return null;
     // DH1609-JZ09: ключи 49 и «049» — один танк: пир не удваивается канонизацией id (как DH2144-U в остальных местах). П25BN-NR01: пир по каноническому id ровно один, а сам танк входит
     // в пиров своей строкой при любой форме ключа ('049'/'49'): ранг не больше total, перцентиль в 0..100. Огромный ключ не сливается через Number в чужой id.
@@ -434,9 +422,7 @@
     }
     for (const k of tankKeys) {
       const canon = canonKey(k);
-      // DH2219-PV01: пир только по каноническому положительному целому id:
-      // ключи abc/0/-5 с валидной строкой ТТХ фантомных пиров не создают.
-      // П29QB29DH2106-QB07: пир только safe-integer; конфликт алиасов — пир неизвестен.
+      // DH2219-PV01: пир только по каноническому положительному целому id: ключи abc/0/-5 с валидной строкой ТТХ фантомных пиров не создают. П29QB29DH2106-QB07: пир только safe-integer; конфликт алиасов — пир неизвестен.
       if (!/^\d+$/.test(canon) || canon === '0' || !Number.isSafeInteger(Number(canon))) continue;
       const peerRow = safeGet(tanks, k);
       if (!peerByCanon.has(canon)) peerByCanon.set(canon, peerRow);
@@ -481,8 +467,7 @@
       const better = vals.filter((v) => (f.better === 'low' ? v < mine : v > mine)).length;
       const worse = vals.filter((v) => (f.better === 'low' ? v > mine : v < mine)).length;
       const ties = vals.length - better - worse; // включая себя
-      // Единственный танк уровня: «лучше 0%» — ложь, перцентиль неизвестен.
-      // ПEY4-230 (EY09): знаменатель без себя, ничьи — половина: лучший из 2 — 100%, не 50%.
+      // Единственный танк уровня: «лучше 0%» — ложь, перцентиль неизвестен. ПEY4-230 (EY09): знаменатель без себя, ничьи — половина: лучший из 2 — 100%, не 50%.
       // biome-ignore format: компактно (лимит 600 строк модуля)
       return { key: f.key, label: f.label, unit: f.unit, value: mine, rank: better + 1, total: vals.length, percentile: vals.length > 1 ? Math.min(better > 0 ? 99 : 100, Math.max(worse + (ties - 1) / 2 > 0 ? 1 : 0, Math.round(((worse + (ties - 1) / 2) / (vals.length - 1)) * 100))) : null /* DH2349D16-ZKP06 ранг 2 не печатается перцентилем 100, не лучший — не 0 */ };
     });
@@ -491,12 +476,10 @@
   }
   // Сравнение до 8 танков по базовым ТТХ; best — индексы лучших (ничья = несколько).
   function compareMany(specs, ids, names) {
-    // CQ17 + II03/04-230: 1 и '1' — один танк; невалидные id
-    // (null/Symbol/объект/true/NaN) не занимают 8 слотов сравнения.
+    // CQ17 + II03/04-230: 1 и '1' — один танк; невалидные id (null/Symbol/объект/true/NaN) не занимают 8 слотов сравнения.
     const seenIds = new Set();
     const unique = [];
-    // DH1609-JZ08: паритет tank-compare — усечение сверх восьми,
-    // невалидные id и дубли называются числом, а не теряются молча.
+    // DH1609-JZ08: паритет tank-compare — усечение сверх восьми, невалидные id и дубли называются числом, а не теряются молча.
     let invalid = 0;
     let duplicates = 0;
     let idsLen = 0;
@@ -509,9 +492,7 @@
     if (idsLen > 0)
       for (let i = 0; i < Math.min(idsLen, 100000); i++) {
         const raw = safeGet(ids, i);
-        // П25BN-NR02: как tank-compare — только положительный safe
-        // integer в канонической записи; огромный id dropped (invalid),
-        // не сливается в 1e+21 и не становится именем танка.
+        // П25BN-NR02: как tank-compare — только положительный safe integer в канонической записи; огромный id dropped (invalid), не сливается в 1e+21 и не становится именем танка.
         const id = canonTankIdNum(raw); /* DH2206D16-ZJK01 канон id сравнения как ТТХ */
         if (id == null) {
           invalid++;
@@ -542,8 +523,7 @@
             (x) => x !== undefined,
           ); /* DH2034D16-ZIJ01 алиас ключа имени как tankName, конфликт — fallback */
         const v = nameVals.length && nameVals.every((x) => x === nameVals[0]) ? nameVals[0] : null;
-        // П25CG-PB07 + П28ML28-ML05: имя чистится как tankName;
-        // пробелы/невидимки — безымянный танк, подпись по id.
+        // П25CG-PB07 + П28ML28-ML05: имя чистится как tankName; пробелы/невидимки — безымянный танк, подпись по id.
         name = cleanTankName(v);
       }
       const label = 'Танк ' + id;
@@ -559,11 +539,9 @@
           const g = t.spec ? gunCode(safeGet(t.spec, 9)) : null;
           return g === 0 ? 'Обычное' : g === 1 ? 'Барабан' : g === 2 ? 'Дозарядка' : null;
         }
-        // П28OB28DH-OB04: сырое значение в specVal — форма строки
-        // ('1e3') не теряется через num() до строгой проверки.
+        // П28OB28DH-OB04: сырое значение в specVal — форма строки ('1e3') не теряется через num() до строгой проверки.
         const v = t.spec ? safeGet(t.spec, f.idx) : null;
-        // DH1119D16-ZBQ06: tier ТТХ 1..15 целое (справочник до XV),
-        // иначе «—»; остальные ТТХ — в физических капах, как tank-compare.
+        // DH1119D16-ZBQ06: tier ТТХ 1..15 целое (справочник до XV), иначе «—»; остальные ТТХ — в физических капах, как tank-compare.
         if (f.key === 'tier') return specTier(safeGet(t.spec, 10));
         const sv = specVal(f.key, v);
         return f.key === 'reload' && reloadBlocked(t.spec)
@@ -575,9 +553,7 @@
       let best = [];
       if (f.better) {
         const known = values.filter((v) => v != null);
-        // DH2144-U: «лучший» только когда известны ВСЕ значения и
-        // танков минимум два: один известный без соперника и танк
-        // без ТТХ best не получают (как tank-compare DF27/JD15).
+        // DH2144-U: «лучший» только когда известны ВСЕ значения и танков минимум два: один известный без соперника и танк без ТТХ best не получают (как tank-compare DF27/JD15).
         if (known.length >= 2 && known.length === tanks.length) {
           const target = f.better === 'low' ? Math.min(...known) : Math.max(...known);
           best = values.map((v, i) => (v === target ? i : -1)).filter((i) => i >= 0);
@@ -585,16 +561,13 @@
       }
       return { key: f.key, label: f.label, unit: f.unit, values, best };
     });
-    // DH1609-JZ08: hasSpecs — хотя бы одно валидное поле паспорта,
-    // строка из одних null (уровень 99, тип орудия 9) — нет ТТХ.
+    // DH1609-JZ08: hasSpecs — хотя бы одно валидное поле паспорта, строка из одних null (уровень 99, тип орудия 9) — нет ТТХ.
     // biome-ignore format: компактно (лимит 600 строк модуля)
     const hasSpecsOf = (t) => !!t.spec && (FIELDS.some((f) => (f.key === 'reload' && reloadBlocked(t.spec) ? false : f.key === 'dpm' ? dpmConsistentLab(t.spec, specVal(f.key, safeGet(t.spec, f.idx))) != null : specVal(f.key, safeGet(t.spec, f.idx)) != null)) /* DH2349D16-ZKP08 */ || (specTier(safeGet(t.spec, 10)) != null) || [0, 1, 2].includes(gunCode(safeGet(t.spec, 9)))); // WM06
     // biome-ignore format: компактно (лимит 600 строк модуля)
     return { tanks: tanks.map((t) => ({ id: t.id, name: t.name, hasSpecs: hasSpecsOf(t) })), rows, truncated: unique.length > list.length, truncatedCount: unique.length - list.length, omitted: unique.length - list.length, dropped: invalid + duplicates, duplicates, inputCapped, note: 'Базовые ТТХ из файлов игры, без экипажа и оборудования. Нет данных — «—», не ноль.' };
   }
-  // Контейнеры/розыгрыши: шанс вводит пользователь (официальный не выдумываем).
-  // Гарантия — hard pity: счётчик сбрасывается при выпадении, на
-  // guaranteedEvery-й попытке без выпадений предмет гарантирован.
+  // Контейнеры/розыгрыши: шанс вводит пользователь (официальный не выдумываем). Гарантия — hard pity: счётчик сбрасывается при выпадении, на guaranteedEvery-й попытке без выпадений предмет гарантирован.
   function containerCalc(input) {
     // II17-230: снимок полей через safeGet — бросающий getter не throw.
     const i = input && typeof input === 'object' ? input : {};
@@ -603,8 +576,7 @@
     if (priceRaw != null && priceRaw !== '' && price == null) return null; // П29QB29DH2106-QB09
     // Количество целое: 10.9 не режется молча до 10 — честный отказ (null).
     const count = num(safeGet(i, 'count'));
-    // ПCX5-230: chance — алиас chancePct (проценты); при chance=0
-    // ожидание честно даёт hard-pity, а не null.
+    // ПCX5-230: chance — алиас chancePct (проценты); при chance=0 ожидание честно даёт hard-pity, а не null.
     const chanceRaw = safeGet(i, 'chancePct');
     const chancePct = num(chanceRaw != null && chanceRaw !== '' ? chanceRaw : safeGet(i, 'chance'));
     const guaranteedIn = safeGet(i, 'guaranteedEvery');
@@ -635,12 +607,10 @@
           dist = next;
         }
       } else if (p === 0) {
-        // II05-230: при p=0 успехи — только pity: ровно floor(count/G),
-        // аппроксимация count/G выдумывала 0,003 при count<G.
+        // II05-230: при p=0 успехи — только pity: ровно floor(count/G), аппроксимация count/G выдумывала 0,003 при count<G.
         expected = guaranteed;
       } else {
-        // Большая выборка: ожидание по средней длине цикла усечённой
-        // геометрии E[L]=(1-q^G)/p.
+        // Большая выборка: ожидание по средней длине цикла усечённой геометрии E[L]=(1-q^G)/p.
         const cycle = (1 - q ** guaranteedEvery) / p;
         expected = count / cycle;
       }
@@ -651,14 +621,11 @@
     }
     // II09-230: деньги через money() — 0,1*3 = 0,3, не 0,3000…04.
     const totalCost = price != null && price >= 0 ? money(price * count) : null;
-    // FO06-230: переполнение (цена 1e308 x 1e9) — честный отказ, не
-    // Infinity, который JSON покажет как null при живом расчёте.
-    // GU09-230: costPerExpected тоже переполняется (1e308 / 1e-5).
+    // FO06-230: переполнение (цена 1e308 x 1e9) — честный отказ, не Infinity, который JSON покажет как null при живом расчёте. GU09-230: costPerExpected тоже переполняется (1e308 / 1e-5).
     const costPerExpected = totalCost != null && expected > 0 ? money(totalCost / expected) : null;
     // biome-ignore format: компактно (лимит 600 строк модуля)
     if ((price != null && price >= 0 && !Number.isFinite(totalCost)) || !Number.isFinite(expected) || !Number.isFinite(guaranteed) || (totalCost != null && expected > 0 && costPerExpected == null)) return null;
-    // Маленький шанс не округляется в 0%/0: если грубое округление даёт 0
-    // при ненулевом значении — 3 значащие цифры вместо нуля.
+    // Маленький шанс не округляется в 0%/0: если грубое округление даёт 0 при ненулевом значении — 3 значащие цифры вместо нуля.
     const roundKeep = (v, factor) => {
       const r = safeRound(v, factor); // HZ07: без Infinity из округления
       return r === 0 && v > 0 ? Number(v.toPrecision(3)) : r;
@@ -693,8 +660,7 @@
     const battlesRaw = safeGet(i, 'battlesPerDay');
     const battlesPerDay = num(battlesRaw);
     if (battlesRaw != null && battlesRaw !== '' && battlesPerDay == null) return null; // QB09
-    // П29PL29-PL04: капы как containerCalc — цена до 1e9, дни до 3650,
-    // бои в день целые до 10000; астрономические значения не факт.
+    // П29PL29-PL04: капы как containerCalc — цена до 1e9, дни до 3650, бои в день целые до 10000; астрономические значения не факт.
     if (
       price == null ||
       price < 0 ||
@@ -709,17 +675,14 @@
       return null;
     const denom = battlesPerDay && battlesPerDay > 0 ? days * battlesPerDay : null;
     const perBattle = denom ? money(price / denom) : null;
-    // GU09-230 + П25CG-PB08: переполнение знаменателя в Infinity даёт
-    // цену боя ровно 0 при положительной цене — честный отказ, как
-    // соседний калькулятор контейнеров, а не выдуманный ноль.
+    // GU09-230 + П25CG-PB08: переполнение знаменателя в Infinity даёт цену боя ровно 0 при положительной цене — честный отказ, как соседний калькулятор контейнеров, а не выдуманный ноль.
     if (battlesPerDay && battlesPerDay > 0 && (perBattle == null || !Number.isFinite(denom)))
       return null;
     if (price > 0 && perBattle === 0) return null;
     // biome-ignore format: компактно (лимит 600 строк модуля)
     return { price, days, perDay: money(price / days), perBattle, note: 'Цена за день/бой по вашим цифрам; выгода премиума зависит от ваших боёв и не гарантируется.' };
   }
-  // GU12-230: наружу — копии таблиц; мутация экспортированного пресета
-  // не меняет расчёт modsFromPresets для всех остальных.
+  // GU12-230: наружу — копии таблиц; мутация экспортированного пресета не меняет расчёт modsFromPresets для всех остальных.
   // biome-ignore format: компактно (лимит 600 строк модуля)
   const api = { applyBuild, modsFromPresets, effectiveArmor, penChance, armorScheme, specRanks, compareMany, containerCalc, subscriptionCalc };
   Object.defineProperties(api, {

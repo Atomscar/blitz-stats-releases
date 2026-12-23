@@ -1,9 +1,9 @@
-// main-core230.js — чистые функции main (распил порция 1): без Electron.
-// biome-ignore-all format: дословный вынос из main.js (formatter там выкл).
+// main-core230.js — чистые функции main, без Electron.
+// biome-ignore-all format: вынос из main.js (formatter там выкл).
 const { normalizeResult, looseBool } = require('./strict-num230.js'); // Ф38-A дедуп словаря исхода
 const fs = require('node:fs'); const path = require('node:path'); const { system32Dir } = require('./system-root232.js'); // П22SYS232 доверенный корень
 const noteSwallowedError = (e) => { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }; // ПBF16-230
-// AC7c: ник в имени файла экспорта — только безопасные символы.
+// AC7c: ник в имени файла — безопасные символы.
 function safeFilePart(v, fallback) {
   // ПBQ-GA08: как wiring-diag sanitizeFilePart — объект без toString не бросает, NFKC (COM\u00b9 -> COM1), суррогат на обрезке не режется, reserved Windows.
   const clean = (x) => {
@@ -48,7 +48,7 @@ function fmtPctLang(lang, v, digits) { // П23CK-HK06: digits валидируе
 function battlesWordLang(lang, n) { const l = normLangZLV0144(lang); return l === 'en' ? (n === 1 ? 'battle' : 'battles') : l === 'uk' ? plural(n, 'бій', 'бої', 'боїв') : plural(n, 'бой', 'боя', 'боёв'); }
 function winsWordLang(lang, n) { const l = normLangZLV0144(lang); return l === 'en' ? (n === 1 ? 'win' : 'wins') : l === 'uk' ? plural(n, 'перемога', 'перемоги', 'перемог') : plural(n, 'победа', 'победы', 'побед'); }
 
-// ---------- Medal icons (2.2.1, 1:1 с сайта web 2.1.9.4) ---------- Запасные иконки наград — настоящие картинки медалей из файлов игры. Цепочка показа: картинка WG из энциклопедии (normalizeAchImage переписывает её в локальный путь) -> локальная запасная (ACH_IMG_FALLBACK ниже) -> локальный SVG-силуэт медали. Сети здесь нет вообще (11 дек 2026, «всё наше, без внешних ссылок»). «Совместной победы» (jointVictory), «Мстителя» (avenger) и «Стычек» (medalSkirmish) нет ни в wg/, ни в wikia/ — для них собственные иконки Blitz Stats (achievements/own/).
+// ---------- Medal icons (2.2.1, 1:1 с сайта web 2.1.9.4) ---------- Запасные иконки наград — настоящие картинки медалей из файлов игры. Цепочка показа: картинка WG из энциклопедии (normalizeAchImage переписывает её в локальный путь) -> …
 function localAchPath(kind, file) {
   try {
     const p = path.join(__dirname, 'assets', 'offline', 'achievements', kind, file);
@@ -312,7 +312,7 @@ function gameDayShift(dateStr, days) {
   return String(d.getFullYear()).padStart(4, '0') + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 const { isStoreLike, assignStoreSafe, STORE_SCHEMA_VERSION, migrateStore, defaultWidgetRows } = require('./main-store230.js');
-// Wargaming API error -> clear Russian explanation. d.error is {field, message, code, value}; known codes are mapped, unknown ones are shown verbatim so the user (or support) sees the real reason. CAREFUL (fixed in 2.1.7): Wargaming reuses code 407 for SEVERAL different errors — INVALID_APPLICATION_ID *and* REQUEST_LIMIT_EXCEEDED (and ACCOUNT_ID_LIST_LIMIT_EXCEEDED) all come back as code 407. The code alone NEVER proves a bad key; only the message (or field) does. The old code checked `code === '407'` first, so every rate-limit error was reported as "key invalid" — while the main stats (account/info, requested a moment earlier with the SAME key) loaded fine. The old limit branch below it was dead code: execution never reached it. Rule: message first (limit, then invalid key), code only as a fallback for messages we do not recognise — and those are shown verbatim, never relabelled as a key problem.
+// Wargaming API error -> clear Russian explanation. d.error is {field, message, code, value}…
 function wgApiErrorMessage(d, what) {
   // ПDX29-wgapi: error бывает строкой, message — в нижнем регистре.
   const rawErr = d?.error;
@@ -326,6 +326,7 @@ function wgApiErrorMessage(d, what) {
   if (msg === 'INVALID_ACCESS_TOKEN' || /ACCESS_TOKEN/.test(msg)) return 'Токен входа Wargaming недействителен — проверьте ключ и войдите заново в настройках.';
   if (msg === 'ACCOUNT_ID_LIST_LIMIT_EXCEEDED') return 'Слишком длинный список аккаунтов в запросе — список нужно сократить.';
   if (msg === 'INVALID_APPLICATION_ID' || (code === '407' && field === 'application_id')) return 'Ключ Wargaming API неверный или отозван — проверьте ключ — поле ключа на экране входа (в «Варианте 2») и в настройках; сам ключ — в кабинете разработчика Wargaming.';
+  if (msg === 'INVALID_LANGUAGE' || (code === '407' && field === 'language')) return 'Wargaming API отклонило язык запроса приложения (INVALID_LANGUAGE) — ключ и интернет ни при чём, обновите приложение; ключ заново вводить не нужно.'; // П23WG234
   if (msg === 'INVALID_SEARCH' || msg === 'SEARCH_NOT_SPECIFIED' || msg === 'INVALID_SEARCH_STRING') return 'Недопустимый запрос поиска: в нике и теге клана допустимы латиница, цифры и подчёркивание.'; // DH0804-BI12
   // П23BO-FX03: 402 трактуется по message/field — «аккаунт не найден» только для account_id, не для клана/лимита.
   if (msg === 'INVALID_ACCOUNT_ID' || (code === '402' && field === 'account_id')) return 'Аккаунт не найден в Wargaming API — выберите аккаунт заново через поиск по нику.';
@@ -409,11 +410,11 @@ const WG_RATE_LIMIT_DELAYS_MS = [2000, 8000, 30000]; // п.281: только д�
 // 2.2.6 (D-M1, R-WG-02): джиттер ±30% — повторы не бьют в WG синхронно (толпа клиентов после сбоя иначе ложится на API одной волной).
 function jitteredDelay(ms) { const baseZJI = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.min(ms, 300000) : 1000; return Math.max(100, Math.round(baseZJI * (0.7 + Math.random() * 0.6))); } /* DH2159D16-ZJI01 NaN/Infinity/мусор — конечный бэкофф, не переполнение setTimeout в 1 мс */
 // П23U-BG03: replaySeenSig защищён — прунится по папкам LRU в a12-main, не целиком. DH0514-AV3: неизвестное огромное поле верхнего уровня — в карантин по имени; защищённые/известные секции не трогаем никогда.
-const STORE_PROTECTED_KEYS = new Set(['settings', 'license', 'wgAuth', 'snapshots', 'tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'battleHistory', 'replayArchive', 'replayFeed', 'replayQuarantine', 'topTanks', 'session', 'sessionBattles', 'sessionArchive', 'seasonArchive', 'account', 'career', 'achievements', 'achMeta', 'achSections', 'goals', 'watchlist', 'celebrated', 'masteryByTank', 'dailyGoals', 'dailyBase', 'tracking', 'recentNicks', 'preliminaryBattles', 'expectedSamples', 'encycloInfo', 'averagesCache', 'averagesMeta', 'clanStats', 'medalsFull', 'aiCoach', 'wgFieldWatch', 'replayStreamSources', 'replaySeenSig', 'crashDumpsSentAt', 'careerFloorByAccount', 'unknownFieldsQuarantined', 'storeLoadWarnings', 'channelSeen232']); /* DH0026D17-ZLA01 */
+const STORE_PROTECTED_KEYS = new Set(['settings', 'license', 'wgAuth', 'snapshots', 'tankSnapshots', 'masterySnapshots', 'snapshotsByAccount', 'userSectionsByAccount', 'historySectionsByAccount', 'battleHistory', 'replayArchive', 'replayFeed', 'replayQuarantine', 'topTanks', 'session', 'sessionBattles', 'sessionArchive', 'seasonArchive', 'account', 'career', 'achievements', 'achMeta', 'achSections', 'goals', 'watchlist', 'celebrated', 'masteryByTank', 'dailyGoals', 'dailyBase', 'tracking', 'recentNicks', 'preliminaryBattles', 'expectedSamples', 'encycloInfo', 'averagesCache', 'averagesMeta', 'clanStats', 'medalsFull', 'aiCoach', 'wgFieldWatch', 'replayStreamSources', 'replaySeenSig', 'crashDumpsSentAt', 'careerFloorByAccount', 'unknownFieldsQuarantined', 'storeLoadWarnings', 'channelSeen232']); /* DH0026D17-ZLA01 */
 function pruneUnknownStoreFields(store) {
   if (!store || typeof store !== 'object') return [];
   const dropped = [];
-  const CAPS = { settings: 524288, session: 524288, account: 262144, career: 1048576, dailyBase: 65536, dailyGoals: 16384, wgAuth: 131072, license: 131072, tracking: 2097152, goals: 262144, celebrated: 131072, masteryByTank: 524288, achMeta: 2097152, achievements: 1048576, achSections: 131072, encycloInfo: 65536, clanStats: 524288, medalsFull: 1048576, aiCoach: 262144, averagesMeta: 65536, averagesCache: 2097152, watchlist: 65536, recentNicks: 65536, sessionBattles: 524288, topTanks: 1048576, wgFieldWatch: 524288, replayStreamSources: 524288, crashDumpsSentAt: 65536, snapshots: 1048576, battleHistory: 2097152, replayFeed: 1048576, sessionArchive: 1048576, seasonArchive: 1048576, replayArchive: 1048576, replayQuarantine: 524288, tankSnapshots: 2097152, masterySnapshots: 1048576, snapshotsByAccount: 2097152, serverSnapshots: 2097152, preliminaryBattles: 524288, expectedSamples: 524288, careerFloorByAccount: 524288 }; /* DH0026D17-ZLA01 */ // П23BU-GL06 + П28MN28-MN04
+  const CAPS = { settings: 524288, session: 524288, account: 262144, career: 1048576, dailyBase: 65536, dailyGoals: 16384, wgAuth: 131072, license: 131072, tracking: 2097152, goals: 262144, celebrated: 131072, masteryByTank: 524288, achMeta: 2097152, achievements: 1048576, achSections: 131072, encycloInfo: 65536, clanStats: 524288, medalsFull: 1048576, aiCoach: 262144, averagesMeta: 65536, averagesCache: 2097152, watchlist: 65536, recentNicks: 65536, sessionBattles: 524288, topTanks: 1048576, wgFieldWatch: 524288, replayStreamSources: 524288, crashDumpsSentAt: 65536, snapshots: 1048576, battleHistory: 2097152, replayFeed: 1048576, sessionArchive: 1048576, seasonArchive: 1048576, replayArchive: 1048576, replayQuarantine: 524288, tankSnapshots: 2097152, masterySnapshots: 1048576, snapshotsByAccount: 2097152, userSectionsByAccount: 2097152, historySectionsByAccount: 4194304, /* П23HS232 */ serverSnapshots: 2097152, preliminaryBattles: 524288, expectedSamples: 524288, careerFloorByAccount: 524288 }; /* DH0026D17-ZLA01 */ // П23BU-GL06 + П28MN28-MN04
   for (const k of Object.keys(store)) {
     const cap = CAPS[k] || (STORE_PROTECTED_KEYS.has(k) ? Infinity : 1024 * 1024); if (cap === Infinity) continue;
     let size = 0;

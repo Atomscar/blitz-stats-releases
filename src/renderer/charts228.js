@@ -35,9 +35,7 @@
   function valueLabel(p, metric) {
     return metric === 'avgDamage' ? fmtInt(p.value) : fmtPct(p.value);
   }
-  // U14-230: точки layoutSeries уже прошли validDate в
-  // normalizePoints — подпись режется из строки без перепроверки.
-  // П26DM-230 SD0146-SD01: быстрый путь подписей следует локали, как fmtDate ядра.
+  // U14-230: точки layoutSeries уже прошли validDate в normalizePoints — подпись режется из строки без перепроверки. П26DM-230 SD0146-SD01: быстрый путь подписей следует локали, как fmtDate ядра.
   function fmtDateFast(s) {
     return fmtDate(s);
   }
@@ -45,10 +43,7 @@
     return fmtDateFull(s);
   }
   function dateLabel(p, withYear) {
-    // AR1-230: интервал снимков подписан датами снимков (startDate –
-    // endDate), а не одним днём конца интервала. DH0909-DE05: ряд
-    // через разные годы — подписи с годом (ДД.ММ.ГГ), иначе две
-    // одинаковые «08.12» неразличимы.
+    // AR1-230: интервал снимков подписан датами снимков (startDate – endDate), а не одним днём конца интервала. DH0909-DE05: ряд через разные годы — подписи с годом (ДД.ММ.ГГ), иначе две одинаковые «08.12» неразличимы.
     // biome-ignore format: компактно
     const fd = withYear ? (s) => fmtDate(s) + (fmtDate(s).includes('/') ? '/' : '.') + s.slice(2, 4) : fmtDateFast; // П26DM-230 SD0146-SD01
     return p.spanDays > 1 ? fd(p.startDate || p.date) + '–' + fd(p.endDate) : fd(p.date);
@@ -61,8 +56,7 @@
           fmtDateFullFast(p.endDate) +
           ' (бои между снимками)'
         : fmtDateFullFast(p.date);
-    // DH0909-DE10: бои сгруппированы как везде; неизвестные винрейт
-    // и урон названы «—» симметрично, а не молчат.
+    // DH0909-DE10: бои сгруппированы как везде; неизвестные винрейт и урон названы «—» симметрично, а не молчат.
     // biome-ignore format: компактно (ratchet ≤600); П28KW28-KY08 значение известной половины — со знаменателем, иначе «60% при 100 боях» читается как 60 побед из ста
     const parts = [when + ': ' + fmtInt(p.battles) + ' ' + plural(p.battles, 'бой', 'боя', 'боёв')], denTxt = (den) => (den > 0 && den < p.battles ? ' (по ' + fmtInt(den) + ' ' + plural(den, 'бою', 'боям', 'боям') + ' из ' + fmtInt(p.battles) + ')' : '');
     // biome-ignore format: компактно (ratchet ≤600)
@@ -70,8 +64,7 @@
     return parts.join(' · ');
   }
 
-  // HTML графика по дням. opts: {metric, title, snapshots, animate};
-  // animate — одноразовая отрисовка линии (решает вызывающий по sig).
+  // HTML графика по дням. opts: {metric, title, snapshots, animate}; animate — одноразовая отрисовка линии (решает вызывающий по sig).
   function seriesChartHtml(days, opts) {
     // П28MT28DH-MT07: снимок opts по полям (бросающий геттер не роняет), заголовок — только строка (Symbol не склеивается с ': ').
     const o = {};
@@ -117,10 +110,7 @@
     const paths = lay.segments
       .filter((seg) => seg.length >= 2)
       .map((seg) => {
-        // DH-K5: путь длинного ряда прореживается до ~500 точек
-        // (первая/последняя целы), HTML не растёт с историей.
-        // П27FX-WJ01: прореживание корзинами min/max — пик/провал
-        // длинного ряда не теряется stride-выборкой (класс KC08/KC09).
+        // DH-K5: путь длинного ряда прореживается до ~500 точек (первая/последняя целы), HTML не растёт с историей. П27FX-WJ01: прореживание корзинами min/max — пик/провал длинного ряда не теряется stride-выборкой (класс KC08/KC09).
         const stride = seg.length > 500 ? Math.ceil(seg.length / 500) : 1;
         const keepIdx = new Set();
         if (stride === 1)
@@ -149,15 +139,9 @@
         return `<path class="${lineCls}" pathLength="1" d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
       })
       .join('');
-    // ПU14-230: линия идёт по всем точкам, а кружки с title на
-    // длинной серии прореживаются (~100): 400 title раздували HTML
-    // и время рендера, читаемости не добавляя.
+    // ПU14-230: линия идёт по всем точкам, а кружки с title на длинной серии прореживаются (~100): 400 title раздували HTML и время рендера, читаемости не добавляя.
     const dotStep = pts.length > 120 ? Math.ceil(pts.length / 100) : 1;
-    // П24BB-MG04: одна остановка Tab на график (контейнер chart-box),
-    // точки — tabindex=-1, стрелки/Home/End двигают выбор между ними
-    // (обработчик в index.html обоих деревьев), а не 93 остановки.
-    // П26EM-VE04: выбранная точка переживает перерисовку (roving Tab-остановка).
-    // П27FX-WJ01: экстремумы ряда рисуются кружками всегда.
+    // П24BB-MG04: одна остановка Tab на график (контейнер chart-box), точки — tabindex=-1, стрелки/Home/End двигают выбор между ними (обработчик в index.html обоих деревьев), а не 93 остановки. П26EM-VE04: выбранная точка переживает перерисовку (roving Tab-остановка). П27FX-WJ01: экстремумы ряда рисуются кружками всегда.
     const drawnIdx = new Set(
       pts.map((_pt, i) => i).filter((i) => i % dotStep === 0 || i === pts.length - 1),
     );
@@ -170,8 +154,7 @@
     drawnIdx.add(pts.indexOf(mnPt));
     drawnIdx.add(pts.indexOf(mxPt));
     const drawnPts = pts.filter((_pt, i) => drawnIdx.has(i));
-    // ПDA0926-XM11: выбор точки скоупится аккаунтом; нескоупленный
-    // (строка прежнего формата) и чужой аккаунт не подсвечиваются.
+    // ПDA0926-XM11: выбор точки скоупится аккаунтом; нескоупленный (строка прежнего формата) и чужой аккаунт не подсвечиваются.
     const selRawXM =
       typeof globalThis !== 'undefined' && globalThis.__bsChartSel
         ? globalThis.__bsChartSel[metric]
@@ -180,8 +163,7 @@
       selRawXM && typeof selRawXM === 'object' && o.accountKey && selRawXM.account === o.accountKey
         ? selRawXM.day
         : null;
-    // П27HS-YM07: точки — tabindex=-1, единственная Tab-остановка
-    // графика — контейнер chart-box; подсветка лишь своей даты.
+    // П27HS-YM07: точки — tabindex=-1, единственная Tab-остановка графика — контейнер chart-box; подсветка лишь своей даты.
     const dots = drawnPts
       .map(
         (pt) =>
@@ -190,10 +172,7 @@
       )
       .join('');
     const labelCand = pts.length <= 7 ? pts.map((_, i) => i) : [0, pts.length - 1];
-    // П30ZBD01/ZBD02: жадный отбор подписей по фактическим краям
-    // (левый край оставленной минус правый край кандидатной), а не по
-    // расстоянию центров: длинная подпись интервала и «100,00%» шире
-    // прежних порогов 38/46px и налезали на соседнюю.
+    // П30ZBD01/ZBD02: жадный отбор подписей по фактическим краям (левый край оставленной минус правый край кандидатной), а не по расстоянию центров: длинная подпись интервала и «100,00%» шире прежних порогов 38/46px и налезали на соседнюю.
     const labelEdges = (i, lab, charW, halfPerChar) => {
       const anchor =
         pts.length > 1 && i === 0
@@ -248,8 +227,7 @@
       pts.length > 14 ? 4 : pts.length > 9 ? 3 : pts.length > 6 ? 2 : 1,
       Math.ceil(pts.length / 20),
     );
-    // AR15-230: подписи дат не налезают — жадно от последней влево,
-    // сосед ближе 38px подавляется (скученная дата у края).
+    // AR15-230: подписи дат не налезают — жадно от последней влево, сосед ближе 38px подавляется (скученная дата у края).
     // biome-ignore format: компактно
     const withYear = String(pts[0].startDate || pts[0].date).slice(0, 4) !== String(pts[pts.length - 1].endDate || pts[pts.length - 1].date).slice(0, 4);
     const labelKeep = new Set();
@@ -280,8 +258,7 @@
         return `<text x="${lxRD.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-size="11" fill="var(--chart-lab,#a9b8c9)">${esc(labRD)}</text>`; /* П29RD29-RD08 подпись целиком внутри viewBox */
       })
       .join('');
-    // ПГРАФ229: aria на 365 точках была 5863 символа — кап: первая,
-    // последняя, min, max и число точек.
+    // ПГРАФ229: aria на 365 точках была 5863 символа — кап: первая, последняя, min, max и число точек.
     const summary =
       pts.length <= 12
         ? pts.map((pt) => dateLabel(pt, withYear) + ' — ' + valueLabel(pt, metric)).join(', ')
@@ -310,9 +287,7 @@
       grid +
       axis +
       paths +
-      // ПГРАФ229: бенчмарк 50% пунктиром, когда он внутри оси.
-      // DH0909-DE09: поверх линии данных — плоские ровно 50% не
-      // прячут пунктир, о котором говорит подпись под графиком.
+      // ПГРАФ229: бенчмарк 50% пунктиром, когда он внутри оси. DH0909-DE09: поверх линии данных — плоские ровно 50% не прячут пунктир, о котором говорит подпись под графиком.
       (metric === 'winrate' && lay.domain && lay.domain.lo <= 50 && lay.domain.hi >= 50
         ? `<line x1="${lay.padLeft}" y1="${lay.yFor(50).toFixed(1)}" x2="${W - lay.padRight}" y2="${lay.yFor(50).toFixed(1)}" stroke="var(--chart-lab,#a9b8c9)" stroke-dasharray="5 4" opacity="0.7"><title>50% — средний уровень</title></line>`
         : '') +
@@ -337,9 +312,7 @@
         plural(pt.battles, 'бой', 'боя', 'боёв') +
         '. Линия появится со вторым днём.';
     } else if (pts.length === 2) {
-      // DH1046-FC02: подпись по фактическим сегментам.
-      // DH1544-JK07: точка-период — не «день»: подпись по покрытым дням.
-      // П27HI-ZB12 класс: покрытые дни явного интервала — по датам.
+      // DH1046-FC02: подпись по фактическим сегментам. DH1544-JK07: точка-период — не «день»: подпись по покрытым дням. П27HI-ZB12 класс: покрытые дни явного интервала — по датам.
       const coveredOf = (pt) =>
         pt.startDate && pt.endDate && pt.endDate >= pt.startDate
           ? dayOrdinal(pt.endDate) - dayOrdinal(pt.startDate) + 1
@@ -369,8 +342,7 @@
       // biome-ignore format: компактно (ratchet строк)
       note = (pts.some((pt) => pt.spanDays > 1) ? 'Точки — дни и периоды между снимками, когда были бои (' + fmtInt(pts.length) + ' ' + plural(pts.length, 'точка', 'точки', 'точек') + ', покрыто ' + fmtInt(coveredDays) + ' ' + plural(coveredDays + 0, 'день', 'дня', 'дней') : 'Точки — только дни, когда были бои (' + fmtInt(pts.length) + ' ' + plural(pts.length, 'день', 'дня', 'дней')) + (Number.isInteger(o.snapshots) && o.snapshots > 0 ? ', снимков: ' + fmtInt(o.snapshots) : '') /* П30XM05 группировка точек/дней/снимков */ + '). Наведите или нажмите на точку — бои и значения за день или период.'; /* ZO10 тап/клик тоже показывает значение */
     }
-    // DH1544-JK07: исключённые точки (перекрытие span, день без
-    // значения) названы в подписи, а не выпадают молча.
+    // DH1544-JK07: исключённые точки (перекрытие span, день без значения) названы в подписи, а не выпадают молча.
     const excludedPts = lay.allPoints.length - pts.length;
     if (excludedPts > 0) {
       // biome-ignore format: компактно (ratchet строк)
@@ -395,8 +367,7 @@
         fmtInt(Math.round(lay.domain.hi)) +
         ', а не от 0.';
     }
-    // П27HI-ZB09: причина разрыва названа по факту — неизвестное
-    // значение дня с боями не выдаётся за день без боёв/снимка.
+    // П27HI-ZB09: причина разрыва названа по факту — неизвестное значение дня с боями не выдаётся за день без боёв/снимка.
     if (lay.missingGaps > 0 && lay.unknownGaps > 0) {
       note +=
         ' Разрывы линии — дни без боёв или без снимка, а также дни с боями, но без известного значения: через них линия не рисуется, а не идёт через 0%.';
@@ -464,31 +435,35 @@
     // значение, кэш не отдаёт прежний HTML.
     // biome-ignore format: компактно (ratchet строк)
     const rawSig = (() => { let h = 2166136261; const rows = Array.isArray(days) ? days : []; const n = Math.min(rows.length || 0, 100000); const mix = (t) => { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); }; mix(String(Math.min(rows.length || 0, 100001)) + '|'); for (let i = 0; i < n; i++) { try { const d = rows[i]; mix([d?.date, d?.startDate, d?.endDate, d?.spanDays, d?.winsBattles, d?.winrateBattles, d?.damageBattles].map((v) => String(v).slice(0, 64)).join(':') + '|'); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); mix('bad-row|'); } } return 'r' + (h >>> 0).toString(36) + ':' + n; })(); // П28OE28-OE05: подпись капится хэшем, сырьё не строится строкой
-    // DH-K5: длинный ряд — компактный хэш-подпись, не строка на
-    // каждый день истории при каждом рендере.
-    // Фаза 38: подпись точки — одна на хэш- и строковую ветки;
-    // ''+v сохраняет прежнюю конкатенацию (undefined/null текстом).
-    const pointSig = (p) =>
-      [
-        p.date,
-        p.startDate,
-        p.spanDays,
-        p.battles,
-        p.value,
-        p.wins,
-        p.winrate,
-        p.avgDamage,
-        p.endDate,
-        p.winsBattles,
-        p.winrateBattles,
-        p.damageBattles,
-      ]
-        .map((v) => '' + v)
-        .join(':');
+    // DH-K5: длинный ряд — компактный хэш-подпись, не строка на каждый день истории при каждом рендере.
     if (pts.length > 1000) {
       let h = 2166136261;
       for (const p of pts) {
-        const s = pointSig(p) + '|';
+        const s =
+          p.date +
+          ':' +
+          p.startDate +
+          ':' +
+          p.spanDays +
+          ':' +
+          p.battles +
+          ':' +
+          p.value +
+          ':' +
+          p.wins +
+          ':' +
+          p.winrate +
+          ':' +
+          p.avgDamage +
+          ':' +
+          p.endDate +
+          ':' +
+          p.winsBattles +
+          ':' +
+          p.winrateBattles +
+          ':' +
+          p.damageBattles +
+          '|';
         for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
       }
       for (let i = 0; i < rawSig.length; i++) h = Math.imul(h ^ rawSig.charCodeAt(i), 16777619);
@@ -503,12 +478,41 @@
         pts[pts.length - 1].date
       );
     }
-    return pts.map(pointSig).join('|') + '#' + rawSig;
+    return (
+      pts
+        .map(
+          (p) =>
+            p.date +
+            ':' +
+            p.startDate +
+            ':' +
+            p.spanDays +
+            ':' +
+            p.battles +
+            ':' +
+            p.value +
+            ':' +
+            p.wins +
+            ':' +
+            p.winrate +
+            ':' +
+            p.avgDamage +
+            ':' +
+            p.endDate +
+            ':' +
+            p.winsBattles +
+            ':' +
+            p.winrateBattles +
+            ':' +
+            p.damageBattles,
+        )
+        .join('|') +
+      '#' +
+      rawSig
+    );
   }
 
-  // Спарклайн тренда за 7 дней из того же дневного ряда: точка дня —
-  // только если день покрыт точкой ряда целиком внутри окна; день
-  // без боёв — null и разрыв сегмента, не 0%.
+  // Спарклайн тренда за 7 дней из того же дневного ряда: точка дня — только если день покрыт точкой ряда целиком внутри окна; день без боёв — null и разрыв сегмента, не 0%.
   function trendSparkFromDays(days, todayStr, shiftDay) {
     const total = 7;
     if (!validDate(todayStr))
@@ -521,12 +525,9 @@
       if (p.spanDays === 1) byDate[p.date] = p;
       else spans.push(p);
     });
-    // AR12-230: span-период, пересекающийся с неделей, не пустота:
-    // одна честная точка периода на последнем покрытом дне окна,
-    // если внутри пересечения нет дневных точек (не двоим бои).
+    // AR12-230: span-период, пересекающийся с неделей, не пустота: одна честная точка периода на последнем покрытом дне окна, если внутри пересечения нет дневных точек (не двоим бои).
     const winStart = shiftDate(todayStr, -(total - 1));
-    // DH1614-KC15: длинный span первым — короткий перекрывающий не
-    // прячет недельный период; перекрытый молча не двоится.
+    // DH1614-KC15: длинный span первым — короткий перекрывающий не прячет недельный период; перекрытый молча не двоится.
     spans.sort((a, b) => b.spanDays - a.spanDays);
     const placedSpansUY = []; // П30UY01 размещённые интервалы не двоятся вложенным span
     spans.forEach((p) => {
@@ -556,16 +557,14 @@
     });
     const points = [];
     for (let i = total - 1; i >= 0; i--) {
-      // ПBB-230: чужой shiftDay может вернуть мусор — дата точки
-      // обязана быть валидной, иначе считаем своим shiftDate.
+      // ПBB-230: чужой shiftDay может вернуть мусор — дата точки обязана быть валидной, иначе считаем своим shiftDate.
       let date = null;
       try {
         date = shift(todayStr, -i);
       } catch {
         date = null;
       }
-      // GT04: валидная, но чужая дата shiftDay (дубли одного дня) —
-      // не дата окна; сверяемся со своим сдвигом.
+      // GT04: валидная, но чужая дата shiftDay (дубли одного дня) — не дата окна; сверяемся со своим сдвигом.
       if (!validDate(date) || date !== shiftDate(todayStr, -i)) date = shiftDate(todayStr, -i);
       const p = byDate[date];
       // biome-ignore format: компактно (ratchet ≤600)
@@ -602,8 +601,7 @@
     return {
       points: points,
       segments: segments.map((s) => s.join(' ')),
-      // ПГРАФ229: одна polyline через разрыв рисовала линию через
-      // день без боёв — отдаём её только для единого сегмента.
+      // ПГРАФ229: одна polyline через разрыв рисовала линию через день без боёв — отдаём её только для единого сегмента.
       polyline: present >= 2 && segments.length === 1 ? segments[0].join(' ') : '',
       days: total,
       present: present,

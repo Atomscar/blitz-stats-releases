@@ -150,7 +150,7 @@ test('HA02–HA04: совет виджета не подменяет объём,
 
 test('HB01–HB10 exe: фокус, подписи, тултип, Enter, sr-подписи на месте', () => {
   const exe = read('renderer/index.html');
-  assert.match(exe, /body\.widget:focus-within \.w-btns[^{]*\{opacity:1/);
+  assert.match(exe, /body\.widget:has\(:focus-visible\) \.w-btns[^{]*\{opacity:1/); // П234-HOVER: клавиатура показывает, клик мыши панель не держит
   assert.ok(!/\.chart-point:focus\{[^}]*outline:none/.test(exe));
   for (const id of ['wCycle', 'wGear', 'wUpd', 'wCard'])
     assert.match(exe, new RegExp('id="' + id + '" aria-label='));

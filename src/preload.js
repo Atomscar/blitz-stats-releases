@@ -10,8 +10,7 @@
 // invoke/send любого канала в обход белого списка) — возвращают функцию отписки.
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-// П28NQ28-NQ04: вид окна — снимок query при загрузке preload (до скриптов
-// страницы); history.pushState рендерера снимок не меняет.
+// П28NQ28-NQ04: вид окна — снимок query при загрузке preload (до скриптов страницы); history.pushState рендерера снимок не меняет.
 // biome-ignore format: SL04 regex первого mode в одну строку с && (proof извлекает литерал)
 const IS_MAIN_WINDOW_AT_LOAD =
   typeof location !== 'undefined' && /^\?(?:(?!(?:m|%6d)(?:o|%6f)(?:d|%64)(?:e|%65)=)[^&]*&)*(?:m|%6d)(?:o|%6f)(?:d|%64)(?:e|%65)=(?:f|%66)(?:u|%75)(?:l|%6c)(?:l|%6c)(?:&|$)/i.test(location.search || '') &&
@@ -112,31 +111,29 @@ function ipcTimeoutMs(channel) {
   if (IPC_NET_CHANNELS.has(channel)) return IPC_TIMEOUT_NET_MS;
   return IPC_TIMEOUT_DEFAULT_MS;
 }
-// Ф38-A дедуп: язык интерфейса из document.documentElement.lang.
-function uiLanguage230() {
-  try {
-    const l = String(
-      (typeof document !== 'undefined' &&
-        document.documentElement &&
-        document.documentElement.lang) ||
-        'ru',
-    )
-      .trim()
-      .toLowerCase()
-      .split(/[-_]/)[0];
-    return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru';
-  } catch (_e) {
-    return 'ru';
-  }
-}
 function invokeWithTimeout(channel, ...args) {
   const timeoutMs = ipcTimeoutMs(channel);
   let timer = null;
   const timeout = new Promise((_resolve, reject) => {
     timer = setTimeout(() => {
-      // П26DR-SP09: язык интерфейса — document.documentElement.lang
-      // (рендерер ставит его из настроек); en/uk не получают русский текст.
-      const language = uiLanguage230();
+      // П26DR-SP09: язык интерфейса — document.documentElement.lang (рендерер ставит его из настроек); en/uk не получают русский текст.
+      let language = 'ru';
+      try {
+        language = (() => {
+          const l = String(
+            (typeof document !== 'undefined' &&
+              document.documentElement &&
+              document.documentElement.lang) ||
+              'ru',
+          )
+            .trim()
+            .toLowerCase()
+            .split(/[-_]/)[0];
+          return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru';
+        })(); // ПDH0144D17-ZLV02
+      } catch (_e) {
+        language = 'ru';
+      }
       const seconds = Math.round(timeoutMs / 1000);
       const err = new Error(
         language === 'en'
@@ -155,16 +152,14 @@ function invokeWithTimeout(channel, ...args) {
   try {
     invoked = ipcRenderer.invoke(channel, ...args);
   } catch (err) {
-    // EX19: синхронный throw invoke (неклонебельные аргументы) —
-    // rejection вызывающему, а не sync-исключение + осиротевший таймер.
+    // EX19: синхронный throw invoke (неклонебельные аргументы) — rejection вызывающему, а не sync-исключение + осиротевший таймер.
     if (timer !== null) clearTimeout(timer);
     return Promise.reject(err);
   }
   const raced = Promise.race([invoked, timeout]).finally(() => {
     if (timer !== null) clearTimeout(timer);
   });
-  // П25CV-QP07: invokeOnce держит запись до реального завершения invoke
-  // в main, а не до рендерерного таймаута гонки.
+  // П25CV-QP07: invokeOnce держит запись до реального завершения invoke в main, а не до рендерерного таймаута гонки.
   try {
     Object.defineProperty(raced, '__blitzUnderlying', { value: invoked });
   } catch (_e) {
@@ -183,8 +178,7 @@ function truncateSafe(s, max) {
   const last = cut.charCodeAt(cut.length - 1);
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
-// IG02-230: message/stack могут быть бросающими getter'ами — извлечение
-// ошибки callback'а само не должно ронять handler события.
+// IG02-230: message/stack могут быть бросающими getter'ами — извлечение ошибки callback'а само не должно ронять handler события.
 function safeErrText(err, field, max) {
   let v;
   try {
@@ -206,8 +200,7 @@ function safeErrText(err, field, max) {
     return field === 'message' ? 'Ошибка обработчика события' : '';
   }
 }
-// FU9-230: throttle репортов callback-ошибок в preload: тот же message
-// не чаще раза в 10 с (как AC11 в main), шторм событий не плодит IPC.
+// FU9-230: throttle репортов callback-ошибок в preload: тот же message не чаще раза в 10 с (как AC11 в main), шторм событий не плодит IPC.
 const reportThrottle = new Map();
 function reportCallbackError(err) {
   const message = safeErrText(err, 'message', 500);
@@ -231,8 +224,7 @@ function reportCallbackError(err) {
     },
   );
 }
-// IG05-230: каждый подписчик получает свой клон payload — мутация
-// первым не видна второму (и исходному объекту события).
+// IG05-230: каждый подписчик получает свой клон payload — мутация первым не видна второму (и исходному объекту события).
 function clonePushValue(v) {
   if (!v || typeof v !== 'object') return v;
   try {
@@ -245,8 +237,7 @@ function clonePushValue(v) {
     }
   }
 }
-// IG15-230: деструктивная операция в полёте не дублируется повторным
-// вызовом (двойной клик/повторный invoke) — второй ждёт тот же промис.
+// IG15-230: деструктивная операция в полёте не дублируется повторным вызовом (двойной клик/повторный invoke) — второй ждёт тот же промис.
 const inFlightOnce = new Map();
 function invokeOnce(channel, start) {
   const existing = inFlightOnce.get(channel);
@@ -270,12 +261,26 @@ function invokeOnce(channel, start) {
     );
   return inFlightPromise;
 }
-// IG04-230: размер виджета — строго конечное число; '300'/null/true не
-// коэрсятся в 300/0/1, а уходят в main как NaN (валидатор отклонит),
-// BigInt/Symbol — rejection, а не sync throw.
+// IG04-230: размер виджета — строго конечное число; '300'/null/true не коэрсятся в 300/0/1, а уходят в main как NaN (валидатор отклонит), BigInt/Symbol — rejection, а не sync throw.
 function strictWidgetSize(v, start) {
   if (typeof v === 'bigint' || typeof v === 'symbol') {
-    const language = uiLanguage230();
+    let language = 'ru';
+    try {
+      language = (() => {
+        const l = String(
+          (typeof document !== 'undefined' &&
+            document.documentElement &&
+            document.documentElement.lang) ||
+            'ru',
+        )
+          .trim()
+          .toLowerCase()
+          .split(/[-_]/)[0];
+        return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru';
+      })(); // ПDH0144D17-ZLV02
+    } catch (_e) {
+      language = 'ru';
+    }
     return Promise.reject(
       new TypeError(
         language === 'en'
@@ -305,8 +310,7 @@ function onEvent(channel, cb, pick, pickTag) {
       done = true;
       rec.refs -= 1;
       if (rec.refs <= 0) {
-        // ZDP10: слушатель снимается до записи учёта; бросок
-        // removeListener не оставляет осиротевший слушатель вне учёта.
+        // ZDP10: слушатель снимается до записи учёта; бросок removeListener не оставляет осиротевший слушатель вне учёта.
         try {
           ipcRenderer.removeListener(channel, rec.h);
         } catch (err) {
@@ -346,8 +350,7 @@ function onEvent(channel, cb, pick, pickTag) {
     }
   };
   const rec = { h, refs: 1 };
-  // ZDP10: живой слушатель раньше записи учёта; бросок ipcRenderer.on
-  // мёртвую запись подписки не оставляет.
+  // ZDP10: живой слушатель раньше записи учёта; бросок ipcRenderer.on мёртвую запись подписки не оставляет.
   ipcRenderer.on(channel, h);
   byTag.set(tag, rec);
   return makeOff(rec);
@@ -509,8 +512,7 @@ contextBridge.exposeInMainWorld('blitz', {
   openUpdaterLog: () => invokeWithTimeout('open-updater-log'),
   openErrorLog: () => invokeWithTimeout('open-error-log'), // ПИПЦ230: кнопка в Диагностике
   logRendererError: (data) => invokeWithTimeout('log-renderer-error', data),
-  // HA18: провал репорта ошибки callback'а виден рендереру, а не
-  // только изолированному миру preload (globalThis там недоступен).
+  // HA18: провал репорта ошибки callback'а виден рендереру, а не только изолированному миру preload (globalThis там недоступен).
   preloadReportFailed: () => globalThis.__blitzPreloadReportFailed || null,
   refreshTaskbarIcon: () =>
     invokeOnce('refresh-taskbar-icon', () =>
@@ -568,8 +570,7 @@ contextBridge.exposeInMainWorld('blitz', {
   onWidgetSleep: (cb) => onEvent('widget-sleep', cb, () => undefined, 'void'),
   onWidgetWake: (cb) => onEvent('widget-wake', cb, () => undefined, 'void'),
   onState: (cb) => onEvent('state', cb),
-  // П26DV-TG02: приглашению тура нужны только три признака — pick режет
-  // payload до клона, полный structuredClone состояния на broadcast один.
+  // П26DV-TG02: приглашению тура нужны только три признака — pick режет payload до клона, полный structuredClone состояния на broadcast один.
   // biome-ignore format: ratchet ≤600, pick-форма компактно
   onStatePick: (cb) =>
     onEvent('state', cb, (v) => ({
@@ -610,8 +611,7 @@ contextBridge.exposeInMainWorld('blitz', {
   onDeepLink: (cb) => onEvent('deep-link', cb), // п.80
   // P1 (2.2.5): реплеи, импорт/экспорт пакета, AI-коуч, клан, вотчлист, медали, бета, PDF, отчёт.
   importReplays: () => invokeWithTimeout('import-replays'),
-  // ПРЕП230: откуда брать реплеи — автоопределение папки, ручной
-  // выбор папки, drag-and-drop (путь файла даёт webUtils, не File.path).
+  // ПРЕП230: откуда брать реплеи — автоопределение папки, ручной выбор папки, drag-and-drop (путь файла даёт webUtils, не File.path).
   detectReplayDir: () => invokeWithTimeout('detect-replay-dir'),
   pickReplayDir: () => invokeWithTimeout('pick-replay-dir'),
   importReplaysPaths: (paths) => {

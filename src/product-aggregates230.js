@@ -332,16 +332,15 @@
       (avgDamage != null && !fin(avgDamage)) ||
       (fin(avgDamage) && (avgDamage < 0 || avgDamage > 50000)) /* DH0006D17-ZKT05 */
     )
-      return { light: 'gray', reason: 'нет данных' };
+      return { light: 'gray', reason: 'нет данных', label: 'серый — нет данных' };
     // П24BM-NN06: ноль боёв — нет данных (серый), не «ниже порога».
-    if (battles === 0) return { light: 'gray', reason: 'нет данных' };
+    if (battles === 0) return { light: 'gray', reason: 'нет данных', label: 'серый — нет данных' };
     // П24BM-NN07: зелёный — только при известном уроне не ниже порога; без урона не выше жёлтого с честной причиной.
-    if (battles >= 5000 && winrate >= 55 && fin(avgDamage) && avgDamage >= 1200)
-      return { light: 'green', reason: 'опыт и винрейт' };
-    if (battles >= 5000 && winrate >= 55 && !fin(avgDamage))
-      return { light: 'yellow', reason: 'нет данных об уроне' };
-    if (battles >= 1000 && winrate >= 50) return { light: 'yellow', reason: 'средний уровень' };
-    return { light: 'red', reason: 'ниже порога' };
+    if (battles >= 5000 && winrate >= 55 && fin(avgDamage) && avgDamage >= 1200) return { light: 'green', reason: '5 000+ боёв, винрейт 55%+, урон 1 200+', label: 'зелёный — 5 000+ боёв, винрейт 55%+, урон 1 200+' }; /* П23BP234 QC 13:54 label с причиной и порогами */
+    if (battles >= 5000 && winrate >= 55 && !fin(avgDamage)) return { light: 'yellow', reason: 'нет данных об уроне', label: 'жёлтый — нет данных об уроне' };
+    if (battles >= 5000 && winrate >= 55 && fin(avgDamage) && avgDamage < 1200) return { light: 'yellow', reason: 'урон ниже 1 200', label: 'жёлтый — урон ниже 1 200' };
+    if (battles >= 1000 && winrate >= 50) return { light: 'yellow', reason: 'средний уровень', label: 'жёлтый — средний уровень' };
+    return { light: 'red', reason: 'ниже порога', label: 'красный — ниже порога' };
   }
 
   // ПКОМ1: pairing payload (QR читает камера телефона, здесь только

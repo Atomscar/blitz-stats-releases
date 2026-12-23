@@ -1,6 +1,6 @@
 // Blitz Stats — раздел А13 (п.152–156, 159/162 реэкспорт), чистое ядро без Electron. Распил порция 17: пара/TTL, захват, онбординг и WN8 — section-a13-wn8.js дословно; здесь экран результатов, медали, танк и предварительная запись; калибровка и сверка с API — section-a13-reconcile232.js (2.3.2).
 
-const { OCR_MIXED_FOLD } = require('./ocr-consensus230.js'); // Ф38-A дедуп OCR fold
+const { foldMixedOcrWords } = require('./section-a-core.js'); // Ф38-A дедуп OCR fold: канон в section-a-core (ocr-consensus230 таблицу не экспортирует, HP1339-03)
 const SectionA = require('./section-a.js');
 const SectionA13Wn8 = require('./section-a13-wn8.js');
 // EY01/EY02/EY04-230 headroom: детект экрана и отпечаток боя — в wn8-core (лимит 600).
@@ -64,17 +64,7 @@ const MEDAL_GROUPS = {
   Поддержка: 'support', Support: 'support', 'Танкист-снайпер': 'tank-sniper',
   'Танкіст-снайпер': 'tank-sniper', 'Tank Sniper': 'tank-sniper',
 };
-// HP1339-03-230: латинский гомоглиф внутри кириллического названия медали («Вoин») сворачивается, как подписи/исход в section-a; чисто латинские названия (Warrior) не трогаем.
-// biome-ignore format: компактная таблица (лимит модуля)
-function foldMixedOcrWords(s) {
-  // DH1814-MQ05: цифра 0 вместо буквы о внутри кириллического слова («П0беда», «Ур0н», «0пыт») сворачивается до парсинга подписей; числа (0 рядом с цифрой) не трогаются.
-  const zeroAsO = String(s)
-    .replace(/(?<=[\u0400-\u04ff])0(?=[\u0400-\u04ff])/g, 'о')
-    .replace(/(^|[^\p{L}\d])0(?=[\u0400-\u04ff]{2})/gu, '$1о');
-  return zeroAsO.replace(/[\p{L}]+/gu, (w) =>
-    /[\u0400-\u04ff]/.test(w) ? w.replace(/[abcehkmnoptxy]/g, (ch) => OCR_MIXED_FOLD[ch]) : w,
-  );
-}
+// HP1339-03-230: гомоглиф внутри кириллического названия медали («Вoин») сворачивает foldMixedOcrWords из section-a-core; чисто латинские названия (Warrior) не трогаем.
 function parseMedals(text) {
   // DH2049-H/F11: кап входа — OCR-экран не бывает 100 КБ; без капа квадратичный контекст отрицания вешал main.
   let s = foldMixedOcrWords(

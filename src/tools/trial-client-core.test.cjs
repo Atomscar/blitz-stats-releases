@@ -7,6 +7,9 @@
 // упаковке/startup/catch-baseline/minify SENSITIVE,
 // grandfathered trial-client убрана. Чистый CJS main,
 // в renderer не грузился — index.html не трогается.
+// 2.3.4: ядро выросло до 832 при потолке 781 — сетевой блок
+// (URL Worker/гейт хоста/POST) вынесен в trial-client-net.js
+// (177), ядро 623; потолок 781 не поднят, поведение прежнее.
 // Запуск: node --test tools/trial-client-core.test.cjs
 'use strict';
 const test = require('node:test');
@@ -19,6 +22,7 @@ const path = require('node:path');
 const SRC = path.join(__dirname, '..');
 const C = require('../trial-client-core.js');
 const T = require('../trial-client.js');
+const N = require('../trial-client-net.js'); // 2.3.4 распил сети
 
 const COMPS = { board: 'b'.repeat(64), disk: 'c'.repeat(64), uuid: 'd'.repeat(64) };
 // Фаза31: FP = combinedHash(COMPS), иначе несогласованная идентичность
@@ -122,6 +126,16 @@ test('API trial-client прежний: ключи, frozen, реэкспорт ==
   assert.equal(T.formatDaysLeft, C.formatDaysLeft);
   assert.equal(T.statusText, C.statusText);
   assert.equal(T.verifyTrialToken, C.verifyTrialToken);
+  // 2.3.4: сеть — реэкспорт из trial-client-net прежним (===).
+  assert.equal(C.postTrial, N.postTrial);
+  assert.equal(C.TRIAL_WORKER_URL, N.TRIAL_WORKER_URL);
+  assert.equal(Object.isFrozen(N), true);
+  assert.deepEqual(Object.keys(N), ['TRIAL_WORKER_URL', 'isPrivateTrialHost', 'postTrial']);
+  assert.equal(N.isPrivateTrialHost('127.0.0.1'), true);
+  assert.equal(N.isPrivateTrialHost('10.0.0.1'), true);
+  assert.equal(N.isPrivateTrialHost('localhost'), true);
+  assert.equal(N.isPrivateTrialHost('[::1]'), true);
+  assert.equal(N.isPrivateTrialHost('blitz-stats-trial.atomscar1.workers.dev'), false);
 });
 
 test('родитель: getStatus/check/start — известные значения', async () => {
@@ -188,21 +202,42 @@ test('родитель: getStatus/check/start — известные значе�
   assert.equal(weak.detail, 'weak_fingerprint');
 });
 
-test('регистрация: build.files/asar/startup/catch/minify, grandfathered нет, оба ≤600', () => {
+test('регистрация: build.files/asar/startup/catch/minify, grandfathered нет, все три ≤ cap', () => {
   const read = (f) => fs.readFileSync(path.join(SRC, f), 'utf8');
   const pkg = JSON.parse(read('package.json'));
   assert.ok(pkg.build.files.includes('trial-client-core.js'));
+  assert.ok(pkg.build.files.includes('trial-client-net.js'), 'trial-client-net.js в build.files');
+  assert.ok(
+    pkg.build.files.indexOf('trial-client-net.js') <
+      pkg.build.files.indexOf('trial-client-core.js'),
+    'trial-client-net.js раньше trial-client-core.js в build.files',
+  );
   assert.ok(
     pkg.build.files.indexOf('trial-client-core.js') < pkg.build.files.indexOf('trial-client.js'),
   );
   const asar = read('asar-ordering.txt').split('\n');
   assert.ok(asar.indexOf('trial-client-core.js') >= 0);
   assert.ok(asar.indexOf('trial-client-core.js') < asar.indexOf('trial-client.js'));
+  assert.ok(asar.indexOf('trial-client-net.js') >= 0, 'trial-client-net.js в asar-ordering');
+  assert.ok(
+    asar.indexOf('trial-client-net.js') < asar.indexOf('trial-client-core.js'),
+    'trial-client-net.js раньше trial-client-core.js в asar-ordering',
+  );
   const startup = read('startup230.js');
   assert.ok(startup.indexOf("'trial-client-core.js'") >= 0);
   assert.ok(startup.indexOf("'trial-client-core.js'") < startup.indexOf("'trial-client.js'"));
+  assert.ok(startup.indexOf("'trial-client-net.js'") >= 0, 'trial-client-net.js в startup230');
+  assert.ok(
+    startup.indexOf("'trial-client-net.js'") < startup.indexOf("'trial-client-core.js'"),
+    'trial-client-net.js раньше trial-client-core.js в startup230',
+  );
   const catchBase = JSON.parse(read('tools/catch-ratchet-baseline.json'));
   assert.deepEqual(catchBase.files['trial-client-core.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
+  assert.deepEqual(catchBase.files['trial-client-net.js'], {
     commentOnly: 0,
     empty: 0,
     promiseEmpty: 0,
@@ -218,7 +253,15 @@ test('регистрация: build.files/asar/startup/catch/minify, grandfather
     'grandfathered только для >600: trial-client-core.js',
   ); // фаза32: cap в baseline
   assert.ok(read('tools/minify-stage.js').includes("'trial-client-core.js'"));
-  for (const f of ['trial-client.js', 'trial-client-core.js']) {
+  assert.ok(
+    read('tools/minify-stage.js').includes("'trial-client-net.js'"),
+    'trial-client-net.js в SENSITIVE minify-stage',
+  );
+  assert.ok(
+    !('trial-client-net.js' in ratchet.grandfathered),
+    'grandfathered нет: trial-client-net.js',
+  );
+  for (const f of ['trial-client.js', 'trial-client-core.js', 'trial-client-net.js']) {
     const n = read(f).split('\n').length - 1;
     assert.ok(n <= capFor(f, 600), f + ' = ' + n);
   }

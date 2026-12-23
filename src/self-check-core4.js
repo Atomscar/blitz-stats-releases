@@ -8,7 +8,6 @@
 const Trend = require('./trend.js');
 const { isNum, isPlainObj, safeGetSC, scrubTrendMessage } = require('./self-check-core2.js');
 const { roundTo, snapshotDayMs } = require('./self-check-core3.js');
-const { compareTankId } = require('./strict-num230.js'); // Ф38-A дедуп тай-брейка tankId
 // ---------- 1б. Санитизация производных представлений (пакет 5б) ----------
 // history chart / quests / farm / trend раньше читали сырые производные
 // данные в обход validateStats: невозможное значение (винрейт 200%,
@@ -276,7 +275,32 @@ function sanitizeFarm(raw) {
         b.xpScore - a.xpScore ||
         b.xpPerBattle - a.xpPerBattle ||
         b.battles - a.battles ||
-        compareTankId(a.tankId, b.tankId), // П29SX29-SX05 финальный ключ tankId
+        ((x, y) => {
+          const s = (v) => {
+            const t =
+              typeof v === 'bigint'
+                ? v.toString()
+                : typeof v === 'number' && Number.isInteger(v)
+                  ? BigInt(v).toString()
+                  : typeof v === 'string'
+                    ? v.trim()
+                    : '';
+            return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
+          };
+          const sx = s(x),
+            sy = s(y);
+          return sx === sy
+            ? 0
+            : !sx
+              ? 1
+              : !sy
+                ? -1
+                : sx.length !== sy.length
+                  ? sx.length - sy.length
+                  : sx < sy
+                    ? -1
+                    : 1;
+        })(a.tankId, b.tankId), // П29SX29-SX05 финальный ключ tankId
     );
     // ПBM36: один танк — одна строка (лучшая по счёту).
     const seenTank = new Set();
@@ -460,9 +484,20 @@ function sanitizeTrend(raw) {
   // ПАГ3-230: классификация по неокруглённой дельте из половин
   // (from/to уже округлены до 0,1 и съедали значимый сдвиг 0,04).
   const wrDeltaRaw = (100 * secondWins) / secondBattles - (100 * firstWins) / firstBattles;
-  const wrDelta = roundTo(wrDeltaRaw, 1);
   const ci = Trend.newcombeWilsonPp(firstWins, firstBattles, secondWins, secondBattles);
   const cls = Trend.classifyDelta(wrDeltaRaw, ci);
+  // QC232-DELTA: показываемые from/to/delta/text — ТОЛЬКО единой
+  // формулой Trend.trendDisplay. Вторая копия здесь округляла сырую
+  // разницу до десятых и расходилась с модулем тренда: 999/2000 ->
+  // 1000/2000 печатало «+0,1%» при 50,0/50,0, равные половины —
+  // «+0%» со знаком при нуле, 3/700 -> 20/700 — 2,4 вместо 2,5.
+  const disp = Trend.trendDisplay(
+    { wins: firstWins, battles: firstBattles, winrate: (100 * firstWins) / firstBattles },
+    { wins: secondWins, battles: secondBattles, winrate: (100 * secondWins) / secondBattles },
+    cls,
+    battles,
+    minBattles,
+  );
   // Белый список полей тренда: сырой note/прочее в UI не едет (AT26).
   return {
     status: 'ok',
@@ -474,9 +509,9 @@ function sanitizeTrend(raw) {
     secondWins,
     minBattles,
     windowDays,
-    winrateFrom: roundTo(from, 1),
-    winrateTo: roundTo(to, 1),
-    winrateDeltaPp: wrDelta,
+    winrateFrom: disp.winrateFrom,
+    winrateTo: disp.winrateTo,
+    winrateDeltaPp: disp.winrateDeltaPp,
     ciLowPp: ci ? ci.lowPp : null,
     ciHighPp: ci ? ci.highPp : null,
     significant: cls.significant,
@@ -493,17 +528,7 @@ function sanitizeTrend(raw) {
     })(), // 2.2.9: запятая читается, null — честный null
     arrow: cls.arrow,
     label: cls.label,
-    text:
-      cls.arrow +
-      ' ' +
-      (wrDeltaRaw >= 0 ? '+' : '-') +
-      String(
-        Math.abs(wrDelta) >= 0.05 || wrDeltaRaw === 0
-          ? Math.abs(wrDelta)
-          : roundTo(Math.abs(wrDeltaRaw), 2),
-      ).replace('.', ',') +
-      '% — ' +
-      cls.label,
+    text: disp.text,
   };
 }
 module.exports = {

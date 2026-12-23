@@ -321,8 +321,7 @@
       },
     };
   }
-  // П29PL29-PL08/PL09: кредиты записи — целое −1e6..1e6.
-  const signedCreditsOk = (v) => Number.isSafeInteger(v) && v >= -1000000 && v <= 1000000;
+  const signedCreditsOk = (v) => Number.isSafeInteger(v) && v >= -10000000 && v <= 10000000;
   function strictAtMs(v) { const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/.exec(v.trim()) : null; if (!m) return null; const p = new Date(Date.UTC(2000, +m[2] - 1, +m[3])); p.setUTCFullYear(+m[1]); const bad = p.getUTCFullYear() !== +m[1] || p.getUTCMonth() !== +m[2] - 1 || p.getUTCDate() !== +m[3] || (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59) || !m[7])) || (m[7] && m[7] !== 'Z' && (+m[7].slice(-2) > 59 || +m[7].slice(1, 3) * 60 + +m[7].slice(-2) > (m[7][0] === '+' ? 840 : 720))); const t = bad ? NaN : Date.parse(v.trim()); return Number.isFinite(t) ? t : null; } // QC1605-1222 строгий календарь журнала как tsOf pek228
   const journalDateOk = (e) => { const raw = [e.at, e.date].find((v) => typeof v === 'string' && v.trim()); const ms = raw ? strictAtMs(raw) : typeof e.ts === 'number' && Number.isFinite(e.ts) && e.ts > 0 ? (e.ts < 1e11 ? e.ts * 1000 : e.ts) : null; return raw || typeof e.ts === 'number' ? ms != null && (raw || ms >= Date.UTC(2000, 0, 1)) && ms <= Date.now() + 300000 : true; }; // QC1605-1222 будущее/эпоха — как pek228
   function economyModel(entries) {
@@ -407,7 +406,7 @@
     rows.forEach((r) => {
       const c = cpm[r.tank];
       const cpmValue = c && c.minutes > 0 ? Math.round(c.credits / c.minutes) : null;
-      r.creditsPerMinute = cpmValue != null && cpmValue >= -10000000 && cpmValue <= 10000000 ? cpmValue : null;
+      r.creditsPerMinute = cpmValue != null && cpmValue >= -20000000 && cpmValue <= 20000000 ? cpmValue : null;
       r.minutesBattles = r.creditsPerMinute != null && c ? c.battles : 0; // П29PL29-PL09 знаменатель назван явно
       delete r._creditsWithMinutes;
       delete r._minutes;

@@ -2,7 +2,6 @@
 // пресеты раскладки (builder поверх defaultLayout/rowsWith) и CountUp/
 // skeleton (зеркало в рендерере). API widget-layout не меняется:
 // он реэкспортирует всё отсюда.
-const { looseBool } = require('./strict-num230.js'); // Ф38-A дедуп loose-bool
 
 function buildPresets(defaultLayout, rowsWith) {
   // Пресеты — готовые раскладки одной кнопкой. Применяются сразу; ручные
@@ -301,7 +300,14 @@ function shouldShowSkeletonInner(opts) {
   };
   // DG07-230: флаги из синка строками: 'false' — выключено, а не
   // truthy. Включено — только true/1/'true'/'1'/'yes'/'on'.
-  const on = (v) => looseBool(v) === true; // ПDH1746D15-NR01
+  const on = (v) =>
+    v === true ||
+    v === 1 ||
+    v === 1n ||
+    (typeof v === 'string' &&
+      ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
+        v.trim().toLowerCase(),
+      )); // ПDH1746D15-NR01
   const off = (v) =>
     v === undefined ||
     v === null ||

@@ -128,10 +128,11 @@ test('EB03/EB04/EB10 свои файлы из ОС и drop, очередь с к
   assert.ok(pkg.build.fileAssociations.some((f) => f.ext === 'wotbreplay'));
   const main = read(path.join(SRC, 'main.js'));
   assert.ok(/pendingReplayPaths\.length < 200/.test(main));
-  const exeHtml =
-    read(path.join(SRC, 'renderer/index.html')) +
-    read(path.join(SRC, 'renderer/drop-import230.js')); // ПРЕП230
-  assert.ok(/window\.blitz\.importStats\(\s*peekTexts\.has\(jf\)/.test(exeHtml)); // Ф31: peek до импорта
+  const exeHtml = read(path.join(SRC, 'renderer/index.html'));
+  // 2.3.4: drop-импорт вынесен в renderer/drop-import230.js, статика за кодом.
+  const dropMod = read(path.join(SRC, 'renderer/drop-import230.js'));
+  assert.ok(dropMod.includes('window.blitz.importStats(')); // Ф31: peek до импорта
+  assert.ok(dropMod.includes('peekTexts.has(jf) ? peekTexts.get(jf)'));
   assert.ok(exeHtml.includes('IS_WIDGET_SETTINGS'));
 });
 

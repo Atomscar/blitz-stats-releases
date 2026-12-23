@@ -1,7 +1,7 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
 // system-net230.js — 2.3.0 ПНЕИЗВ1-230: все main-сетевые пути за системным прокси/PAC/WPAD + Windows CA (Electron net.fetch, Chromium stack). Node https/undici системный прокси и CA из
-// Windows store не видит — у пользователя за обязательным прокси или TLS-инспекцией антивируса приложение было «без сети» при живом браузере. Политика: прокси задан (resolveProxy не
-// DIRECT) — системный путь единственный (MAXC5/A15 fail-closed: прямого fallback в обход обязательного прокси нет, мёртвый прокси — честная ошибка, как у renderer/updater); прокси нет
+// Windows store не видит — у пользователя за обязательным прокси или TLS-инспекцией антивиру…
+// DIRECT) — системный путь единственный (MAXC5/A15 fail-closed: прямого fallback в обход обя…
 // — primary первый, повтор системным только безопасный (GET/HEAD, POST с X-Idempotency-Key, pre-send ошибка DNS/refused/ сертификат); HTTP-статус вторым стеком не ретраится; редиректы
 // вручную same-origin (дельта — GitHub-семейство), ключ чужому хосту не уходит, ошибки без URL/ключей. Ядро — system-net-core230.js.
 const {
@@ -28,41 +28,16 @@ const { joinInflight, joinExtraInflight, joinLiveExtra } = require('./net-fetch-
 function gateDeadlineZCF(deadlineAt) { const remain = deadlineAt - Date.now(); const reserve = Math.min(2000, Math.max(50, Math.floor(remain / 4))); return remain - reserve > 0 ? Date.now() + remain - reserve : null; } // ПDH1149D16-ZCF04 гейт с резервом на запрос, как primary waitRateGate
 function localGateErrorZCF() { const e = new Error('HTTP 429: local rate gate queue'); e.code = 'WG_RATE_LIMIT_LOCAL'; e.statusCode = 429; e.retryAfterMs = 22000; return e; } // ПDH1149D16-ZCF04 бюджета гейта нет — честный локальный лимит, слот не сжигается
 function canonPathZDK(u) { u.pathname = u.pathname.replace(/%([0-9A-Fa-f]{2})/g, (_m, hex) => { const ch = String.fromCharCode(parseInt(hex, 16)); return /[A-Za-z0-9._~-]/.test(ch) ? ch : '%' + hex.toUpperCase(); }); } /* DH1334D16-ZDK01 unreserved percent — тот же путь дедупа, как primary */
-// Ф38-A дедуп: WG rate-gate одним путём для fetchJson и postForm.
-async function passRateGateZCF(d, deadlineAt, gateSignal, externalSignal) {
-  const gateAtZCF = gateDeadlineZCF(deadlineAt); if (gateAtZCF === null) throw localGateErrorZCF(); // ПDH1149D16-ZCF04
-  const granted = await d.rateGate(gateAtZCF, gateSignal); // ПDH1149D16-ZCF04 дедлайн гейта с резервом
-  if (granted === false && externalSignal && externalSignal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; /* ПDH0126D16-TC01 */ } // П28OO28-OO02 отмена — не 429
-  if (
-    granted === false ||
-    (granted && typeof granted === 'object' && (granted.pausedUntil > Date.now() || granted.queueRetryAfterMs > 0))
-  ) {
-    const e = new Error('HTTP 429: local rate gate queue');
-    e.code = 'WG_RATE_LIMIT_LOCAL';
-    e.statusCode = 429;
-    e.retryAfterMs =
-      granted?.pausedUntil
-        ? Math.min(granted.pausedUntil - Date.now(), 300000)
-        : granted && granted.queueRetryAfterMs > 0
-          ? Math.min(granted.queueRetryAfterMs, 300000)
-          : 22000; // DH1619-KF03 + дренаж полной очереди
-    throw e;
-  }
-}
 function timeoutOr(v, def) {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(v, 2147483647) : def;
 }
-// П25DF-RK01: сигнал дедлайна runWithPolicy объединяется с сигналом
-// вызывающего; без AbortSignal.any побеждает дедлайн (он и отменяет
-// транспорт по истечении бюджета).
+// П25DF-RK01: сигнал дедлайна runWithPolicy объединяется с сигналом вызывающего; без AbortSignal.any побеждает дедлайн (он и отменяет транспорт по истечении бюджета).
 function combineSignals(a, b) {
   if (!a) return b || null;
   if (!b) return a;
   return typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' ? AbortSignal.any([a, b]) : a;
 }
-// П27FC-VU01: тело ошибки — бонус (код WG), статус и Retry-After уже
-// известны из заголовков. Чтение тела ошибки ограничено бюджетом
-// 750 мс, как primary (ПDH0254-TC06): slow-drip не прячет статус.
+// П27FC-VU01: тело ошибки — бонус (код WG), статус и Retry-After уже известны из заголовков.…
 async function readErrorBody(res, maxBytes, deadlineAt) {
   const remain = deadlineAt ? deadlineAt - Date.now() : 750;
   const budget = Math.min(750, Math.max(1, remain));
@@ -147,10 +122,7 @@ function createSystemFetch(deps) {
     const urlObj = parseHttpsUrl(url);
     if (!urlObj) return d.primary(url, init); // битый URL честно отклонит primary
     const follow = opts.redirect === 'manual' || opts.redirect === 'error' ? 'none' : 'same-origin';
-    // ПDH0346D16-UO02: primary-путь enforcing-ит ту же redirect-политику,
-    // что системный: manual + ручной same-origin follow. Без этого DIRECT
-    // следовал cross-origin 307/308 с телом (краш-дамп/аналитика/отчёт),
-    // а за прокси тот же запрос честно отказал бы.
+    // ПDH0346D16-UO02: primary-путь enforcing-ит ту же redirect-политику, что системный: manual + ручной same-origin follow. Без этого DIRECT следовал cross-origin 307/308 с телом (краш-дамп/аналитика/отчёт), а за прокси тот же запрос честно отказал бы.
     const primaryUO02 = async () => {
       let currentUO02 = new URL(urlObj.toString());
       currentUO02.username = '';
@@ -221,17 +193,33 @@ function createSystemFetchJson(deps) {
     const isWg = /^api\.(wotblitz|worldoftanks)\.(eu|com|asia|ru)$/.test(host);
     if (d.rateGate && isWg) {
       // AB04: не-WG не тратит слот WG-гейта Системный путь WG rate-gate не обходит: слот — до запроса.
-      await passRateGateZCF(d, deadlineMs, externalSignal, externalSignal);
+      const gateAtZCF = gateDeadlineZCF(deadlineMs); if (gateAtZCF === null) throw localGateErrorZCF(); // ПDH1149D16-ZCF04
+      const granted = await d.rateGate(gateAtZCF, externalSignal); // ПDH1149D16-ZCF04 дедлайн гейта с резервом
+      if (granted === false && externalSignal && externalSignal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; /* ПDH0126D16-TC01 */ } // П28OO28-OO02 отмена — не 429
+      if (
+        granted === false ||
+        (granted && typeof granted === 'object' && (granted.pausedUntil > Date.now() || granted.queueRetryAfterMs > 0))
+      ) {
+        const e = new Error('HTTP 429: local rate gate queue');
+        e.code = 'WG_RATE_LIMIT_LOCAL';
+        e.statusCode = 429;
+        e.retryAfterMs =
+          granted?.pausedUntil
+            ? Math.min(granted.pausedUntil - Date.now(), 300000)
+            : granted && granted.queueRetryAfterMs > 0
+              ? Math.min(granted.queueRetryAfterMs, 300000)
+              : 22000; // DH1619-KF03 + дренаж полной очереди
+        throw e;
+      }
     }
-    // DH2034-F4: бюджет общий (гейт+запрос): остаток после гейта и жёсткий дедлайн гонкой — зависший системный fetch не держит вызывающего дольше timeoutMs, даже если сигнал
-    // проигнорирован.
+    // DH2034-F4: бюджет общий (гейт+запрос): остаток после гейта и жёсткий дедлайн гонкой…
     const remainMs = deadlineMs - Date.now();
     if (remainMs <= 0) {
       const e = new Error('system fetch timeout (rate gate ate the budget)');
       e.name = 'TimeoutError'; e.code = 'ETIMEDOUT'; // ПDH1849D16-ZGW01
       throw e;
     }
-    // П23BF-FC08: дедлайн покрывает и чтение тела (успех и ошибка), не только получение ответа: drip-тело при игнорируемом сигнале не держит вызывающего дольше timeoutMs.
+    // П23BF-FC08: дедлайн покрывает и чтение тела (успех и ошибка)…
     const withDeadline = async (promise) => {
       const remain = deadlineMs - Date.now();
       if (remain <= 0) {
@@ -405,8 +393,7 @@ function createSystemFetchJson(deps) {
   };
 }
 
-// AI-шлюз и провайдеры: primary — https.request postJson из main ({status, body}, без редиректов, кап 1 МБ). Системный путь тот же контракт; http (Ollama localhost, тестовые стабы) —
-// только primary.
+// AI-шлюз и провайдеры: primary — https.request postJson из main ({status, body}, без редиректов…
 function createSystemPostJson(deps) {
   const d = depsOf(deps);
   return async function postJsonWithSystemFallback(url, obj, headers, timeoutMs) {
@@ -547,7 +534,24 @@ function createSystemPostForm(deps) {
       (deadlineSignal) => d.primary(url, params, Math.max(1, deadlineAt - Date.now()), combineSignals(deadlineSignal, externalSignal)), /* ПDH1546D16-ZEZ03 */
       async (deadlineSignal) => {
         if (d.rateGate) {
-          await passRateGateZCF(d, deadlineAt, combineSignals(deadlineSignal, externalSignal), externalSignal);
+          const gateAtZCF = gateDeadlineZCF(deadlineAt); if (gateAtZCF === null) throw localGateErrorZCF(); // ПDH1149D16-ZCF04
+          const granted = await d.rateGate(gateAtZCF, combineSignals(deadlineSignal, externalSignal)); // ПDH1149D16-ZCF04 дедлайн гейта с резервом
+          if (granted === false && externalSignal && externalSignal.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; e.code = 'ABORT_ERR'; throw e; /* ПDH0126D16-TC01 */ } // П28OO28-OO02 классом
+          if (
+            granted === false ||
+            (granted && typeof granted === 'object' && (granted.pausedUntil > Date.now() || granted.queueRetryAfterMs > 0))
+          ) {
+            const e = new Error('HTTP 429: local rate gate queue');
+            e.code = 'WG_RATE_LIMIT_LOCAL';
+            e.statusCode = 429;
+            e.retryAfterMs =
+              granted?.pausedUntil
+                ? Math.min(granted.pausedUntil - Date.now(), 300000)
+                : granted && granted.queueRetryAfterMs > 0
+                  ? Math.min(granted.queueRetryAfterMs, 300000)
+                  : 22000; // DH1619-KF03 + дренаж полной очереди
+            throw e;
+          }
         }
         const res = await systemRequest(
           d,
@@ -564,8 +568,7 @@ function createSystemPostForm(deps) {
           'none',
         );
         const status = res && typeof res.status === 'number' ? res.status : 0;
-        // П27FC-VU01: статус проверяется до тела; тело ошибки читается
-        // с бюджетом 750 мс, drip не превращает 429 в abort.
+        // П27FC-VU01: статус проверяется до тела; тело ошибки читается с бюджетом 750 мс, drip не превращает 429 в abort.
         if (!(status >= 200 && status < 300) || status === 206 || headerOf(res, 'content-range')) { // П28NE28-NE06
           let body = '';
           try {
@@ -592,10 +595,7 @@ function createSystemPostForm(deps) {
       },
     );
   }
-  // П26DO-SK03: одинаковые POST (prolongate/logout) коалесцируются и
-  // на уровне обёртки: primary-коалесценция не спасала системный
-  // fallback от двойной неидемпотентной операции. Ключ — URL и
-  // нормализованное тело формы (порядок параметров не делит ключ).
+  // П26DO-SK03: одинаковые POST (prolongate/logout) коалесцируются и на уровне обёртки: primary-коалесценция не спасала системный fallback от двойной неидемпотентной операции. Ключ — URL и нормализованное тело формы (порядок параметров не делит ключ).
   const inflightWrapperPost = new Map(); const inflightWrapperPostExtra = new Map();
   return async function postFormWithSystemFallback(url, params, timeoutMs, signal) { /* ПDH1546D16-ZEZ03 */
     const urlObj = parseHttpsUrl(url);
@@ -670,8 +670,7 @@ function codedError(code, message) {
   return e;
 }
 
-// OTA-дельта: primary delta-net.defaultFetchBuffer, системный путь — тот же контракт {status, buffer, total, contentRange}, Range и GitHub-редиректы сохраняются, кап/onChunk/сигнал —
-// как в primary.
+// OTA-дельта: primary delta-net.defaultFetchBuffer, системный путь — тот же контракт {status, buffer, total, contentRange}, Range и GitHub-редиректы сохраняются, кап/onChunk/сигнал — как в primary.
 function createSystemFetchBuffer(deps) {
   const d = depsOf(deps);
   return async function fetchBufferWithSystemFallback(url, opts) {
@@ -720,8 +719,7 @@ function createSystemFetchBuffer(deps) {
         ),
       async (deadlineSignal) => {
         const ctrl = new AbortController();
-        // П25DF-RK01: таймер по остатку дедлайна, не полный timeoutMs заново;
-        // onChunk после отказа вызывающему не дёргается.
+        // П25DF-RK01: таймер по остатку дедлайна, не полный timeoutMs заново; onChunk после отказа вызывающему не дёргается.
         const timer = setTimeout(() => ctrl.abort(), Math.max(1, deadlineAt - Date.now()));
         if (timer.unref) timer.unref();
         const onAbort = () => ctrl.abort();

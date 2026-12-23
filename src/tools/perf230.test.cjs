@@ -412,9 +412,11 @@ test('п.156 asar.ordering: конфиг, файл и список синхро�
   // Распил main.js порции 1-4 (2.3.0): все ядра main (включая core4) —
   // горячими сразу за main.js, index.html следом за startup.
   // Ф31: main-store230.js — горячим сразу за main.js.
-  assert.deepEqual(S.ASAR_ORDERING.slice(0, 10), [
+  // 2.3.4: main-store-core230.js (распил store) — горячим перед store.
+  assert.deepEqual(S.ASAR_ORDERING.slice(0, 11), [
     'package.json',
     'main.js',
+    'main-store-core230.js',
     'main-store230.js',
     'main-core230.js',
     'main-core2-230.js',

@@ -109,15 +109,59 @@ async function writeRepairZip(outPath, shippedEntries) {
           await write(chunk);
         }
       })();
-      for await (const chunk of source) {
-        crc = crc32(chunk, crc);
-        uncompressed += chunk.length;
-        if (!deflate.write(chunk)) {
-          await new Promise((resolve) => deflate.once('drain', resolve));
+      // QC 23 Dec 2026 12:04 CET, вторая строка класса: ожидание
+      // drain сжатия только по drain без отклонения по ошибке —
+      // ошибка deflate/записи архива вешала главный цикл, а падение
+      // параллельной ветки pumped оставалось необработанным.
+      // Ожидание отклоняется поименно по error/close и по pumped.
+      let pumpFailure = null;
+      pumped.catch((e) => {
+        pumpFailure = e;
+        deflate.destroy();
+      });
+      try {
+        for await (const chunk of source) {
+          if (pumpFailure) throw pumpFailure;
+          crc = crc32(chunk, crc);
+          uncompressed += chunk.length;
+          if (!deflate.write(chunk)) {
+            await new Promise((resolve, reject) => {
+              const cleanup = () => {
+                deflate.removeListener('drain', onDrain);
+                deflate.removeListener('error', onError);
+                deflate.removeListener('close', onClose);
+              };
+              const onDrain = () => {
+                cleanup();
+                resolve();
+              };
+              const onError = (e) => {
+                cleanup();
+                reject(e);
+              };
+              const onClose = () => {
+                cleanup();
+                reject(
+                  pumpFailure ||
+                    new Error(
+                      'repair-zip: сжатие записи ' + entry.path + ' прервано (поток закрыт)',
+                    ),
+                );
+              };
+              deflate.once('drain', onDrain);
+              deflate.once('error', onError);
+              deflate.once('close', onClose);
+            });
+          }
+          if (pumpFailure) throw pumpFailure;
         }
+        deflate.end();
+        await pumped;
+      } catch (e) {
+        deflate.destroy();
+        if (source && typeof source.destroy === 'function') source.destroy();
+        throw e;
       }
-      deflate.end();
-      await pumped;
       if (uncompressed !== entry.size) {
         throw new Error('repair-zip: размер ' + entry.path + ' изменился при сборке');
       }
@@ -165,99 +209,7 @@ async function writeRepairZip(outPath, shippedEntries) {
   }
   return { entries: central.length, bytes: pos };
 }
-function parseZipCentralDirectory(buf, baseOffset) {
-  // buf — хвост архива или весь архив; baseOffset — файловое смещение buf[0] (0 для целого архива). Кандидат EOCD принимается, только если сходится вся геометрия: комментарий ровно до конца буфера,
-  // central directory заканчивается ровно там, где начинается EOCD, а заявленное число записей помещается в размер каталога. Иначе фальшивый EOCD, дописанный в хвост/комментарий, уводил бы разбор.
-  const base = Number.isInteger(baseOffset) && baseOffset > 0 ? baseOffset : 0;
-  // Проход 1 — строгий (комментарий ровно до конца буфера: настоящий хвост файла). Проход 2 — только геометрия: после настоящего EOCD дописан мусор/фальшивый EOCD, настоящий всё равно находится, а
-  // фальшивый геометрией не сходится и не выбирается ни в одном.
-  for (const strictComment of [true, false]) {
-    for (let i = buf.length - 22; i >= 0; i--) {
-      if (buf.readUInt32LE(i) !== 0x06054b50) continue;
-      const commentLen = buf.readUInt16LE(i + 20);
-      if (strictComment && i + 22 + commentLen !== buf.length) continue;
-      const count = buf.readUInt16LE(i + 10);
-      const countDisk = buf.readUInt16LE(i + 8);
-      const cdSize = buf.readUInt32LE(i + 12);
-      const cdOffset = buf.readUInt32LE(i + 16);
-      if (countDisk !== count) continue;
-      // KA24-230: ZIP64-сентинелы и многотомность EOCD не поддерживаются.
-      if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) continue;
-      if (buf.readUInt16LE(i + 4) !== 0 || buf.readUInt16LE(i + 6) !== 0) continue;
-      if (cdOffset + cdSize !== base + i) continue;
-      if (count === 0 ? cdSize !== 0 : cdSize < count * 46) continue;
-      return { count, cdSize, cdOffset, eocdAt: i };
-    }
-  }
-  throw new Error('repair-zip: не найден конец архива (EOCD)');
-}
-function parseZipEntries(cdBuf, expectedCount) {
-  const entries = new Map();
-  if (!cdBuf || typeof cdBuf.length !== 'number' || typeof cdBuf.readUInt32LE !== 'function')
-    return entries;
-  const seenFold = new Set();
-  let p = 0;
-  while (p + 46 <= cdBuf.length && cdBuf.readUInt32LE(p) === 0x02014b50) {
-    const flags = cdBuf.readUInt16LE(p + 8);
-    const method = cdBuf.readUInt16LE(p + 10);
-    const crc = cdBuf.readUInt32LE(p + 16);
-    const compressed = cdBuf.readUInt32LE(p + 20);
-    const uncompressed = cdBuf.readUInt32LE(p + 24);
-    const nameLen = cdBuf.readUInt16LE(p + 28);
-    const extraLen = cdBuf.readUInt16LE(p + 30);
-    const commentLen = cdBuf.readUInt16LE(p + 32);
-    const localOffset = cdBuf.readUInt32LE(p + 42);
-    const diskStart = cdBuf.readUInt16LE(p + 34);
-    if (p + 46 + nameLen + extraLen + commentLen > cdBuf.length) {
-      throw new Error('repair-zip: запись каталога выходит за его пределы');
-    }
-    const name = cdBuf.toString('utf8', p + 46, p + 46 + nameLen);
-    // KA24-230: ZIP64-сентинелы (0xffffffff) и disk-number — отказ: наш путь такие архивы не читает, размеры не выдумываем.
-    if (
-      compressed === 0xffffffff ||
-      uncompressed === 0xffffffff ||
-      localOffset === 0xffffffff ||
-      diskStart !== 0
-    ) {
-      throw new Error('repair-zip: ZIP64/мультидиск не поддерживается: ' + name);
-    }
-    // ZIP64 extra field (0x0001) — тот же отказ.
-    let x = p + 46 + nameLen; // DH1404D16-ZDV01 проверка после цикла читает x в той же области
-    for (; x + 4 <= p + 46 + nameLen + extraLen; ) {
-      const fieldId = cdBuf.readUInt16LE(x);
-      const fieldSize = cdBuf.readUInt16LE(x + 2);
-      if (fieldId === 0x0001) throw new Error('repair-zip: ZIP64 extra: ' + name);
-      // KL13-230: malformed extra — отказ, не молчаливая акцептация.
-      if (x + 4 + fieldSize > p + 46 + nameLen + extraLen)
-        throw new Error('repair-zip: битое extra-поле записи ' + name);
-      x += 4 + fieldSize;
-    }
-    if (extraLen && x !== p + 46 + nameLen + extraLen)
-      throw new Error('repair-zip: битое extra-поле записи ' + name);
-    // ПРЕМОНТ230: traversal в имени и неподдерживаемый метод сжатия — отказ на разборе каталога, а не при записи файла.
-    if (!isSafeRelPath(name)) throw new Error('repair-zip: небезопасное имя записи ' + name);
-    // HI17-230: зашифрованная запись (бит 0/6) не распаковывается нашим путём — отказ на разборе, а не мусор вместо файла.
-    if (flags & 0x41) throw new Error('repair-zip: зашифрованная запись ' + name);
-    if (method !== 0 && method !== 8) {
-      throw new Error('repair-zip: неподдерживаемый метод сжатия ' + method + ' записи ' + name);
-    }
-    if (seenFold.has(foldRelPath(name)))
-      throw new Error('repair-zip: дублирующаяся запись ' + name);
-    seenFold.add(foldRelPath(name));
-    entries.set(name, { name, method, crc, compressed, uncompressed, localOffset });
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  // HI17-230: мусор/обрубок после каталога — каталог не тот, что заявлен.
-  if (p !== cdBuf.length) {
-    throw new Error('repair-zip: лишние байты после каталога архива');
-  }
-  if (expectedCount != null && entries.size !== expectedCount) {
-    throw new Error(
-      'repair-zip: каталог архива неполон (' + entries.size + ' из ' + expectedCount + ')',
-    );
-  }
-  return entries;
-}
+const { parseZipCentralDirectory, parseZipEntries } = require('./integrity-zip230.js'); // распил 2.3.4, реэкспорт ниже
 
 // ---------- Докачка битых файлов single-range запросами ----------
 // Проверено на реальном ассете v2.2.6: GitHub Releases отдаёт single-range (HTTP 206) и НЕ отдаёт multi-range (501). Поэтому каждый кусок — отдельный запрос с одним Range. Ответ 200 вместо

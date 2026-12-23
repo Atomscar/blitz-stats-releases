@@ -1,38 +1,20 @@
-// Blitz Stats — Premium Look 1.0.2 (пункты 25–30).
-// Общий модуль сайта (blitz-stats-web/premium-look.js) и .exe
-// (blitz-stats-exe-v2/src-build/renderer/premium-look.js): структура
-// и API одинаковы. Распил 2.3.0: разделы 25–27 — premium-look-core.js
-// (грузится перед этим файлом, в Node — require ниже), здесь 28a–28d.
-// UMD: браузер (window.PremiumLook) + Node (module.exports, для тестов).
-//
-// Лицензии:
-// - Иконки Lucide 1.89.0 — ISC (см. vendor/lucide-LICENSE.txt и
-//   THIRD-PARTY-NOTICES.md). Из 29 вендоренных иконок 7 — производные от
-//   Feather (MIT, Cole Bemis): check, clipboard, command, download, moon,
-//   search, x. Атрибуция — в THIRD-PARTY-NOTICES.md и на экране
-//   «О программе» / в настройках («Остальное»).
-// - game-icons.net (CC BY 3.0) и Kenney UI Pack (CC0) НЕ используются:
-//   свои SVG классов танков точнее повторяют игру, а Kenney — растровый
-//   набор, чуждый чистому интерфейсу статистики (см. README, п. 26).
-// - uisfx НЕ используется: текущий синтез уже без файлов и работает;
-//   здесь только семантический слой поверх него (см. SEMANTIC_CUES).
-// - html-to-image / html2canvas НЕ используются: PNG-карточка остаётся
-//   canvas-рендером P2 (см. README, п. 29).
-// - Hover-звук НЕ делается — запрет зафиксирован (см. README, п. 27/28).
-// Секретов в файле нет.
+// Blitz Stats — Premium Look 1.0.2 (пункты 25–30). Общий модуль сайта (blitz-stats-web/premium-look.js) и .exe
+// (blitz-stats-exe-v2/src-build/renderer/premium-look.js): структура и API одинаковы. Распил 2.3.0: разделы 25–27 — premium-look-core.js
+// (грузится перед этим файлом, в Node — require ниже), здесь 28a–28d. UMD: браузер (window.PremiumLook) + Node (module.exports, для тестов).
+// Лицензии: - Иконки Lucide 1.89.0 — ISC (см. vendor/lucide-LICENSE.txt и THIRD-PARTY-NOTICES.md). Из 29 вендоренных иконок 7 — производные от
+//   Feather (MIT, Cole Bemis): check, clipboard, command, download, moon, search, x. Атрибуция — в THIRD-PARTY-NOTICES.md и на экране
+//   «О программе» / в настройках («Остальное»). - game-icons.net (CC BY 3.0) и Kenney UI Pack (CC0) НЕ используются:
+//   свои SVG классов танков точнее повторяют игру, а Kenney — растровый набор, чуждый чистому интерфейсу статистики (см. README, п. 26).
+// - uisfx НЕ используется: текущий синтез уже без файлов и работает; здесь только семантический слой поверх него (см. SEMANTIC_CUES).
+// - html-to-image / html2canvas НЕ используются: PNG-карточка остаётся canvas-рендером P2 (см. README, п. 29).
+// - Hover-звук НЕ делается — запрет зафиксирован (см. README, п. 27/28). Секретов в файле нет.
 ((global, Core) => {
   var VERSION = '1.0.2';
-
-  // ---- 28a. Silent success: тосты/плашки только для ошибок ----
-  // В приложении нет отдельного тоста — есть одна строка updateMsg
-  // (блок .notice). Успех теперь НЕ показывается: само состояние
-  // интерфейса (сохранённое значение, сменившаяся тема, обновлённые
-  // цифры) — подтверждение. Ошибки и «загружаю…» показываются как раньше.
-  // Классификатор — по тексту, чтобы не переписывать ~30 мест присвоения
-  // updateMsg: сначала отсекаются ошибки и загрузка, потом — успех.
-  // ПРЕНД-C8: отрицания успеха — ошибки, а не silent success:
-  // «не включено», «не сохранено», «Обновлено, но ключ не сохранён»
-  // обязаны показываться пользователю.
+  // ---- 28a. Silent success: тосты/плашки только для ошибок ---- В приложении нет отдельного тоста — есть одна строка updateMsg
+  // (блок .notice). Успех теперь НЕ показывается: само состояние интерфейса (сохранённое значение, сменившаяся тема, обновлённые
+  // цифры) — подтверждение. Ошибки и «загружаю…» показываются как раньше. Классификатор — по тексту, чтобы не переписывать ~30 мест присвоения
+  // updateMsg: сначала отсекаются ошибки и загрузка, потом — успех. ПРЕНД-C8: отрицания успеха — ошибки, а не silent success:
+  // «не включено», «не сохранено», «Обновлено, но ключ не сохранён» обязаны показываться пользователю.
   var ERROR_MARKERS = (
     'не удалось|ошибк|не загрузи|не сохрани|отменено|не включ|не сохран|не сброш|не обновл|' +
     'не загруж|не смен|не выключ|не примен|не деактив|не нача|не пройден|заблокирован|' +
@@ -68,8 +50,7 @@
     if (/(^|\D)0\s*(боёв|боев|боя|танков|записей|медалей)/.test(m)) return false;
     if (/(^|[\s,;])назад([\s,;.!]|$)/.test(m)) return false;
     if (/(^|[\s,;])но\s/.test(m)) return false; // «обновлено, но сессия сброшена»
-    // ER08: отрицание перед маркером успеха — ошибка, не silent success:
-    // «не были обновлены», «не был сохранён», «не вышли», «необновлено».
+    // ER08: отрицание перед маркером успеха — ошибка, не silent success: «не были обновлены», «не был сохранён», «не вышли», «необновлено».
     if (
       /(^|[\s,;])не\s+(был[а-я]*\s+)?[а-я]*(обновл|сохран|включ|выключ|загруж|смен|сброш|примен|деактив|нача|вышл|заверш)/.test(
         m,
@@ -79,12 +60,8 @@
     if (/(^|[\s,;])не(обновл|сохран|включ|выключ|загруж|смен|сброш|примен)/.test(m)) return false;
     return has(SUCCESS_MARKERS);
   }
-
-  // ---- 28b. Дельта-подсветка изменившихся чисел ----
-  // render() полностью пересоздаёт DOM, поэтому сравнение — по порядку
-  // элементов .val: снимок текстов до перерисовки, подсветка после.
-  // Подсвечиваются только ИЗМЕНИВШИЕСЯ значения; при первой загрузке
-  // (снимка нет) ничего не мигает.
+  // ---- 28b. Дельта-подсветка изменившихся чисел ---- render() полностью пересоздаёт DOM, поэтому сравнение — по порядку
+  // элементов .val: снимок текстов до перерисовки, подсветка после. Подсвечиваются только ИЗМЕНИВШИЕСЯ значения; при первой загрузке (снимка нет) ничего не мигает.
   function noteSwallowed(e) {
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
   }
@@ -123,10 +100,8 @@
     var n = 0;
     try {
       var nodes = doc.querySelectorAll('.val');
-      // ПРЕНД-C8: сравнение по ключу элемента, а не по позиции —
-      // вставка в начало не мигает всем. Без ключей — мультисет текстов:
-      // неизменённые значения не мигают, мигает только новое/изменённое.
-      // HN20-230: мультисеты на Map-счётчиках — O(n), не indexOf+splice O(n^2).
+      // ПРЕНД-C8: сравнение по ключу элемента, а не по позиции — вставка в начало не мигает всем. Без ключей — мультисет текстов:
+      // неизменённые значения не мигают, мигает только новое/изменённое. HN20-230: мультисеты на Map-счётчиках — O(n), не indexOf+splice O(n^2).
       var prevByKey = new Map(); // key -> {counts:Map,total}
       var prevTexts = new Map();
       var prevUnkeyedCount = 0;
@@ -146,8 +121,7 @@
           } else {
             prevUnkeyedCount++;
           }
-          // CK23-230: безключевой узел сравнивается только с прежними
-          // безключевыми текстами; новый безключевой элемент при только
+          // CK23-230: безключевой узел сравнивается только с прежними безключевыми текстами; новый безключевой элемент при только
           // ключевых прежних — не «изменение», не мигает.
           if (!entry.k) bump(prevTexts, entry.t);
         } else {
@@ -157,8 +131,7 @@
       });
       var flashNodes = []; // П26DU-TB03: сначала собрать изменившиеся
       for (var i = 0; i < Math.min(nodes.length, 10000); i++) {
-        // JC7-230
-        // ПАW6-230: один битый узел не блокирует подсветку остальных.
+        // JC7-230 ПАW6-230: один битый узел не блокирует подсветку остальных.
         try {
           var key = valKey(nodes[i]);
           var text = nodes[i].textContent;
@@ -174,8 +147,7 @@
             // CK23: новый ключевой элемент не мигает.
             changed = false;
           } else {
-            // GE15/CK23-230: элемент без ключа — мультисет прежних
-            // безключевых текстов; прежних безключевых нет — элемент новый.
+            // GE15/CK23-230: элемент без ключа — мультисет прежних безключевых текстов; прежних безключевых нет — элемент новый.
             var cnt2 = prevTexts.get(text) || 0;
             if (cnt2 === 0) changed = prevUnkeyedCount > 0;
             else prevTexts.set(text, cnt2 - 1);
@@ -185,8 +157,7 @@
           /* узел пропущен, остальные подсвечиваются */ noteSwallowed(_e2);
         }
       }
-      // П26DU-TB03: класс снимается со всех узлов, layout читается один
-      // раз, класс добавляется всем — повторная вспышка перезапускается
+      // П26DU-TB03: класс снимается со всех узлов, layout читается один раз, класс добавляется всем — повторная вспышка перезапускается
       // (DH1734-LW12) без принудительного layout на каждый узел.
       if (flashNodes.length) {
         for (var j = 0; j < flashNodes.length; j++) {
@@ -215,11 +186,8 @@
     }
     return n;
   }
-
-  // ---- 28c. View Transitions при смене периода ----
-  // Только смена периода (один вызов); остальное — существующая анимация
-  // view-anim агента анимаций, её не трогаем. Fallback — обычный вызов.
-  // При prefers-reduced-motion — тоже обычный вызов, без перехода.
+  // ---- 28c. View Transitions при смене периода ---- Только смена периода (один вызов); остальное — существующая анимация
+  // view-anim агента анимаций, её не трогаем. Fallback — обычный вызов. При prefers-reduced-motion — тоже обычный вызов, без перехода.
   var vtQueue = null; // HN37-230: async fn сериализуются, не гоняются
   function bumpSwallowed() {
     if (typeof window !== 'undefined' && window.__swallowedErrors != null)
@@ -360,12 +328,10 @@
     // может дождаться загрузки+перехода; sync fn — прежний boolean.
     return result.promise ? result : result.started;
   }
-
   // ---- 28d. Ctrl+K — командная палитра ----
   // Список команд — данные; выполнение — в index.html (runPremiumCommand),
   // потому что команды зовут load()/window.blitz той стороны.
-  // Команды, которых нет на стороне (нет аккаунта / нет PNG), фильтруются
-  // при показе по полю needs.
+  // Команды, которых нет на стороне (нет аккаунта / нет PNG), фильтруются при показе по полю needs.
   var COMMANDS = (
     'refresh|Обновить статистику|Живые данные сервера|account\n' +
     'new-session|Новая сессия|Сбросить счётчик сессии|account\n' +
@@ -389,7 +355,59 @@
       return Object.freeze(cmd);
     });
   Object.freeze(COMMANDS); // ER09
-  function filterCommands(q, hasAccount) {
+  // П23BP234 (QC 13:39): палитра на языке интерфейса. Названия и
+  // подсказки — словари en/uk, русский остаётся запасным для поиска.
+  var COMMAND_I18N = {
+    en: {
+      refresh: ['Refresh statistics', 'Live server data'],
+      'new-session': ['New session', 'Reset the session counter'],
+      'go-main': ['Go to: Statistics', 'Main tab'],
+      'go-vehicles': ['Go to: Vehicles', 'Per-tank statistics'],
+      'go-session': ['Go to: Session', 'Session battles and history'],
+      'go-progress': ['Go to: Progress', 'Progress, goals and records'],
+      'go-games': ['Go to: Games and ratings', 'Games, ratings and achievements'],
+      settings: ['Open settings', 'Theme, sound, keys'],
+      colorblind: ['Colorblind mode: on/off', 'Okabe-Ito palette'],
+      scheme: ['Theme: dark / light', 'Switch the color theme'],
+      'copy-nick': ['Copy nickname', 'Current account nickname'],
+      'export-png': ['Download PNG card', 'Statistics as an image'],
+      'whats-new': ["What's new", 'Version history'],
+      search: ['Find player', 'By nickname or clan'],
+    },
+    uk: {
+      refresh: ['Оновити статистику', 'Живі дані сервера'],
+      'new-session': ['Нова сесія', 'Скинути лічильник сесії'],
+      'go-main': ['Перейти: Статистика', 'Головна вкладка'],
+      'go-vehicles': ['Перейти: Техніка', 'Статистика по танках'],
+      'go-session': ['Перейти: Сесія', 'Бої сесії та історія'],
+      'go-progress': ['Перейти: Прогрес', 'Прогрес, цілі та рекорди'],
+      'go-games': ['Перейти: Ігри та рейтинги', 'Ігри, рейтинги та досягнення'],
+      settings: ['Відкрити налаштування', 'Тема, звук, ключі'],
+      colorblind: ['Режим для дальтоніків: вкл/викл', 'Палітра Okabe-Ito'],
+      scheme: ['Тема: темна / світла', 'Перемкнути тему'],
+      'copy-nick': ['Скопіювати нік', 'Нік поточного акаунта'],
+      'export-png': ['Завантажити PNG-картку', 'Статистика картинкою'],
+      'whats-new': ['Що нового', 'Історія версій'],
+      search: ['Знайти гравця', 'За ніком або кланом'],
+    },
+  }; /* П23BP234 словарь палитры en/uk, компактно под cap модуля */
+  function commandLang(lang) {
+    var l = String(lang == null ? '' : lang)
+      .trim()
+      .toLowerCase()
+      .split(/[-_]/)[0];
+    if (l === 'ua') l = 'uk';
+    return l === 'en' || l === 'uk' ? l : 'ru';
+  }
+  function localizeCommand(c, lang) {
+    var dict = COMMAND_I18N[commandLang(lang)];
+    var pair = dict && dict[c.id];
+    if (!pair) return c;
+    var out = { id: c.id, title: pair[0], hint: pair[1] };
+    if (c.needs) out.needs = c.needs;
+    return Object.freeze(out);
+  }
+  function filterCommands(q, hasAccount, lang) {
     // ПРЕНД-C8: q любого типа не крашит; поиск также по id команды.
     // Мёртвое поле keys убрано: реальных хоткеев у команд нет, палитра
     // открывается Ctrl+K — выдумывать сочетания нельзя.
@@ -519,13 +537,23 @@
       }
       return w;
     };
-    if (query && !tokens.length) return []; /* П23CMDK232 запрос только из пунктуации честно пуст, а не все команды */
+    if (query && !tokens.length)
+      return []; /* П23CMDK232 запрос только из пунктуации честно пуст, а не все команды */
+    var lang234 = commandLang(lang);
     return COMMANDS.filter((c) => {
       if (c.needs === 'account' && hasAccount !== true) return false; // ПCU-230
       if (!tokens.length) return true;
       var hay = foldCmdVZ(
-        c.id + ' ' + c.title + ' ' + c.hint,
-      ); /* ПDH0544D16-VZ09 та же складка у команд */
+        c.id +
+          ' ' +
+          c.title +
+          ' ' +
+          c.hint +
+          ' ' +
+          (COMMAND_I18N.en[c.id] || []).join(' ') +
+          ' ' +
+          (COMMAND_I18N.uk[c.id] || []).join(' '),
+      ); /* ПDH0544D16-VZ09 + П23BP234 поиск по трём языкам */
       return tokens.every((w) =>
         [w, remap(w, LAYOUT), remap(w, LAYOUT_REV)].some(
           (v) =>
@@ -534,9 +562,8 @@
               -1 /* ПDH0544D16-VZ09 варианты раскладки той же складкой */,
         ),
       );
-    });
+    }).map((c) => localizeCommand(c, lang234)); // П23BP234 подписи на языке интерфейса
   }
-
   var api = {
     VERSION,
     OKABE: Core.OKABE,

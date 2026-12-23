@@ -18,6 +18,7 @@ const path = require('node:path');
 const SRC = path.join(__dirname, '..');
 const Core = require('../ps228-core.js');
 const Ps = require('../ps228.js');
+const Hist = require('../ps228-history232.js'); // распил 2.3.4: разделы аккаунта
 
 const ID = 123456789;
 const snap = (date, battles, wins, damage, extra) =>
@@ -73,6 +74,15 @@ test('реэкспорт из ps228.js — те же ссылки (===), клю�
     'ownerCanonPS',
     'regionCanonPS', // фаза31: экспорт используется продуктом
   ]);
+  for (const key of [
+    'USER_SECTIONS232',
+    'rescueUserSections232',
+    'HISTORY_SECTIONS232',
+    'ACCOUNT_SECTION_FATE232',
+    'cleanHistorySections232',
+  ]) {
+    assert.equal(Ps[key], Hist[key], key);
+  }
   assert.deepEqual(Object.keys(Ps), [
     'KEEP_DAYS',
     'validDate',
@@ -89,6 +99,11 @@ test('реэкспорт из ps228.js — те же ссылки (===), клю�
     'rangeDelta',
     'dailySeries',
     'archiveAccount',
+    'USER_SECTIONS232', // П23US232
+    'rescueUserSections232', // П23USL232
+    'HISTORY_SECTIONS232', // П23HS232 история аккаунтов
+    'ACCOUNT_SECTION_FATE232', // П23HS232 судьба разделов канона
+    'cleanHistorySections232', // П23HS232 очистка истории
     'restoreAccount',
     'mergeImported',
     'snapshotStatus',
@@ -288,18 +303,33 @@ test('регистрация: core перед родителем, оба ≤600,
     lines('ps228-core.js') <= capFor('ps228-core.js', 600),
     'core ' + lines('ps228-core.js'),
   );
+  assert.ok(
+    lines('ps228-history232.js') <= capFor('ps228-history232.js', 600),
+    'history ' + lines('ps228-history232.js'),
+  );
   const pkg = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'));
   assert.ok(pkg.build.files.indexOf('ps228-core.js') >= 0);
   assert.ok(pkg.build.files.indexOf('ps228-core.js') < pkg.build.files.indexOf('ps228.js'));
+  assert.ok(
+    pkg.build.files.indexOf('ps228-history232.js') > pkg.build.files.indexOf('ps228-core.js'),
+  );
+  assert.ok(pkg.build.files.indexOf('ps228-history232.js') < pkg.build.files.indexOf('ps228.js'));
   const ordering = fs.readFileSync(path.join(SRC, 'asar-ordering.txt'), 'utf8').split('\n');
   assert.ok(ordering.indexOf('ps228-core.js') >= 0);
   assert.ok(ordering.indexOf('ps228-core.js') < ordering.indexOf('ps228.js'));
+  assert.ok(ordering.indexOf('ps228-history232.js') > ordering.indexOf('ps228-core.js'));
+  assert.ok(ordering.indexOf('ps228-history232.js') < ordering.indexOf('ps228.js'));
   const startup = fs.readFileSync(path.join(SRC, 'startup230.js'), 'utf8');
-  assert.ok(startup.includes("'ps228-core.js',\n  'ps228.js',"));
+  assert.ok(startup.includes("'ps228-core.js', 'ps228-history232.js',\n  'ps228.js',"));
   const catchBaseline = JSON.parse(
     fs.readFileSync(path.join(SRC, 'tools', 'catch-ratchet-baseline.json'), 'utf8'),
   );
   assert.deepEqual(catchBaseline.files['ps228-core.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
+  assert.deepEqual(catchBaseline.files['ps228-history232.js'], {
     commentOnly: 0,
     empty: 0,
     promiseEmpty: 0,
@@ -319,5 +349,10 @@ test('регистрация: core перед родителем, оба ≤600,
   assert.ok(
     !('ps228-core.js' in ratchet.grandfathered) || ratchet.grandfathered['ps228-core.js'] > 600,
     'grandfathered только для >600: ps228-core.js',
+  ); // фаза32: cap в baseline
+  assert.ok(
+    !('ps228-history232.js' in ratchet.grandfathered) ||
+      ratchet.grandfathered['ps228-history232.js'] > 600,
+    'grandfathered только для >600: ps228-history232.js',
   ); // фаза32: cap в baseline
 });

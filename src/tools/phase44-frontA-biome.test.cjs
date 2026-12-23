@@ -111,8 +111,9 @@ test('Ф44A arguments не осталось в затронутых файлах
 });
 
 test('Ф44A ложный useMathMinMax по датам-строкам не тронут', () => {
-  const core = read('renderer/section-p6-core.js');
+  const core = read('renderer/section-p6-core2.js'); // канон после распила section-p6
   assert.ok(core.includes('const from = per.startDate < spanStart ? spanStart : per.startDate;'));
   assert.ok(core.includes('const to = per.endDate > todayStr ? todayStr : per.endDate;'));
+  assert.ok(!/Math\.max\(per\.startDate/.test(core + read('renderer/section-p6-core.js')));
   assert.ok(Number.isNaN(Math.max('2026-12-18', '2026-12-01'))); // Math.max по строкам — NaN
 });

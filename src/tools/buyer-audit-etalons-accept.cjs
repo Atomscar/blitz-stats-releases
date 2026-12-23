@@ -34,7 +34,6 @@ const {
   formatManifest,
   aaRefSums,
 } = require('./screenshot-diff.cjs');
-const { argValue } = require('./cli-args230.cjs');
 
 function validateCandidate(manifest) {
   const problems = [];
@@ -92,7 +91,10 @@ function crossRunnerProblems(candidate, sibling, runner, siblingRunner) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const get = (flag) => argValue(args, flag);
+  const get = (flag) => {
+    const i = args.indexOf(flag);
+    return i >= 0 ? args[i + 1] : null;
+  };
 
   const runner = get('--runner');
   const candidate = get('--candidate');

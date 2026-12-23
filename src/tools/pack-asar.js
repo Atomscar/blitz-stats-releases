@@ -50,7 +50,7 @@ const STAGE = (() => {
 })();
 // HS18: publish.url — строгий charset, newline/YAML-инъекция не проходит.
 const PUBLISH_URL_RE =
-  /^https:\/\/raw\.githubusercontent\.com\/Atomscar\/blitz-stats-releases\/[A-Za-z0-9._~/-]+$/;
+  /^https:\/\/raw\.githubusercontent\.com\/Atomscar\/blitz-stats-releases\/main$/;
 
 // ПDT8-230: STAGE-симлинк запрещён до любого rmSync recursive —
 // удаление шло бы в цель симлинка, а не в сам stage.

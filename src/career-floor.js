@@ -37,11 +37,9 @@ const {
   noteRawRatedSeason,
   clearLoadedCareerMaps232,
 } = require('./career-floor-core.js');
-// Применяет пол к карьере. opts: { prev, floor, serverCareer, accountId }. Возвращает { career, floor }: карьера с поднятыми счётчиками и обновлённый пол (с accountId). Пол чужого
-// аккаунта не применяется.
+// Применяет пол к карьере. opts: { prev, floor, serverCareer, accountId }. Возвращает { career, floor }: карьера с поднятыми счётчиками и обновлённый пол (с accountId). Пол чужого аккаунта не применяется.
 function applyCareerFloor(career, opts) {
-  // ПDV6-230: снимок opts по полям — бросающий геттер (floor/prev/…)
-  // даёт null по полю, а не роняет применение пола.
+  // ПDV6-230: снимок opts по полям — бросающий геттер (floor/prev/…) даёт null по полю, а не роняет применение пола.
   const o = {};
   if (opts && typeof opts === 'object') {
     for (const k of [
@@ -103,12 +101,9 @@ function applyCareerFloor(career, opts) {
     }; /* DH1829D16-ZGP03 чужой пол не применяется, владелец не переписывается */
   const careerAccountId = careerOwner.key;
   const accountId = careerAccountId != null ? careerAccountId : optsOwner.key;
-  // ПКФ229 identity-fencing: источник пола — только при точном
-  // совпадении accountId; неизвестный владелец != совпадение.
+  // ПКФ229 identity-fencing: источник пола — только при точном совпадении accountId; неизвестный владелец != совпадение.
   const storedRaw = o.floor && typeof o.floor === 'object' ? o.floor : null;
-  // П29TQ29-TQ01: источник пола — пара ID+регион, не только ID: prev/
-  // serverCareer/floor чужого региона того же ID карьеру не поднимают;
-  // П21LEG legacy без региона — eu, na/asia не усыновляют.
+  // П29TQ29-TQ01: источник пола — пара ID+регион, не только ID: prev/ serverCareer/floor чужого региона того же ID карьеру не поднимают; П21LEG legacy без региона — eu, na/asia не усыновляют.
   const targetRegTQ = regionCanonCF(o).key || regionCanonCF(career).key; /* DH1829D16-ZGP03 */
   // biome-ignore format: компактно (ratchet модуля)
   const regionOkTQ = (src) => { const rc = regionCanonCF(src); // П21LEG
@@ -119,8 +114,7 @@ function applyCareerFloor(career, opts) {
   const prevOwn = sameAccount(o.prev, accountId) && regionOkTQ(o.prev) ? o.prev : null;
   const serverOwn =
     sameAccount(o.serverCareer, accountId) && regionOkTQ(o.serverCareer) ? o.serverCareer : null;
-  // JN35-230: счётчики каждого источника читаются один раз — flip-геттер
-  // prev.tournamentBattles не даёт второе значение в турникетах ниже.
+  // JN35-230: счётчики каждого источника читаются один раз — flip-геттер prev.tournamentBattles не даёт второе значение в турникетах ниже.
   const prevCounters = careerCounters(prevOwn);
   let floor = mergeCareerFloor(careerCounters(stored), prevCounters);
   floor = mergeCareerFloor(floor, careerCounters(serverOwn));
@@ -131,8 +125,7 @@ function applyCareerFloor(career, opts) {
   if (tourSrc && sameAccount(tourSrc, accountId) && regionOkTQ(tourSrc))
     noteLoadedTournaments(accountId, floorRegion, tourSrc.tournamentBattles); /* DH1829D16-ZGP03 */
   const c = cleanEcho(career) || {};
-  // ПDV6-230: updatedAt из будущего/битый — не факт, честный null.
-  // JN33-230: epoch-секунды нормализуются в мс, как lastBattleTime.
+  // ПDV6-230: updatedAt из будущего/битый — не факт, честный null. JN33-230: epoch-секунды нормализуются в мс, как lastBattleTime.
   if ('updatedAt' in c && c.updatedAt != null) {
     const rawT = typeof c.updatedAt === 'number' ? c.updatedAt : Date.parse(c.updatedAt);
     const t = Number.isFinite(rawT) && rawT > 0 && rawT < 1e12 ? rawT * 1000 : rawT;
@@ -150,18 +143,16 @@ function applyCareerFloor(career, opts) {
     const rawB = seasonB != null ? seasonB : liveB;
     if (rawB != null) { c.ratedBattlesSeason = rawB; const rawW = canonSeasonCnt(seasonB != null ? c.ratedWinsSeason : c.ratedWins); c.ratedWinsSeason = rawW != null && rawW <= rawB ? rawW : null;
       if (seasonB != null || liveB < floorB) noteRawRatedSeason(accountId, floorRegion, rawB, c.ratedWinsSeason); } }
-  // Рейтинговая группа — целиком с пола, если живой сезон сбросился
-  // (живые rated ниже пола). Производные — из итоговых значений.
+  // Рейтинговая группа — целиком с пола, если живой сезон сбросился (живые rated ниже пола). Производные — из итоговых значений.
   const liveRated = liveNum('ratedBattles') || 0;
   const floorRated = floorNum('ratedBattles') || 0;
   // ПРЕЗ-230 (AG-C05 vs unit C4): равные бои, но победы/поражения/урон пола ВЫШЕ живых — живые счётчики регрессировали при том же числе боёв (wins внутри сезона не убывают: 90→10 при
   // 100 боях — глюк API или новый сезон, догнавший пол по боям). Философия модуля — счётчики только растут (для regular пол побеждает всегда); оставлять живое при равном battles
-  // значило: карьера показывает 10, пол навсегда держит 90 и воскрешает их при следующем сбросе. Поэтому группа целиком с пола и в этом случае. Равные бои и живые счётчики не ниже пола
+  // значило: карьера показывает 10, пол навсегда держит 90 и воскрешает их при следующем сбросе.…
   // — живой сезон, rated остаётся живым. Триггер — именно победы: поражения при росте побед закономерно падают (равные бои), это коррекция вверх, а не регрессия.
   const floorRatedWins = floorNum('ratedWins');
   const liveRatedWins = liveNum('ratedWins');
-  // FC07: при равных боях и победах регрессия losses/damage пола —
-  // тоже регрессия (пол воскресил бы их при следующем сбросе).
+  // FC07: при равных боях и победах регрессия losses/damage пола — тоже регрессия (пол воскресил бы их при следующем сбросе).
   const floorRatedLosses = floorNum('ratedLosses');
   const liveRatedLosses = liveNum('ratedLosses');
   const floorRatedDamage = floorNum('ratedDamageDealt');
@@ -178,8 +169,7 @@ function applyCareerFloor(career, opts) {
           (floorRatedDamage != null &&
             (liveRatedDamage == null || floorRatedDamage > liveRatedDamage)))));
   if (floorRated > liveRated || ratedRegressed) {
-    // Группа целиком с пола: нет побед/урона пола — null, а не цифры
-    // живого нового сезона поверх старых боёв (смешанный сезон).
+    // Группа целиком с пола: нет побед/урона пола — null, а не цифры живого нового сезона поверх старых боёв (смешанный сезон).
     c.ratedBattles = floorRated;
     const ratedField = (k) => floorNum(k);
     c.ratedWins = ratedField('ratedWins');
@@ -192,8 +182,7 @@ function applyCareerFloor(career, opts) {
         : null;
   }
 
-  // Обычные бои — максимум по каждому счётчику (страховка: lifetime
-  // только растёт, на практике живой всегда выше пола).
+  // Обычные бои — максимум по каждому счётчику (страховка: lifetime только растёт, на практике живой всегда выше пола).
   let regFloored = false;
   const REG_KEYS = [
     'regularBattles',
@@ -205,9 +194,7 @@ function applyCareerFloor(career, opts) {
     'frags',
     'survived',
   ];
-  // FC06: max по счётчикам двух когерентных эпох может дать
-  // wins+losses>battles (Frankenstein) — тогда группа целиком из
-  // когерентной эпохи с большим числом боёв, как merge (CI34).
+  // FC06: max по счётчикам двух когерентных эпох может дать wins+losses>battles (Frankenstein) — тогда группа целиком из когерентной эпохи с большим числом боёв, как merge (CI34).
   const maxOf = (k) => {
     const fv = floorNum(k);
     const lv = liveNum(k);
@@ -264,8 +251,7 @@ function applyCareerFloor(career, opts) {
     shotsPresent = true;
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
   }
-  // KT18-230: sanitizeCounters больше не мутирует вход — результат
-  // применяется явно, иначе невозможные счётчики остались бы в c.
+  // KT18-230: sanitizeCounters больше не мутирует вход — результат применяется явно, иначе невозможные счётчики остались бы в c.
   Object.assign(c, sanitizeCounters(c));
   const b = liveNum('regularBattles');
   const wins = liveNum('wins');
@@ -276,8 +262,7 @@ function applyCareerFloor(career, opts) {
   c.winrate = pctOf(wins, b);
   c.avgDamage = b && dmg != null ? roundRatio(dmg, b, 1) : null;
   c.avgXp = b && xp != null ? roundRatio(xp, b, 1) : null;
-  // QC232: нулевой знаменатель при положительном числителе — лучшее
-  // значение (Infinity, показ «∞»), как таблица техники; 0/0 — ноль.
+  // QC232: нулевой знаменатель при положительном числителе — лучшее значение (Infinity, показ «∞»), как таблица техники; 0/0 — ноль.
   c.damageRatio =
     dmgIn != null && dmg != null && b
       ? dmgIn === 0
@@ -287,10 +272,7 @@ function applyCareerFloor(career, opts) {
         : roundRatio(dmg, dmgIn, 100)
       : null;
   c.fragsPerBattle = b && frags != null ? roundRatio(frags, b, 100) : null;
-  // methods36-A D3: кросс-полевые инварианты. Известны battles+survived
-  // — deaths и survival ПЕРЕСЧИТЫВАЮТСЯ из счётчиков, passthrough из
-  // битого store/снимка (survived=0, survival=99, deaths=5 при 100
-  // боях) не публикуется как факт.
+  // methods36-A D3: кросс-полевые инварианты. Известны battles+survived…
   const survivedLive = liveNum('survived');
   let deaths = liveNum('deaths');
   if (b != null && survivedLive != null && survivedLive <= b) {
@@ -348,8 +330,7 @@ function applyCareerFloor(career, opts) {
     }
   }
 
-  // П29TQ29-TQ04: частичный ответ — бои выросли, числитель неизвестен:
-  // производная из счётчика пола на новые бои выдумывала поражение/0 урона; честный null (все производные).
+  // П29TQ29-TQ04: частичный ответ — бои выросли, числитель неизвестен: производная из счётчика пола на новые бои выдумывала поражение/0 урона; честный null (все производные).
   {
     const rawLiveTQ = (k) => {
       try {
@@ -380,8 +361,7 @@ function applyCareerFloor(career, opts) {
         c.ratedAvgDamage = null;
     }
   }
-  // ПEP4-230 (EP10/EP11): passthrough-поля валидируются капами и
-  // кросс-счётчиками, невозможное — null, не факт.
+  // ПEP4-230 (EP10/EP11): passthrough-поля валидируются капами и кросс-счётчиками, невозможное — null, не факт.
   {
     const pctField = (k) => {
       if (k in c)
@@ -420,8 +400,7 @@ function applyCareerFloor(career, opts) {
       c.apiMaxFrags = null;
     if (c.spotted != null && b != null && c.spotted > b * 7) c.spotted = null;
     if ('avgSpotted' in c) {
-      // HX18-230: passthrough ровно 7/7 каждый бой — не факт (потолок
-      // эксклюзивен); пересчёт из spotted/battles ниже не страдает.
+      // HX18-230: passthrough ровно 7/7 каждый бой — не факт (потолок эксклюзивен); пересчёт из spotted/battles ниже не страдает.
       const avgOk = typeof c.avgSpotted === 'number' && c.avgSpotted >= 0 && c.avgSpotted < 7;
       c.avgSpotted =
         c.spotted != null && b
@@ -441,9 +420,7 @@ function applyCareerFloor(career, opts) {
         bt != null && bt <= 1000000000 && (b == null || bt <= Math.max(b, 1) * 3600) ? bt : null;
     }
     if ('avgBattleTime' in c) {
-      // HX18-230: при известном battleTime среднее пересчитывается из
-      // счётчиков (3600 при battleTime=10/100 боёв — противоречие);
-      // passthrough-потолок 3600 эксклюзивен, как avgSpotted=7.
+      // HX18-230: при известном battleTime среднее пересчитывается из счётчиков (3600 при battleTime=10/100 боёв — противоречие); passthrough-потолок 3600 эксклюзивен, как avgSpotted=7.
       c.avgBattleTime =
         c.battleTime != null && b
           ? roundRatio(c.battleTime, b, 1)
@@ -507,8 +484,7 @@ function applyCareerFloor(career, opts) {
       c.survival =
         typeof c.survival === 'number' && Math.abs(c.survival - derived) > 0.51 ? null : derived;
     }
-    // GJ21-230: сырьё до sanitize; финальный счётчик — только если и
-    // sanitize его пропустил (не воскрешаем срезанное капом 1e9).
+    // GJ21-230: сырьё до sanitize; финальный счётчик — только если и sanitize его пропустил (не воскрешаем срезанное капом 1e9).
     const hitsRaw = hitsIn;
     const shotsRaw = shotsIn;
     // GJ21: shots ≤200/бой, иначе пара и hitRate null.
@@ -525,8 +501,7 @@ function applyCareerFloor(career, opts) {
         : null;
     if ('hits' in c) c.hits = hits;
     if ('shots' in c) c.shots = shots;
-    // HX18-230: hitRate и accuracy — одна метрика; противоречащая пара
-    // без hits/shots (10 против 90) — обе неизвестны, не два факта.
+    // HX18-230: hitRate и accuracy — одна метрика; противоречащая пара без hits/shots (10 против 90) — обе неизвестны, не два факта.
     if (
       !hitsPresent &&
       !shotsPresent &&
@@ -546,8 +521,7 @@ function applyCareerFloor(career, opts) {
     }
   }
 
-  // FV15: passthrough nickname/ratedLeague/sourceLabel/date —
-  // валидируются, объект/скрипт/несуществующая дата не факт.
+  // FV15: passthrough nickname/ratedLeague/sourceLabel/date — валидируются, объект/скрипт/несуществующая дата не факт.
   if ('nickname' in c) {
     const nick =
       typeof c.nickname === 'string'
@@ -573,9 +547,7 @@ function applyCareerFloor(career, opts) {
             .trim() || null
         : null;
   }
-  // П30VI06 + DH2146D16-ZJG01/02/03: вложенная лига сверяется и без
-  // плоского ratedLeague, выдуманное место вырезается в любой форме
-  // ключа и на любой глубине, лига-синоним только из белого списка.
+  // П30VI06 + DH2146D16-ZJG01/02/03: вложенная лига сверяется и без плоского ratedLeague, выдуманное место вырезается в любой форме ключа и на любой глубине, лига-синоним только из белого списка.
   {
     const normK = (k) => String(k).toLowerCase().replace(/[-_]/g, '');
     const placeK = new Set(
@@ -692,8 +664,7 @@ function applyCareerFloor(career, opts) {
                     : 'Бриллиантовая';
       } else c.ratedLeague = null;
     } else if (mm != null && mm > 1700 && mm <= 20000) {
-      // П25BO-230: legacy сырой mm <=1700 без ratingView лигу не даёт
-      // (302 — не Бронза, а неотличимый сырой индекс до свежего API).
+      // П25BO-230: legacy сырой mm <=1700 без ratingView лигу не даёт (302 — не Бронза, а неотличимый сырой индекс до свежего API).
       c.ratedLeague =
         mm < 2000
           ? 'Бронза'
@@ -726,8 +697,7 @@ function applyCareerFloor(career, opts) {
     }
     if (!dateOk) c.date = null;
   }
-  // FV16: createdAt после lastBattleTime — противоречие, обе даты
-  // неизвестны (какая из них врёт, доказать нельзя).
+  // FV16: createdAt после lastBattleTime — противоречие, обе даты неизвестны (какая из них врёт, доказать нельзя).
   {
     const toMs = (v) =>
       typeof v === 'number' && Number.isFinite(v)
@@ -745,8 +715,7 @@ function applyCareerFloor(career, opts) {
     }
   }
 
-  // Турниры: максимум из пола, прошлой карьеры и живой (живая всегда
-  // null — API не публикует). Нет нигде — честный null.
+  // Турниры: максимум из пола, прошлой карьеры и живой (живая всегда null — API не публикует). Нет нигде — честный null.
   const tourCandidates = [floorNum('tournamentBattles')];
   if (prevCounters) tourCandidates.push(prevCounters.tournamentBattles);
   tourCandidates.push(liveNum('tournamentBattles'));
@@ -754,9 +723,7 @@ function applyCareerFloor(career, opts) {
   const tourVals = tourCandidates.filter((v) => v != null);
   c.tournamentBattles = tourVals.length ? Math.max.apply(null, tourVals) : null;
 
-  // Итог: обычные + рейтинг + турниры (турниры null = без турниров).
-  // Обычные неизвестны, а другие известны — итог неизвестен, не
-  // частичная сумма под видом тотала.
+  // Итог: обычные + рейтинг + турниры (турниры null = без турниров). Обычные неизвестны, а другие известны — итог неизвестен, не частичная сумма под видом тотала.
   const regTotal = liveNum('regularBattles');
   const ratedTotal = liveNum('ratedBattles');
   const tourTotal = liveNum('tournamentBattles');
@@ -774,8 +741,7 @@ function applyCareerFloor(career, opts) {
   const newFloor = mergeCareerFloor(floor, careerCounters(c));
   let ownFloor =
     newFloor && accountId != null ? Object.assign({ accountId: accountId }, newFloor) : null;
-  // FV14: счётчики были, но все невозможны без боёв — пол честно
-  // объект с null по полям, а не отсутствующий пол.
+  // FV14: счётчики были, но все невозможны без боёв — пол честно объект с null по полям, а не отсутствующий пол.
   if (!ownFloor && accountId != null && careerCounters(career)) {
     ownFloor = { accountId: accountId };
     for (const k of FLOOR_KEYS) ownFloor[k] = null;

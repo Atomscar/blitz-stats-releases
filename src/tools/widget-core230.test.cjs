@@ -187,6 +187,7 @@ test('распил: регистрация в упаковке, headroom <=560, 
   );
   for (const [core, parent] of [
     ['widget-layout-core230.js', 'widget-layout.js'],
+    ['widget-layout-base230.js', 'widget-layout.js'], // распил 2.3.4 до капа 560
     ['widget-extras-core230.js', 'widget-extras.js'],
   ]) {
     assert.equal(pkg.build.files.includes(core), true, core);
@@ -217,10 +218,13 @@ test('распил: регистрация в упаковке, headroom <=560, 
   for (const f of [
     'widget-layout.js',
     'widget-layout-core230.js',
+    'widget-layout-base230.js',
     'widget-extras.js',
     'widget-extras-core230.js',
   ]) {
     const lines = fs.readFileSync(path.join(SRC, f), 'utf8').split('\n').length - 1;
     assert.ok(lines <= capFor(f, 560), f + ': ' + lines);
+    // Распил 2.3.4: layout-семейство — явный кап 560, grandfathered 685 кап не поднимает.
+    if (f.startsWith('widget-layout')) assert.ok(lines <= 560, f + ' >560: ' + lines);
   }
 });

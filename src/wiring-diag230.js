@@ -2,13 +2,20 @@
 // ради ratchet): ai/store диагностика, канарейка, имя файла, гейт
 // обновления и лестница самовосстановления (createGateHeal230).
 
-const { strictNum: num, strictCount, strictIsoMs, safeGet } = require('./strict-num230.js');
+const { strictNum: num, strictCount, strictIsoMs } = require('./strict-num230.js');
 const Diagnostics = require('./diagnostics.js');
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
-// HA08: бросающий getter поля store — битое поле (undefined), не throw
-// диагностики на повреждённом store.
+// HA08: бросающий getter поля store — битое поле (undefined), не throw диагностики на повреждённом store.
+function safeGet(o, k) {
+  try {
+    return o == null ? undefined : o[k];
+  } catch (e) {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+    return undefined;
+  }
+}
 // HA: запись в frozen/accessor проверяется чтением, не фактом присваивания.
 function trySet(o, k, v) {
   try {
@@ -114,8 +121,7 @@ function diagAiStoreStateOf(store, aiEnabled) {
   // самовосстановление ставит 30 минут, неделя — щедрый потолок.
   const fallbackUntil =
     fallbackRaw != null && fallbackRaw <= nowMs + 7 * 86400000 ? fallbackRaw : null;
-  // ПBR4-230: aiEnabled строго true ('false' из синка = выключен);
-  // давняя ошибка ИИ не предупреждает вечно.
+  // ПBR4-230: aiEnabled строго true ('false' из синка = выключен); давняя ошибка ИИ не предупреждает вечно.
   const aiOn = aiEnabled === true;
   // JI09/JI10: успех смягчает ошибку, только если он доказанно ПОСЛЕ
   // неё; мусорный/ранний aiLastAt fail до warn не понижает.
@@ -248,8 +254,7 @@ function createGateHeal230(deps) {
         log('[update] save failed: ' + scrubErrorText(e));
       }
     };
-    // DI33: manual строго true — строка 'false' из синка не чистит
-    // отложенное обновление посреди игры.
+    // DI33: manual строго true — строка 'false' из синка не чистит отложенное обновление посреди игры.
     if (manual === true) {
       // HA04: очистка проверяется чтением (frozen не врёт «не отложено»).
       if (!trySet(s, 'updateDeferred', null)) {
@@ -260,8 +265,7 @@ function createGateHeal230(deps) {
     }
     const plan = updatePlan(false);
     if (plan.action !== 'download') {
-      // CW-D33: версия — только валидный semver; newline/мусор не едет
-      // в лог (log injection) и в store.
+      // CW-D33: версия — только валидный semver; newline/мусор не едет в лог (log injection) и в store.
       const rawVersion = typeof safeGet(upd, 'version') === 'string' ? safeGet(upd, 'version') : '';
       // FD07: prerelease/build — непустые идентификаторы через точку
       // ('1.2.3-a..b' не semver и в store не едет).
@@ -571,8 +575,7 @@ function ensureExtTarget(filePath, ext, existsSync) {
     exists,
     checkFailed,
     needsConfirm: changed && (exists || checkFailed),
-    // DH0824D16-ZL04: сбой проверки существования — не факт
-    // существования: причина отказа называется честно.
+    // DH0824D16-ZL04: сбой проверки существования — не факт существования: причина отказа называется честно.
     message: checkFailed
       ? 'Не удалось проверить, есть ли файл с дополненным расширением: ' +
         p +

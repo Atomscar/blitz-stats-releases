@@ -93,7 +93,10 @@ test('GM08/GM09/GM10: renderer bgFx/огонь/тост без висячих ц
   const idx = read('renderer/index.html');
   assert.ok(idx.includes('if(!bgFx.ctx){ bgFx.raf = 0; return; }'));
   assert.ok(idx.includes('if(!bgFx.ctx) return;'));
-  assert.ok(idx.includes('if (cv && ctx)'));
+  // 2.3.4: огонь «Наверх» вынесен в renderer/to-top-fire232.js —
+  // статика следует за кодом, проверка та же поименно.
+  const fire = read('renderer/to-top-fire232.js');
+  assert.ok(fire.includes('if (cv && ctx)'));
   assert.ok(idx.includes('now - celebToastAt >= 0 && now - celebToastAt < 1000'));
 });
 

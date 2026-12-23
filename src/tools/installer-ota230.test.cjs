@@ -152,3 +152,19 @@ test('prepackage --strict-skip: SKIP не зелёный', () => {
   assert.match(out, /\[SKIP\] (registry-proof|manual-checklist)/);
   assert.match(out, /strict-skip/);
 });
+
+test('П23LG234 диалог языка пропускается при живом сохранённом языке', () => {
+  const check = (nsi) => {
+    const seg = nsi.slice(nsi.indexOf('ReadRegStr $LANGUAGE'), nsi.indexOf('LangDLL::LangDialog'));
+    assert.ok(seg.includes('П23LG234'), 'нет условия пропуска диалога поименно');
+    for (const id of ['1049', '1033', '1058'])
+      assert.ok(seg.includes('$LANGUAGE == ' + id), 'нет допустимого языка ' + id);
+    assert.ok(seg.includes('Goto langdll_skip'), 'нет пропуска диалога при сохранённом языке');
+    return true;
+  };
+  assert.equal(check(installer), true);
+  // Seeded: безусловный диалог без условия сохранённого языка красный.
+  assert.throws(() => check(installer.replace('Goto langdll_skip', 'Nop')), /пропуска диалога/);
+  // Портативная версия диалога языка не показывает вовсе.
+  assert.ok(!portable.includes('LangDLL::LangDialog'), 'portable без LangDialog');
+});

@@ -156,9 +156,14 @@ test('ПНЕИЗВ2-230 Controlled Folder Access: save-image при EPERM чес
 
 test('ПНЕИЗВ3-230 IME: командная палитра игнорирует Enter/Escape/стрелки посреди композиции', () => {
   const html = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
-  const at = html.indexOf("inp.addEventListener('keydown'");
+  assert.ok(
+    html.includes('<script src="cmdk-palette232.js"></script>'),
+    'палитра грузится поименно',
+  );
+  const palette = fs.readFileSync(path.join(root, 'renderer', 'cmdk-palette232.js'), 'utf8'); // канон после выноса из inline
+  const at = palette.indexOf("inp.addEventListener('keydown'");
   assert.ok(at > 0, 'обработчик палитры найден');
-  const handler = html.slice(at, at + 700);
+  const handler = palette.slice(at, at + 700);
   assert.match(handler, /isComposing/, 'Enter подтверждения IME не запускает команду');
   assert.match(handler, /229/, 'keyCode 229 (VK_PROCESSKEY) — запасной признак композиции');
 });

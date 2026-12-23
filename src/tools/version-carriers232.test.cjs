@@ -71,7 +71,14 @@ function carriers(root, src) {
   return c;
 }
 
-function check(c, readme) {
+function cmpVersion(a, b) {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
+}
+
+function check(c, readme, flagsChannel) {
   const missing = Object.entries(c)
     .filter(([, v]) => v === undefined)
     .map(([name]) => name);
@@ -90,23 +97,48 @@ function check(c, readme) {
   );
   // Статусная строка сторожит факт канала (контроль качества 21:09 CET
   // 22 Dec 2026: строка называла канал 2.3.2 при живом 2.3.3, детектор
-  // молчал). Строка обновляется при открытии канала поименно: версия
-  // канала и привязка ожидания Microsoft — та же, что версия дерева.
+  // молчал). Версия дерева и версия канала — разные факты: 23 Dec 2026
+  // дерево поднято до 2.3.4 до открытия канала, и прежняя проверка
+  // «канал равен дереву» требовала бы врать про канал. Канал назван
+  // поименно, не новее дерева; пока канал отстаёт, строка честно
+  // называет подготовку дерева и «канал пока»; ожидание Microsoft
+  // привязано к версии канала, а не дерева. Где рядом лежит
+  // flags.json канала (зеркало), версия канала сверяется с ним.
   const status = readme.split('\n').find((l) => l.startsWith('Статус на ')) ?? '';
+  const channelMatch = status.match(/канал обновлений раздаёт (\d+\.\d+\.\d+) со 100%/);
+  assert.ok(channelMatch, `README статусная строка не называет канал поименно: ${status}`);
+  const channel = channelMatch[1];
   assert.ok(
-    status.includes(`канал обновлений раздаёт ${want} со 100%`),
-    `README статусная строка не называет канал ${want}: ${status}`,
+    cmpVersion(channel, want) <= 0,
+    `README канал ${channel} новее дерева ${want}: статусная строка врёт про канал`,
   );
+  if (flagsChannel !== undefined) {
+    assert.equal(
+      channel,
+      flagsChannel,
+      `README канал ${channel} не равен каналу flags.json ${flagsChannel}`,
+    );
+  }
+  if (channel !== want) {
+    assert.ok(
+      status.includes(`дерево ${want} готовится`) && status.includes('канал пока'),
+      `README статусная строка не называет честно подготовку дерева ${want} при канале ${channel}: ${status}`,
+    );
+  }
   assert.ok(
-    status.includes(`результат Microsoft по Setup и Portable ${want}`) &&
+    status.includes(`результат Microsoft по Setup и Portable ${channel}`) &&
       status.includes('в ожидании'),
-    `README статусная строка не называет ожидание Microsoft по файлам ${want}: ${status}`,
+    `README статусная строка не называет ожидание Microsoft по файлам ${channel}: ${status}`,
   );
   return want;
 }
 
 test('все носители версии синхронны поименно', () => {
-  check(carriers(ROOT, SRC), read(path.join(ROOT, 'README.md')));
+  const flagsFile = path.join(ROOT, 'flags.json');
+  const flagsChannel = fs.existsSync(flagsFile)
+    ? JSON.parse(read(flagsFile)).rollout?.version
+    : undefined;
+  check(carriers(ROOT, SRC), read(path.join(ROOT, 'README.md')), flagsChannel);
   // Честность журнала: неопубликованная запись без даты публикации,
   // дата 2.3.0 — факт релиза ночью 18–19 Dec 2026, не 12 Dec.
   const changelog = JSON.parse(read(path.join(SRC, 'changelog.json')));
@@ -129,17 +161,29 @@ test('seeded-мутация: дрейф одного носителя красн
   const badReadme = readme.replace(/^# Blitz Stats \S+/, '# Blitz Stats 2.3.0');
   assert.throws(() => check(carriers(ROOT, SRC), badReadme), /README заголовок/);
   const want = carriers(ROOT, SRC)['src package.json'];
-  const staleChannel = readme.replace(
-    `канал обновлений раздаёт ${want} со 100%`,
-    'канал обновлений раздаёт 0.0.0 со 100%',
+  const channel = readme.match(/канал обновлений раздаёт (\d+\.\d+\.\d+) со 100%/)?.[1];
+  assert.ok(channel, 'seeded: статусная строка канала не найдена');
+  const futureChannel = readme.replace(
+    `канал обновлений раздаёт ${channel} со 100%`,
+    'канал обновлений раздаёт 9.9.9 со 100%',
   );
-  assert.notEqual(staleChannel, readme, 'seeded: статусная строка канала не найдена');
-  assert.throws(
-    () => check(carriers(ROOT, SRC), staleChannel),
-    /статусная строка не называет канал/,
+  assert.throws(() => check(carriers(ROOT, SRC), futureChannel), /канал 9\.9\.9 новее дерева/);
+  const noChannel = readme.replace(
+    `канал обновлений раздаёт ${channel} со 100%`,
+    'канал обновлений работает',
   );
+  assert.throws(() => check(carriers(ROOT, SRC), noChannel), /не называет канал поименно/);
+  assert.throws(() => check(carriers(ROOT, SRC), readme, '0.0.0'), /не равен каналу flags\.json/);
+  if (channel !== want) {
+    const dishonestPrep = readme.replace('канал пока', 'канал уже');
+    assert.notEqual(dishonestPrep, readme, 'seeded: честная подготовка дерева не найдена');
+    assert.throws(
+      () => check(carriers(ROOT, SRC), dishonestPrep),
+      /не называет честно подготовку дерева/,
+    );
+  }
   const staleMs = readme.replace(
-    `результат Microsoft по Setup и Portable ${want}`,
+    `результат Microsoft по Setup и Portable ${channel}`,
     'результат Microsoft по Setup и Portable 0.0.0',
   );
   assert.notEqual(staleMs, readme, 'seeded: статусная строка Microsoft не найдена');

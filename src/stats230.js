@@ -12,8 +12,7 @@
 })(typeof self !== 'undefined' ? self : this, () => {
   const fin = (v) => typeof v === 'number' && Number.isFinite(v);
   const arr = (v) => (Array.isArray(v) ? v : []);
-  // DH0206D17-ZLZ01: подпись записи не бросает на циркулярных/BigInt/
-  // бросающих геттерах — мусорная запись не роняет сводку целиком.
+  // DH0206D17-ZLZ01: подпись записи не бросает на циркулярных/BigInt/ бросающих геттерах — мусорная запись не роняет сводку целиком.
   const safeJsonZLZ = (v) => { try { const seen = new WeakSet(); return JSON.stringify(v, (_k, val) => { if (typeof val === 'bigint') return 'bigint:' + val; if (val && typeof val === 'object') { if (seen.has(val)) return '[цикл]'; seen.add(val); } return val; }) || ''; } catch { return ''; } };
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const get = (o, k) => {
@@ -37,8 +36,7 @@
     const xs = arr(values).filter((v) => fin(v) && Math.abs(v) <= MAX_ABS);
     return cap == null ? xs : xs.slice(-cap); // П25DG-RO02: без капа — весь ряд, кап только явный
   };
-  // П28KO28-KT02/KT03: хронология и капы не зависят от порядка входа:
-  // время боя/сессии, затем id, затем содержимое (числа — численно).
+  // П28KO28-KT02/KT03: хронология и капы не зависят от порядка входа: время боя/сессии, затем id, затем содержимое (числа — численно).
   const momentMsTM = (v) => { if (fin(v) && v > 0) return v < 1e12 ? v * 1000 : v; if (typeof v !== 'string' || !v.trim()) return null; const s = v.trim(); if (/^-?\d+(\.\d+)?$/.test(s)) { const n = Number(s); return n > 0 ? (n < 1e12 ? n * 1000 : n) : null; } const m = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?\s*([Zz]|[+-]\d{2}:?\d{2}))$/.exec(s); if (!m) return null; const p = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); if (p.getUTCFullYear() !== +m[1] || p.getUTCMonth() !== +m[2] - 1 || p.getUTCDate() !== +m[3]) return null; if (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 59)) return null; if (m[7].toUpperCase() !== 'Z' && (+m[7].slice(-2) > 59 || +m[7].slice(1, 3) * 60 + +m[7].slice(-2) > (m[7][0] === '+' ? 840 : 720))) return null; const t = Date.parse(s.replace(/\s+([Zz]|[+-]\d{2}:?\d{2})$/, '$1').replace(' ', 'T')); return Number.isFinite(t) && t > 0 ? t : null; }; // ПDH0214D16-TM01 единый строгий момент хронологии
   const timeOf = (r) => { for (const k of ['at', 'ts', 'timestamp', 'startedAt', 'date']) { const ms = momentMsTM(get(r, k)); if (ms != null) return ms; } return null; };
   const canonId = (v) => { if (typeof v === 'bigint') return v > 0n ? v.toString() : null; if (typeof v === 'number') return Number.isInteger(v) && v > 0 ? BigInt(v).toString() : null; if (typeof v !== 'string') return null; const t = v.trim(); if (!t || /^(unknown|null|undefined|none|n\/a|na|-|placeholder|missing)$/i.test(t)) return null; if (/^[+-]?0(?:[xX][0-9a-fA-F]+|[bB][01]+|[oO][0-7]+)$/.test(t)) { const n = BigInt(t.replace(/^[+-]/, '')); return t[0] !== '-' && n > 0n ? n.toString() : null; } if (/^[+-]?0*[1-9]\d*\.000$/.test(t)) return null; const m = /^([+-]?\d+)(?:\.0*)?$/.exec(t); if (m) return BigInt(m[1]) > 0n ? BigInt(m[1]).toString() : null; const e = /^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))[eE]([+-]?\d+)$/.exec(t); if (e) { const fr = e[3] != null ? e[3] : e[4] || ''; const d = ((e[2] || '') + fr).replace(/^0+/, ''); const sh = Number(e[5]) - fr.length; if (!d || e[1] === '-' || sh > 10000) return null; if (sh >= 0) return d + '0'.repeat(sh); const cut = d.length + sh; return cut > 0 && /^0*$/.test(d.slice(cut)) ? d.slice(0, cut) : null; } if (/^[+-]?(\d+\.\d+|\.\d+)$/.test(t)) return null; return t; }; // П28OA28-OA01 канон id как normId сессии: '7.0'/'+7'/'0x7'/экспонента — один бой, placeholder/0/дробь — не идентичность
@@ -47,11 +45,9 @@
   const cmpParts = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (!a[i]) return -1; if (!b[i]) return 1; if (a[i][0] !== b[i][0]) return a[i][0] < b[i][0] ? -1 : 1; const x = a[i][1]; const y = b[i][1]; if (fin(x) && fin(y) && x !== y) return x < y ? -1 : 1; const sx = String(x); const sy = String(y); if (sx !== sy) return sx < sy ? -1 : 1; } return 0; };
   const rankCmp = (a, b) => { const ta = a.t == null ? -Infinity : a.t; const tb = b.t == null ? -Infinity : b.t; if (ta !== tb) return ta < tb ? -1 : 1; if (a.id.length !== b.id.length) return a.id.length < b.id.length ? -1 : 1; if (a.id !== b.id) return a.id < b.id ? -1 : 1; return cmpParts(a.p, b.p); };
   const decorate = (list) => list.map((r) => ({ r, t: timeOf(r), id: idKeyOf(r), p: partsOf(r) }));
-  // Кап выбирает новейшие/старшие по ключу, а не последние по позиции;
-  // выбранное возвращается по возрастанию ключа (детерминированно).
+  // Кап выбирает новейшие/старшие по ключу, а не последние по позиции; выбранное возвращается по возрастанию ключа (детерминированно).
   const rankCap = (list, cap) => (list.length <= cap ? list : decorate(list).sort((a, b) => rankCmp(b, a)).slice(0, cap).sort(rankCmp).map((d) => d.r));
-  // Серия — по хронологии, когда метки есть у всех строк; смешанные
-  // метки порядок не переставляют (как тренд сессии).
+  // Серия — по хронологии, когда метки есть у всех строк; смешанные метки порядок не переставляют (как тренд сессии).
   const chrono = (list) => (list.length > 1 && list.every((r) => timeOf(r) != null) ? decorate(list).sort(rankCmp).map((d) => d.r) : list);
 
   // ---------- ПАН1: описательная статистика (своя, без зависимости) ----------
@@ -221,8 +217,7 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  // values — опыт/урон за бой; threshold — порог среднего на знак;
-  // horizon — на сколько боёв вперёд. Seed фиксирован: воспроизводимо.
+  // values — опыт/урон за бой; threshold — порог среднего на знак; horizon — на сколько боёв вперёд. Seed фиксирован: воспроизводимо.
   function bootstrapMastery(values, threshold, horizon, opts) {
     const o = isObj(opts) ? opts : {};
     // DH1719-LQ09: каноническая сортировка перед ресэмплингом —
@@ -289,9 +284,7 @@
 
   // ---------- ПКОН2: индекс боя 0–100 ----------
   function outcomeOf(r) {
-    // B23-230: канон session-core230 — ничья с win:false/0 согласована
-    // (result точнее флага), противоречие win/result — неизвестно,
-    // а не победа по флагу.
+    // B23-230: канон session-core230 — ничья с win:false/0 согласована (result точнее флага), противоречие win/result — неизвестно, а не победа по флагу.
     const w = get(r, 'win');
     const byFlag = w === true || w === 1 ? 'win' : w === false || w === 0 ? 'loss' : null;
     const res = get(r, 'result');
@@ -345,8 +338,7 @@
         ? (25 * Math.min(frags, 5)) / 5
         : null;
     const winScore = out === 'win' ? 15 : out === 'draw' ? 7.5 : 0;
-    // DH0206D17-ZLZ11: survived уже прочитан выше — flip-геттер второй
-    // раз не читается, очки согласованы с проверкой типа.
+    // DH0206D17-ZLZ11: survived уже прочитан выше — flip-геттер второй раз не читается, очки согласованы с проверкой типа.
     const survScore = survivedRaw === true ? 10 : survivedRaw === false ? 0 : null;
     let got = dmgScore + winScore;
     let max = 65;
@@ -371,9 +363,7 @@
     };
   }
 
-  // ---------- ПКОН1: карты/режимы + архив сессий ----------
-  // CA03/CA04-230: заглушки неизвестной карты/режима — не группа;
-  // регистр и ё/е не дробят группу (показ — первая форма).
+  // ---------- ПКОН1: карты/режимы + архив сессий ---------- CA03/CA04-230: заглушки неизвестной карты/режима — не группа; регистр и ё/е не дробят группу (показ — первая форма).
   const placeholderName = (v) =>
     typeof v !== 'string' ||
     !v.trim() ||
@@ -398,15 +388,13 @@
   const isBadRowRV = (r) => { const roomId = numRV(r, 'roomTypeId'); if (((get(r, 'roomTypeId') != null && get(r, 'roomTypeId') !== '' && roomId == null) || (roomId != null && ![0, 1, 2, 4, 5, 7, 8, 22, 23, 24, 25, 26, 54].includes(roomId)) || (typeof get(r, 'roomType') === 'string' && /^Тип \d+$/.test(get(r, 'roomType').trim())))) return true; /* ПDH0126D16-TB04 */ const t = timeOf(r); if (t != null && (t < 100000000000 ? t * 1000 : t) > Date.now() + 3600000) return true; const caps = { damage: 50000, blocked: 50000, assisted: 50000, xp: 100000, baseXp: 100000, freeXp: 100000, credits: 10000000, creditsSpent: 10000000, consumablesCost: 10000000, repairCost: 10000000, ammoCost: 10000000, shots: 10000, hits: 10000, penetrations: 10000, hitpointsLeft: 10000, hitpointsMax: 10000, frags: 14 }; for (const k of Object.keys(caps)) { const raw = get(r, k); if (raw == null) continue; const v = numRV(r, k); if (v == null || !Number.isInteger(v) || v > caps[k] || (k === 'credits' ? v < -caps[k] : v < 0)) return true; } const sh = numRV(r, 'shots'); const hi = numRV(r, 'hits'); const pe = numRV(r, 'penetrations'); if ((sh != null && hi != null && hi > sh) || (hi != null && pe != null && pe > hi) || (sh != null && pe != null && pe > sh)) return true; const acc = get(r, 'accuracy'); if (acc != null && (typeof acc !== 'number' || !Number.isFinite(acc) || acc < 0 || acc > 100)) return true; const sv = get(r, 'survived'); if (sv != null && typeof sv !== 'boolean') return true; const hp = numRV(r, 'hitpointsLeft'); const hm = numRV(r, 'hitpointsMax'); if ((sv === true && hp === 0) || (sv === false && hp != null && hp > 0) || (hp != null && hm != null && hp > hm) || (hm != null && hm <= 0)) return true; /* ПDH0126D16-TB04/TB08 */ if (get(r, 'durationSecs') != null) { const dv = numRV(r, 'durationSecs'); if (dv == null || !Number.isInteger(dv) || dv < 1 || dv > 3600) return true; } if (numRV(r, 'xp') != null && numRV(r, 'baseXp') != null && numRV(r, 'xp') < numRV(r, 'baseXp')) return true; for (const [k, lo, hi2] of [['mastery', 0, 4], ['masteryDegree', 1, 4], ['spotted', 0, 14]]) { const raw = get(r, k); if (raw == null || raw === '') continue; const v = numRV(r, k); if (v == null || !Number.isInteger(v) || v < lo || v > hi2) return true; } const win = get(r, 'win'); return win != null && typeof win !== 'boolean'; };
   // П29RV29-RV03: конфликт дубля — любой известный факт (xp/frags/credits/shots/...), как карантин; комплементарные копии не конфликт.
   const factsConflictRV = (a, b) => { const fields = ['damage', 'xp', 'frags', 'credits', 'shots', 'hits', 'penetrations', 'assisted', 'blocked', 'durationSecs', 'baseXp', 'freeXp']; if (fields.some((f) => numRV(a, f) != null && numRV(b, f) != null && numRV(a, f) !== numRV(b, f))) return true; const oa = outcomeOf(a); const ob = outcomeOf(b); if (oa && ob && oa !== ob) return true; const ta = canonId(get(a, 'tankId')); const tb = canonId(get(b, 'tankId')); if (ta && tb && ta !== tb) return true; const aa = canonId(get(a, 'accountId')); const ab = canonId(get(b, 'accountId')); if (aa && ab && aa !== ab) return true; if (typeof get(a, 'survived') === 'boolean' && typeof get(b, 'survived') === 'boolean' && get(a, 'survived') !== get(b, 'survived')) return true; const ma = typeof get(a, 'map') === 'string' ? get(a, 'map').trim().toLowerCase() : ''; const mb = typeof get(b, 'map') === 'string' ? get(b, 'map').trim().toLowerCase() : ''; return !!(ma && mb && ma !== mb); };
-  // П26DX-230 (TK04): повторный импорт тех же id идемпотентен и в
-  // картах/режимах; конфликтный дубль id исключается целиком.
+  // П26DX-230 (TK04): повторный импорт тех же id идемпотентен и в картах/режимах; конфликтный дубль id исключается целиком.
   function dedupeBattleRows(rows) {
     const list = arr(rows).filter(isObj);
     const idOf = (r) => { for (const k of ['arenaId', 'arena_id', 'recordId', 'id']) { const c = canonId(get(r, k)); if (c) return (k === 'recordId' ? 'record:' : 'battle:') + c; } return null; }; // П28OA28-OA01
     const sigs = new Map(); // П29RV29-RV03 id -> первая копия для сравнения известных фактов
     const conflict = new Set();
-    // П28NP28-NP12: подпись склеивает типы (100 и «100») — представитель
-    // детерминирован по качеству типов, порядок копий итог не решает.
+    // П28NP28-NP12: подпись склеивает типы (100 и «100») — представитель детерминирован по качеству типов, порядок копий итог не решает.
     const chosenNP = new Map();
     const qualityNP = (r) => (typeof get(r, 'damage') === 'number' ? 2 : 0) + (typeof get(r, 'tankId') === 'number' ? 1 : 0);
     for (const r of list) {
@@ -438,9 +426,7 @@
             !/^(обычный бой|любой)$/i.test(room.trim()))
             ? room
             : raw;
-        // DH2129-P8: ключ группы — полное имя, обрезка 64 только показ.
-        // CA03/CA04-230: ключ нормализован (регистр/ё/пробелы), заглушки
-        // и не-строки уходят в unknown, а не в группу с винрейтом.
+        // DH2129-P8: ключ группы — полное имя, обрезка 64 только показ. CA03/CA04-230: ключ нормализован (регистр/ё/пробелы), заглушки и не-строки уходят в unknown, а не в группу с винрейтом.
         const fullName =
           typeof effRaw === 'string' && effRaw.trim() ? effRaw.trim().replace(/\s+/g, ' ') : null;
         if (!fullName || placeholderName(fullName)) {
@@ -466,11 +452,9 @@
           g.knownOutcomes++;
           if (out === 'win') g.wins++;
         }
-        // DH0206D17-ZLZ10: строковый урон валидной строки — тот же
-        // счётчик, что числовой (numRV карантина), а не потеря среднего.
+        // DH0206D17-ZLZ10: строковый урон валидной строки — тот же счётчик, что числовой (numRV карантина), а не потеря среднего.
         const d = numRV(r, 'damage');
-        // П28KO28-KT05: физический кап боя 50000, как остальные
-        // контуры; невозможный/дробный урон не в среднее.
+        // П28KO28-KT05: физический кап боя 50000, как остальные контуры; невозможный/дробный урон не в среднее.
         if (Number.isInteger(d) && d >= 0 && d <= MAX_BATTLE_DAMAGE) {
           g.dmgSum += d;
           g.dmgN++;
@@ -482,8 +466,7 @@
       .map((g) => ({
         name: g.name,
         battles: g.battles,
-        // CA05-230: винрейт — от 3 известных исходов, как game-features;
-        // 100% с одного боя не показываем.
+        // CA05-230: винрейт — от 3 известных исходов, как game-features; 100% с одного боя не показываем.
         winrate: g.knownOutcomes >= 3 ? pctC(g.wins, g.knownOutcomes) : null,
         // DH1719-LQ03: покрытие не выбрасывается — показ называет знаменатели.
         knownOutcomes: g.knownOutcomes,
@@ -494,8 +477,7 @@
     return { groups, unknown, total: totalRows, truncated: totalRows > 10000 }; // П25DG-RO04
   }
   function mapsModesBreakdown(rows) {
-    // CA07-230: один бой без карты и режима — один в подписи, не два:
-    // unknownUnion считает записи, а не сумму unknown карт и режимов.
+    // CA07-230: один бой без карты и режима — один в подписи, не два: unknownUnion считает записи, а не сумму unknown карт и режимов.
     let unknownUnion = 0;
     const dedupedRows = dedupeBattleRows(rows); // П26DX-230 (TK04)
     rankCap(dedupedRows, 10000) // П28KO28-KT03
@@ -513,8 +495,7 @@
     };
   }
   function sessionArchiveSummary(sessions) {
-    // П25DG-RO04/RO06: кап назван total/truncated; battles — знаменатель
-    // винрейта, рядом knownBattles и все бои totalBattles/unknownBattles.
+    // П25DG-RO04/RO06: кап назван total/truncated; battles — знаменатель винрейта, рядом knownBattles и все бои totalBattles/unknownBattles.
     const allSessions = arr(sessions).filter(isObj);
     // П29PN29-PN06: повторный импорт той же сессии архива (метка
     // startedAt/at + владелец) считается один раз, как дедуп архива
@@ -534,8 +515,7 @@
       const accCanon = accSet.size === 1 ? [...accSet][0] : null; /* DH2026D16-ZIH09 конфликт форм — неизвестный владелец */
       if (stamp == null) { dedupedSessions.push(s); continue; }
       if (!accCanon || !/^\d+$/.test(accCanon)) {
-        // Неизвестный владелец: дедупится только точный повтор записи
-        // (повторный импорт), разные legacy-сессии не сливаются.
+        // Неизвестный владелец: дедупится только точный повтор записи (повторный импорт), разные legacy-сессии не сливаются.
         const exactKey = 'exact|' + stamp + '|' + safeJsonZLZ(s); // DH0206D17-ZLZ01
         if (sessionByKey.has(exactKey)) { duplicateSessions++; continue; }
         sessionByKey.set(exactKey, s);
@@ -627,14 +607,12 @@
 
   // ---------- ПКОН2: скрим ----------
   function scrimSummary(rows) {
-    // П25DG-RO05: повторный импорт боя по arenaId/recordId/id — один бой;
-    // конфликтный дубль одного id исключается целиком, порядок не решает.
+    // П25DG-RO05: повторный импорт боя по arenaId/recordId/id — один бой; конфликтный дубль одного id исключается целиком, порядок не решает.
     const rawList = rankCap(arr(rows).filter(isObj), 1000).filter((r) => !isBadRowRV(r)); // П28KO28-KT03 + П29RV29-RV01/RV02/RV06
     const idOf = (r) => { for (const k of ['arenaId', 'arena_id', 'recordId', 'id']) { const c = canonId(get(r, k)); if (c) return (k === 'recordId' ? 'record:' : 'battle:') + c; } return null; }; // П28OA28-OA01
     const sigOf = (r) => r; // П29RV29-RV03 первая копия, конфликт — factsConflictRV
     const byId = new Map(); const conflictIds = new Set(); const repById = new Map(); // П28OA28-OA02
-    // П26DX-230 (TK06): представитель карты дубля детерминирован по
-    // содержимому (наименьшая карта копий), порядок строк не решает.
+    // П26DX-230 (TK06): представитель карты дубля детерминирован по содержимому (наименьшая карта копий), порядок строк не решает.
     const mapById = new Map(); // П28OA28-OA02 представитель — ранний at копий
     for (const r of rawList) { const id = idOf(r); if (!id) continue; if (byId.has(id) && factsConflictRV(byId.get(id), r)) conflictIds.add(id); else if (!byId.has(id)) byId.set(id, sigOf(r)); /* П29RV29-RV03 */ const mp = get(r, 'map'); if (typeof mp === 'string' && mp.trim() && (!mapById.has(id) || mp.trim() < mapById.get(id))) mapById.set(id, mp.trim()); const curRep = repById.get(id); if (!curRep || (timeOf(r) == null ? Infinity : timeOf(r)) < (timeOf(curRep) == null ? Infinity : timeOf(curRep))) repById.set(id, r); } // П28OA28-OA02
     const list = rawList.filter((r) => { const id = idOf(r); if (!id) return true; return !conflictIds.has(id) && repById.get(id) === r; }) // П28OA28-OA02
@@ -656,8 +634,7 @@
         draws++;
         streak = 0;
       } else {
-        // DH0206D17-ZLZ09: неизвестный исход серию не доказывает —
-        // текущая серия сбрасывается, как brokenBy unknown сессии.
+        // DH0206D17-ZLZ09: неизвестный исход серию не доказывает — текущая серия сбрасывается, как brokenBy unknown сессии.
         streak = 0;
       }
       if (streak > bestStreak) bestStreak = streak;
@@ -693,17 +670,14 @@
     for (const t of rawList) {
       const key = tourKey(t);
       if (!key) continue;
-      // DH0206D17-ZLZ03: подпись канонизирует счётчики ('10' и 10 —
-      // один факт), а не склеивает типы молча.
+      // DH0206D17-ZLZ03: подпись канонизирует счётчики ('10' и 10 — один факт), а не склеивает типы молча.
       const sig = ['battles', 'wins', 'place'].map((k) => { const v = numRV(t, k); return v == null ? '?' + String(get(t, k)) : 'n:' + v; }).join('|');
       if (byId.has(key) && byId.get(key) !== sig) conflictIds.add(key);
       else byId.set(key, sig);
     }
-    // П25DG-RO07: представитель дубля — детерминированно (меньшее имя), не
-    // первое по порядку входа; конфликт цифр по-прежнему исключает id целиком.
+    // П25DG-RO07: представитель дубля — детерминированно (меньшее имя), не первое по порядку входа; конфликт цифр по-прежнему исключает id целиком.
     const repByKey = new Map();
-    // DH0206D17-ZLZ03: представитель дубля — копия с числовыми
-    // счётчиками, строковая копия валидную не затеняет (как NP12).
+    // DH0206D17-ZLZ03: представитель дубля — копия с числовыми счётчиками, строковая копия валидную не затеняет (как NP12).
     const qualityZLZ = (t) => ['battles', 'wins', 'place'].reduce((q, k) => q + (typeof get(t, k) === 'number' ? 1 : 0), 0);
     for (const t of rawList) {
       const key = tourKey(t);
@@ -774,8 +748,7 @@
   function specChangeJournal(before, after) {
     const b = isObj(before) ? before : {};
     const a = isObj(after) ? after : {};
-    // П26DW-TJ07: ключи сортируются до обрезки, усечение названо,
-    // перестановка входа журнал не меняет.
+    // П26DW-TJ07: ключи сортируются до обрезки, усечение названо, перестановка входа журнал не меняет.
     let keys = [];
     try { keys = [...new Set([...Object.keys(b), ...Object.keys(a)])].sort(); } catch { keys = []; } // DH0206D17-ZLZ19 бросающий прокси ключей не роняет журнал
     const changes = [];
@@ -790,9 +763,7 @@
       const cleanFieldZLZ = [...String(k).replace(/(?:[\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu /* DH1529D16-ZER01 невидимки как cleanNicknameDisplay */, '')]
           .slice(0, 64)
           .join('');
-      // DH0206D17-ZLZ19: два разных ключа после чистки невидимок не
-      // печатаются одним именем — коллизия помечается порядковым
-      // суффиксом по отсортированным ключам, читатель различает поля.
+      // DH0206D17-ZLZ19: два разных ключа после чистки невидимок не печатаются одним именем — коллизия помечается порядковым суффиксом по отсортированным ключам, читатель различает поля.
       let fieldZLZ = cleanFieldZLZ || '(без имени)';
       if (usedFieldsZLZ.has(fieldZLZ)) { let nZLZ = 2; while (usedFieldsZLZ.has(fieldZLZ + ' (' + nZLZ + ')')) nZLZ++; fieldZLZ = fieldZLZ + ' (' + nZLZ + ')'; }
       usedFieldsZLZ.add(fieldZLZ);
@@ -818,8 +789,7 @@
     /(держи|не выезжай|пауз|перерыв|целься|играй|смени|отдохни|проверь|смотри|займи|отступи|добивай|фокус)/i;
   function judgeAdviceOffline(text, facts) {
     const t = typeof text === 'string' ? text : '';
-    // Факты сравниваются численно: -5 и 1e3 — те же факты, что -5 и
-    // 1000, а не «незаземлённые» 5/1/3 из разрезанной записи.
+    // Факты сравниваются численно: -5 и 1e3 — те же факты, что -5 и 1000, а не «незаземлённые» 5/1/3 из разрезанной записи.
     const allowedVals = arr(facts)
       .filter(fin)
       .flatMap((v) => [v, r2(v), Math.round(v)])

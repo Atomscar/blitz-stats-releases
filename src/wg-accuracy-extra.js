@@ -12,6 +12,7 @@ const {
   hasWgCode,
   WG_AUTH_CODES,
   reconcileReplay,
+  streakKind,
 } = require('./wg-accuracy-extra-core230.js'); // headroom: ядро перед родителем
 const Vehicle = require('./wg-accuracy-vehicle.js'); // Ф39-B: vehicle тянет num/counter из extra-core, цикла нет
 const SESSION_IDLE_MS = 30 * 60 * 1000; // п.91: таймаут сессии 30 мин
@@ -635,61 +636,6 @@ function battleLifeTimeView(input) {
       ? 'среднее время боя API не назвало, хотя вход через аккаунт есть'
       : 'время жизни в бою API без входа через аккаунт не публикует',
   };
-}
-function streakKind(e) {
-  // П29RH29-RH04: агрегат из одних побед/поражений/ничьих — точный исход, как celebrate NH06; смешанный агрегат серию рвёт.
-  if (e && counter(e.battles) > 1) {
-    const bA = counter(e.battles);
-    if (
-      counter(e.wins) === bA &&
-      (e.losses == null || counter(e.losses) === 0) &&
-      (e.draws == null || counter(e.draws) === 0)
-    )
-      return 'win';
-    if (
-      counter(e.losses) === bA &&
-      (e.wins == null || counter(e.wins) === 0) &&
-      (e.draws == null || counter(e.draws) === 0)
-    )
-      return 'loss';
-    if (
-      counter(e.draws) === bA &&
-      (e.wins == null || counter(e.wins) === 0) &&
-      (e.losses == null || counter(e.losses) === 0)
-    )
-      return 'draw';
-    return null;
-  }
-  if (!e || counter(e.battles) !== 1) return null; // битая запись рвёт серию
-  const w = counter(e.wins);
-  const l = counter(e.losses);
-  const d = counter(e.draws);
-  if (
-    (e.wins != null && w == null) ||
-    (e.losses != null && l == null) ||
-    (e.draws != null && d == null)
-  ) {
-    return null;
-  }
-  // Противоречие счётчиков (wins=1 и losses=1 при одном бое) — неизвестно, не «победа» по первому попавшемуся полю.
-  if ((w || 0) + (l || 0) + (d || 0) > 1) return null;
-  // GJ03: result регистронезависим и без пробелов, как quests/trend.
-  const resultNorm = typeof e.result === 'string' ? e.result.trim().toLowerCase() : null;
-  let kind = null;
-  if (w === 1) kind = 'win';
-  else if (l === 1) kind = 'loss';
-  else if (d === 1 || resultNorm === 'draw') kind = 'draw';
-  // ПCV24-230: нули без явной единицы — неизвестно симметрично: wins:0 не доказывает поражение (мог быть draw/неполный счётчик), losses:0 не доказывает победу, все нули — не draw. DM22-230: victory/defeat — те же исходы, что знают trend/quests.
-  const flagMap = { win: 'win', victory: 'win', loss: 'loss', defeat: 'loss', draw: 'draw' };
-  const flagKind =
-    (resultNorm && Object.hasOwn(flagMap, resultNorm) ? flagMap[resultNorm] : null) ||
-    (e.win === true ? 'win' : e.win === false ? 'loss' : null);
-  if (kind && flagKind && kind !== flagKind) return null;
-  // ПАИ6: флаг исхода противоречит явному нулю своего счётчика (win=true при wins=0) — запись битая, серия не утверждается.
-  if (flagKind === 'win' && w === 0) return null;
-  if (flagKind === 'loss' && l === 0) return null;
-  if (flagKind === 'draw' && d === 0) return null;
-  return kind || flagKind;
 }
 module.exports = {
   tankBattleDiff: Ids.tankBattleDiff,

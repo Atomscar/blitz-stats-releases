@@ -42,6 +42,7 @@ const SENSITIVE = [
   'trial-state-machine.js',
   'trial-client.js',
   'trial-client-core.js',
+  'trial-client-net.js',
   'integrity-core5.js',
   'integrity-core6.js',
   'integrity-core7.js',

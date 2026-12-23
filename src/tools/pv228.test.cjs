@@ -131,16 +131,21 @@ test('ПВ3: масштаб меняет только окно виджета, �
 });
 
 // --- ПВ4: кнопки шапки гаснут без курсора ---
-test('ПВ4: показ кнопок — JS-класс наведения и :focus-within для клавиатуры, не :hover', () => {
+test('ПВ4: показ кнопок — JS-класс наведения и :focus-visible для клавиатуры, не :hover и не :focus-within', () => {
   assert.ok(
     !/body\.widget:hover \.w-controls/.test(html),
     'нет :hover-показа (залипает в Electron)',
   );
-  // DH0804-BJ09: меню делает окно фокусируемым — Tab не должен ходить по
-  // невидимым кнопкам; :focus-within показывает их, как в web.
+  // DH0804-BJ09 + П234-HOVER: Tab не ходит по невидимым кнопкам, но
+  // plain :focus-within держал панель после клика мыши (побег
+  // владельца 23 Dec 13:51) — показ только по :focus-visible.
   assert.ok(
-    /body\.widget:focus-within \.w-controls/.test(html),
-    'есть :focus-within для клавиатуры (DH0804-BJ09)',
+    /body\.widget:has\(:focus-visible\) \.w-controls/.test(html),
+    'есть :has(:focus-visible) для клавиатуры',
+  );
+  assert.ok(
+    !/body\.widget:focus-within[^{]*\{opacity:1/.test(html),
+    'нет plain :focus-within, держащего панель после клика мыши',
   );
   assert.ok(html.includes('html.w-hover'), 'показ по классу w-hover');
 });

@@ -10,7 +10,6 @@
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
-const { electronVersionProblems } = require('./minidump230.cjs');
 
 // ---------- ПRUN1: minidump + символикация ----------
 function isMinidump(buf) {
@@ -21,7 +20,21 @@ function isMinidump(buf) {
 
 function symbolicationPlan(opts) {
   const o = opts || {};
-  const problems = electronVersionProblems(o);
+  const problems = [];
+  if (!o.electronVersion) problems.push('версия Electron дампа неизвестна');
+  if (!o.packageElectronVersion) problems.push('версия Electron пакета неизвестна');
+  if (
+    o.electronVersion &&
+    o.packageElectronVersion &&
+    String(o.electronVersion) !== String(o.packageElectronVersion)
+  ) {
+    problems.push(
+      'символы чужой версии Electron: дамп ' +
+        o.electronVersion +
+        ', пакет ' +
+        o.packageElectronVersion,
+    );
+  }
   if (!o.dumpPath) problems.push('нет пути к minidump');
   if (!o.symbolsDir) problems.push('нет каталога Breakpad-символов');
   return {

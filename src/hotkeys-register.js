@@ -1,12 +1,31 @@
 // hotkeys-register.js — регистрация глобальных клавиш, вынесено из
 // hotkeys.js (ratchet ≤600): фабрика с инъекцией зависимостей,
 // API hotkeys.js не меняется.
-const { createHotkeyDeps } = require('./hotkeys-capture.js'); // Ф38-A дедуп deps
+// LB07: бросающий диагностический hook не роняет обработчики.
+function noteSwallowed(e) {
+  try {
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+  } catch (_hookErr) {
+    return undefined;
+  }
+  return undefined;
+}
 function createHotkeyRegister(deps) {
-  // LB06: отсутствующие/битые deps и не-строковые DEFAULT_* —
-  // деградированное API с встроенными дефолтами, не TypeError.
-  const { d, depFn, noteSwallowed, normalizeAccelerator, validateAccelerator, formatAccelerator } =
-    createHotkeyDeps(deps);
+  // LB06: отсутствующие/битые deps и не-строковые DEFAULT_* — деградированное API с встроенными дефолтами, не TypeError.
+  let d = {};
+  try {
+    d = deps && typeof deps === 'object' ? deps : {};
+  } catch (e) {
+    noteSwallowed(e);
+  }
+  const depFn = (name, fallback) => {
+    try {
+      return typeof d[name] === 'function' ? d[name] : fallback;
+    } catch (e) {
+      noteSwallowed(e);
+      return fallback;
+    }
+  };
   const depStr = (name, fallback) => {
     try {
       return typeof d[name] === 'string' && d[name] ? d[name] : fallback;
@@ -15,6 +34,15 @@ function createHotkeyRegister(deps) {
       return fallback;
     }
   };
+  const normalizeAccelerator = depFn('normalizeAccelerator', (a) =>
+    typeof a === 'string' ? a.trim() : '',
+  );
+  const validateAccelerator = depFn('validateAccelerator', () => ({
+    ok: false,
+    reason: 'invalid',
+    message: 'Комбинация не поддерживается — выберите клавишу с Ctrl',
+  }));
+  const formatAccelerator = depFn('formatAccelerator', (a) => (typeof a === 'string' ? a : ''));
   // ПDH0759-WD03: физический ключ один с загрузкой/импортом (AltGr = Ctrl+Alt).
   const physicalAcceleratorKey = depFn('physicalAcceleratorKey', (a) =>
     normalizeAccelerator(String(a || '').replace(/(^|\+)AltGr(?=\+)/, '$1CommandOrControl+Alt')),
@@ -25,9 +53,7 @@ function createHotkeyRegister(deps) {
   // объявляет свои клавиши чужим конфликтом, а смена комбинации не
   // оставляет старую регистрацию сиротой.
   const ownByShortcut = new WeakMap();
-  // Антиповтор удержания живёт на globalShortcut, а не в замыкании
-  // одного apply: повторное сохранение настроек той же комбинации
-  // окно 200 мс не сбрасывает.
+  // Антиповтор удержания живёт на globalShortcut, а не в замыкании одного apply: повторное сохранение настроек той же комбинации окно 200 мс не сбрасывает.
   const repeatByShortcut = new WeakMap();
   const repeatMapFor = (gs) => {
     if (!gs || (typeof gs !== 'object' && typeof gs !== 'function')) return new Map();
@@ -58,8 +84,7 @@ function createHotkeyRegister(deps) {
       return true;
     }
   };
-  // П28NF28-NF05: бросающий length Proxy-массива — -1 (нечитаемый набор),
-  // а не бросок и не пустой набор: пустой набор теперь значит «все выкл».
+  // П28NF28-NF05: бросающий length Proxy-массива — -1 (нечитаемый набор), а не бросок и не пустой набор: пустой набор теперь значит «все выкл».
   const safeLen = (a) => {
     try {
       const n = a.length;
@@ -93,8 +118,7 @@ function createHotkeyRegister(deps) {
       }
     };
     const platform = safeProp(o, 'platform');
-    // LB11: normalize/physKey кэшируются на вызов: owned×defs не
-    // пересчитывают одну комбинацию тысячи раз (квадрат).
+    // LB11: normalize/physKey кэшируются на вызов: owned×defs не пересчитывают одну комбинацию тысячи раз (квадрат).
     const normCache = new Map();
     const normalizeCached = (v) => {
       if (typeof v !== 'string') return normalizeAccelerator(v);
@@ -109,8 +133,7 @@ function createHotkeyRegister(deps) {
       : typeof ownedIn === 'string'
         ? [ownedIn]
         : [];
-    // П28NF28-NF04: капа owned нет — хвост не теряется молча и не остаётся
-    // сиротой; дедуп ниже по physKey, работа пропорциональна входу вызывающего.
+    // П28NF28-NF04: капа owned нет — хвост не теряется молча и не остаётся сиротой; дедуп ниже по physKey, работа пропорциональна входу вызывающего.
     const ownedLen = Math.max(0, safeLen(ownedList));
     for (let i = 0; i < ownedLen; i++) {
       let v;
@@ -202,15 +225,13 @@ function createHotkeyRegister(deps) {
       if (!physCache.has(acc)) physCache.set(acc, physicalAcceleratorKey(acc, platform));
       return physCache.get(acc);
     };
-    // Антиповтор по физической комбинации сквозь повторные apply
-    // и откат на прежнюю комбинацию.
+    // Антиповтор по физической комбинации сквозь повторные apply и откат на прежнюю комбинацию.
     const wrapRepeat = (acc, fn) => {
       if (typeof fn !== 'function') return fn;
       const repeatKey = physKey(acc) || acc;
       const repeatMap = repeatMapFor(globalShortcut);
       if (!repeatMap.has(repeatKey)) {
-        // DH1859D16-ZHB03: реестр ограничен — старейшие неактивные
-        // комбинации вытесняются, окно 200 мс активной не сбрасывается.
+        // DH1859D16-ZHB03: реестр ограничен — старейшие неактивные комбинации вытесняются, окно 200 мс активной не сбрасывается.
         if (repeatMap.size >= 64) {
           const nowWallZHB = Date.now();
           for (const [oldKeyZHB, oldStateZHB] of repeatMap) {
@@ -243,8 +264,7 @@ function createHotkeyRegister(deps) {
         } /* DH2126D16-ZIX07 бросок действия изолирован и виден диагностике, антиповтор не залипает */
       };
     };
-    // LB11: owned сгруппированы по physKey один раз, не .filter/.some
-    // по всему списку на каждый def.
+    // LB11: owned сгруппированы по physKey один раз, не .filter/.some по всему списку на каждый def.
     const ownedByPhys = new Map();
     const ownedPhys = new Set();
     for (const oAcc of owned) {
@@ -256,8 +276,7 @@ function createHotkeyRegister(deps) {
     const removedPhys = new Set();
     function failWithRollback(id, d, acc, reason, message) {
       const prev = previousById[id] || '';
-      // Кандидат на откат — только наша прежняя регистрация (owned) или
-      // EF06-230: откат не регистрирует зарезервированную прежнюю
+      // Кандидат на откат — только наша прежняя регистрация (owned) или EF06-230: откат не регистрирует зарезервированную прежнюю
       const candidate =
         prev &&
         validateAccelerator(prev, platform).ok &&
@@ -282,8 +301,7 @@ function createHotkeyRegister(deps) {
       }
     }
 
-    // EF07-230: бросающий геттер def (id/accelerator/action) не абортит.
-    // П28NF28-NF04: капа defs нет — результат на каждый id, хвост не молчит.
+    // EF07-230: бросающий геттер def (id/accelerator/action) не абортит. П28NF28-NF04: капа defs нет — результат на каждый id, хвост не молчит.
     for (let di = 0; di < listLen; di++) {
       let d = null;
       try {
@@ -303,8 +321,7 @@ function createHotkeyRegister(deps) {
         continue;
       }
       seenIds.add(id);
-      // JY01-230: валидируем сырой ввод: normalize усекает >512 и
-      // длинная комбинация регистрировалась как другая, валидная.
+      // JY01-230: валидируем сырой ввод: normalize усекает >512 и длинная комбинация регистрировалась как другая, валидная.
       const rawAcc = safeProp(d, 'accelerator');
       const acc = normalizeCached(typeof rawAcc === 'string' ? rawAcc : '');
       // FM04-230: action читается ОДИН раз — бросающий/меняющийся геттер
@@ -332,8 +349,7 @@ function createHotkeyRegister(deps) {
         );
         continue;
       }
-      // Две наши клавиши на одной комбинации — честный внутренний конфликт.
-      // AU06: AltGr на Windows физически = Ctrl+Alt, поэтому ключ
+      // Две наши клавиши на одной комбинации — честный внутренний конфликт. AU06: AltGr на Windows физически = Ctrl+Alt, поэтому ключ
       const conflictKey = physKey(acc);
       if (acc && seenHere.has(conflictKey)) {
         failWithRollback(
@@ -353,20 +369,16 @@ function createHotkeyRegister(deps) {
         failWithRollback(id, defOnce, acc, v.reason, v.message);
         continue;
       }
-      // Свою регистрацию той же комбинации снимаем перед проверкой;
-      // DE-230: эквивалент AltGr↔Ctrl+Alt снимаем ДО регистрации новой,
+      // Свою регистрацию той же комбинации снимаем перед проверкой; DE-230: эквивалент AltGr↔Ctrl+Alt снимаем ДО регистрации новой,
       (ownedByPhys.get(physKey(acc)) || []).forEach((o) => {
         unreg(o);
-        // П28MJ28-MJ01: неудавшееся снятие не помечаем снятым — откат
-        // ниже признает живую свою регистрацию активной, а не сиротой.
+        // П28MJ28-MJ01: неудавшееся снятие не помечаем снятым — откат ниже признает живую свою регистрацию активной, а не сиротой.
         if (!stillRegistered(globalShortcut, o)) {
           removedOwned.add(o);
           removedPhys.add(physKey(o));
         }
       });
-      // DH1006D16-ZAN01: isRegistered до попытки — не приговор conflict
-      // без попытки регистрации: пробуем register, честный conflict —
-      // только при отказе при уже занятой комбинации.
+      // DH1006D16-ZAN01: isRegistered до попытки — не приговор conflict без попытки регистрации: пробуем register, честный conflict — только при отказе при уже занятой комбинации.
       const wasRegisteredZAN = isReg(acc);
       const registered = reg(acc, action);
       if (registered && isReg(acc)) {
@@ -374,8 +386,7 @@ function createHotkeyRegister(deps) {
         claimedSuccess.set(acc, id);
         results[id] = { ok: true, accelerator: acc, activeAccelerator: acc };
       } else {
-        // LB10: register()=true, но isRegistered()=false — false-green:
-        // клавиша не работает, честный register-failed + снятие попытки.
+        // LB10: register()=true, но isRegistered()=false — false-green: клавиша не работает, честный register-failed + снятие попытки.
         if (registered) unreg(acc);
         /* DH1304D16-ZDB08 register бросил/не вернул true, но успел зарегистрировать: сироту снимаем (чужая занятость wasRegistered не трогается) */ else if (
           !wasRegisteredZAN &&
@@ -434,17 +445,14 @@ function createHotkeyRegister(deps) {
       if (ownedEquivalent) {
         active = prev; // та же физическая комбинация уже зарегистрирована нами
       } else if (isReg(prev) && !removedPhys.has(physKey(prev))) {
-        // JA34-230: Electron isRegistered — только СВОЯ регистрация
-        // (чужая даёт false): живая prev здесь наша, чужая уйдёт в
-        // reg() ниже и честно не зарегистрируется.
+        // JA34-230: Electron isRegistered — только СВОЯ регистрация (чужая даёт false): живая prev здесь наша, чужая уйдёт в reg() ниже и честно не зарегистрируется.
         active = prev; // прежняя регистрация не снималась — она жива
       } else if (!isReg(prev) && typeof p.action === 'function') {
         const rolled = reg(prev, wrapRepeat(prev, p.action));
         if (rolled && isReg(prev)) {
           active = prev; // сняли при перекрёстной попытке — вернули свою
         } else if (rolled || isReg(prev)) {
-          // LB10 + DH1304D16-ZDB08: попытка отката не признана живой —
-          // снимаем её, включая бросок register после регистрации.
+          // LB10 + DH1304D16-ZDB08: попытка отката не признана живой — снимаем её, включая бросок register после регистрации.
           unreg(prev);
         }
       }
@@ -484,8 +492,7 @@ function createHotkeyRegister(deps) {
         if (!(prevOwn && stillRegistered(globalShortcut, prevOwn))) remembered.delete(id);
       }
     });
-    // П28NF28-NF03: память выключенных id чистим по подтверждённому
-    // снятию (MJ01); комбинацию, занятую теперь другим id, не трогаем.
+    // П28NF28-NF03: память выключенных id чистим по подтверждённому снятию (MJ01); комбинацию, занятую теперь другим id, не трогаем.
     absentIds.forEach((id) => {
       const own = remembered.get(id);
       if (!own || retainedPhys.has(physKey(own)) || !stillRegistered(globalShortcut, own))
@@ -511,8 +518,7 @@ function createHotkeyRegister(deps) {
       : typeof accelerators === 'string'
         ? [accelerators]
         : [];
-    // П28NF28-NF04/NF05: капа нет (хвост не теряется), дедуп — 100k
-    // одинаковых не 100k вызовов; бросающий length — пустой набор.
+    // П28NF28-NF04/NF05: капа нет (хвост не теряется), дедуп — 100k одинаковых не 100k вызовов; бросающий length — пустой набор.
     const seenAcc = new Set();
     const unregisterLen = Math.max(0, safeLen(list));
     for (let i = 0; i < unregisterLen; i++) {
@@ -523,8 +529,7 @@ function createHotkeyRegister(deps) {
         noteSwallowed(e);
         continue;
       }
-      // LB08: >128 не усекаем normalize-ом в чужую комбинацию (JY01
-      // был в register/owned/previous, здесь отсутствовал) — пропуск.
+      // LB08: >128 не усекаем normalize-ом в чужую комбинацию (JY01 был в register/owned/previous, здесь отсутствовал) — пропуск.
       if (typeof acc === 'string' && acc.length > 128) continue;
       // AU10: пустая/null комбинация — нечего снимать, unregister('')
       const normalized = typeof acc === 'string' ? normalizeAccelerator(acc) : '';
@@ -535,8 +540,7 @@ function createHotkeyRegister(deps) {
       // физическим ключом на любой платформе снимаются своей строкой.
       const ownBefore = ownMapFor(globalShortcut, false);
       const targets = [normalized];
-      // П29RF29-RF04: эквивалентные физические формы снимаем независимо от памяти своих:
-      // AltGr <-> Ctrl+Alt, darwin Command <-> CommandOrControl/Super.
+      // П29RF29-RF04: эквивалентные физические формы снимаем независимо от памяти своих: AltGr <-> Ctrl+Alt, darwin Command <-> CommandOrControl/Super.
       const equivRF =
         platformZDB === 'darwin'
           ? [
@@ -563,15 +567,13 @@ function createHotkeyRegister(deps) {
           if (samePhys && !targets.includes(ownAcc)) targets.push(ownAcc);
         }
       }
-      // Ф31-ZLV11: бросок снятия одной формы не отменяет эквиваленты —
-      // каждая цель изолирована, иначе регистрация остаётся сиротой.
+      // Ф31-ZLV11: бросок снятия одной формы не отменяет эквиваленты — каждая цель изолирована, иначе регистрация остаётся сиротой.
       if (globalShortcut && typeof globalShortcut.unregister === 'function') {
         for (const target of targets) {
           try {
             globalShortcut.unregister(target);
           } catch (e) {
-            // LB09: e.message verbatim нёс секреты в лог — постоянный
-            // текст без message, детали только в диагностический hook.
+            // LB09: e.message verbatim нёс секреты в лог — постоянный текст без message, детали только в диагностический hook.
             noteSwallowed(e);
             console.warn('[hotkeys] unregister: не удалось снять комбинацию');
           }
@@ -599,8 +601,7 @@ function createHotkeyRegister(deps) {
     } catch (e) {
       /* ignore: снятие всех не должно бросать */ noteSwallowed(e);
     }
-    // ПDH0759-WD01+П28MJ28-MJ01: память своих чистим по подтверждённому
-    // снятию каждой регистрации; бросающий unregisterAll её не стирает.
+    // ПDH0759-WD01+П28MJ28-MJ01: память своих чистим по подтверждённому снятию каждой регистрации; бросающий unregisterAll её не стирает.
     if (own) {
       for (const [id, acc] of own) {
         if (!stillRegistered(globalShortcut, acc)) own.delete(id);
@@ -624,8 +625,7 @@ function createHotkeyRegister(deps) {
     };
     // CS44-230: битый тип настройки — дефолт, не потеря клавиши.
     const widgetHotkey = safeGet(settings, 'widgetHotkey');
-    // JA36-230: абсурдно длинный accelerator не проходит verbatim —
-    // битая настройка заменяется дефолтом (пустая = выключено, как было).
+    // JA36-230: абсурдно длинный accelerator не проходит verbatim — битая настройка заменяется дефолтом (пустая = выключено, как было).
     const acc =
       typeof widgetHotkey === 'string' && widgetHotkey.length <= 128
         ? widgetHotkey
@@ -651,8 +651,7 @@ function createHotkeyRegister(deps) {
         action: cycleWidgetView,
       });
     }
-    // UX владельца 13 Dec: горячая клавиша выхода — всегда есть путь
-    // наружу, даже если виджет крошечный/сквозной. Пустая = выкл.
+    // UX владельца 13 Dec: горячая клавиша выхода — всегда есть путь наружу, даже если виджет крошечный/сквозной. Пустая = выкл.
     const quitHotkey = safeGet(settings, 'widgetQuitHotkey');
     const quitAcc =
       typeof quitHotkey === 'string' && quitHotkey.length <= 128

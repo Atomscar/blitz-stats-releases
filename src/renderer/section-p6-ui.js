@@ -1,7 +1,5 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
-// Blitz Stats 2.2.8, пакет П6: UI календаря/recap/медалей/экономики/
-// сравнения. Чистые HTML-строки; ctx даёт fmt/pct/esc/pill из index.html,
-// чтобы хелперы не дублировались. Цвета цифр — существующая шкала ctx.
+// Blitz Stats 2.2.8, пакет П6: UI календаря/recap/медалей/экономики/ сравнения. Чистые HTML-строки…
 ((root) => {
   // GD06-230: ctx без esc/fmt/pct/plural не роняет секцию (как FXR04 в a12).
   function esc(ctx, v) {
@@ -23,9 +21,7 @@
       .replace(/'/g, '&#39;') // П28JF-ZP05
       .replace(/`/g, '&#96;');
   }
-  // П26EA-TT08: календарь стрелками по ячейкам дней (roving focus,
-  // одна остановка Tab на регионе сохранена): сетка 7 колонок —
-  // ArrowRight/ArrowLeft соседний день, ArrowDown/ArrowUp неделя.
+  // П26EA-TT08: календарь стрелками по ячейкам дней (roving focus, одна остановка Tab на регионе сохранена): сетка 7 колонок — ArrowRight/ArrowLeft соседний день, ArrowDown/ArrowUp неделя.
   if (typeof document !== 'undefined' && document.addEventListener && !document.__blitzCalKeysEA) {
     document.__blitzCalKeysEA = true;
     document.addEventListener('keydown', (e) => {
@@ -46,9 +42,7 @@
       else if (e.key === 'End') next = cells.length - 1;
       else if (idx < 0) next = (step != null ? step : weekStep) > 0 ? 0 : cells.length - 1;
       else if (weekStep != null) {
-        // П29SB29-SB05: цель — дата ±7 дней (та же колонка); нет такой
-        // ячейки при разрыве — ближайшая в той же колонке дальше по
-        // направлению, нет и её — честная остановка на месте.
+        // П29SB29-SB05: цель — дата ±7 дней (та же колонка); нет такой ячейки при разрыве — ближайшая в той же колонке дальше по направлению, нет и её — честная остановка на месте.
         var ord = (c) => {
           var s = c.getAttribute?.('data-cal-date');
           return s && /^\d{4}-\d{2}-\d{2}$/.test(s)
@@ -81,8 +75,7 @@
         if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       }
     }
-    // ПDH0114D16-SU09 sweep: fallback как центральный fmt — группировка,
-    // «<1», отрицательное «—», без сырой десятичной точки.
+    // ПDH0114D16-SU09 sweep: fallback как центральный fmt — группировка, «<1», отрицательное «—», без сырой десятичной точки.
     const n =
       typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(v.trim()) ? Number(v) : v;
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '—';
@@ -98,8 +91,7 @@
         if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       }
     }
-    // П28KX28-LA09: fallback как главный pct — кап 0..100 и края
-    // (99,999 не «100,00%», 0,001 честно «<0,01%»).
+    // П28KX28-LA09: fallback как главный pct — кап 0..100 и края (99,999 не «100,00%», 0,001 честно «<0,01%»).
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) return '—';
     let t = (()=>{ const s=String(Number(v.toFixed(10))); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return v.toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })();
     if (v < 100 && t === '100.00') t = '99.99';
@@ -156,17 +148,13 @@
     if (cal?.available !== true || !Array.isArray(cal.cells) || !cal.cells.length) {
       return '<div class="hint" style="margin-top:6px">Нет данных — история копится: календарь появится после первого дня с боями и снимком.</div>';
     }
-    // ПГ: пустые недели до первого сыгранного дня не растягивают
-    // календарь на 12 недель пустого поля; минимум две недели.
+    // ПГ: пустые недели до первого сыгранного дня не растягивают календарь на 12 недель пустого поля; минимум две недели.
     let firstWeek = 0;
     while (cal.cells.length - firstWeek > 14 && !cal.cells.slice(firstWeek, firstWeek + 7).some((c) => c.data)) {
       firstWeek += 7;
     }
     const shownCells = cal.cells.slice(firstWeek);
-    // ПCX3-230: «Показано дней» = реально отрисованные ячейки, битые
-    // клетки в счёт не идут.
-    // FE02: дата ячейки — реальный календарный день, не 2026-13-45.
-    // П27HE-YE01/YE02: год меньше 100 — явная установка, не 19xx.
+    // ПCX3-230: «Показано дней» = реально отрисованные ячейки, битые клетки в счёт не идут.…
     const utcDay = (s) => {
       const d = new Date(Date.UTC(2000, +s.slice(5, 7) - 1, +s.slice(8, 10)));
       d.setUTCFullYear(+s.slice(0, 4));
@@ -179,18 +167,14 @@
       return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
     };
     const validCellsAll = shownCells.filter((cell) => cell && validDate(cell.date));
-    // HR06-230: кап ячеек календаря (26 недель) — битый импорт на 5000
-    // дней не раздувает DOM; знаменатель ниже честно показывает весь span.
+    // HR06-230: кап ячеек календаря (26 недель) — битый импорт на 5000 дней не раздувает DOM; знаменатель ниже честно показывает весь span.
     const validCells = validCellsAll.slice(0, 182);
     const playedCap = cal.cells.filter((cell) => cell && validDate(cell.date) && cell.data).length;
     const playedOk = Number.isInteger(cal.playedDays) && cal.playedDays >= 0 && cal.playedDays <= playedCap ? cal.playedDays : null;
-    // П27ER-VK02: колонки — дни недели с понедельника (firstDow первой
-    // даты + пустые ячейки на пропуски дат), иначе выходные «плавали»
-    // по колонкам при каждом сдвиге окна.
+    // П27ER-VK02: колонки — дни недели с понедельника (firstDow первой даты + пустые ячейки на пропуски дат), иначе выходные «плавали» по колонкам при каждом сдвиге окна.
     const dowVK = (s) => (utcDay(s).getUTCDay() + 6) % 7;
     const padVK = (n) => '<div aria-hidden="true"></div>'.repeat(n);
-    // П27HE-YE03: подпись ячейки называет год и следует порядку локали
-    // интерфейса (en — месяц/день), годы в title/aria различимы.
+    // П27HE-YE03: подпись ячейки называет год и следует порядку локали интерфейса (en — месяц/день), годы в title/aria различимы.
     const calLang = String(
       (ctx && typeof ctx.lang === 'string' && ctx.lang) ||
         (typeof document !== 'undefined' && document.documentElement.lang) ||
@@ -239,14 +223,11 @@
           );
         }
         const d = cell.data;
-        // ПBA-230: winrate null/вне 0..100 — нейтральная ячейка, не красная
-        // как <40% при подписи «винрейт —».
+        // ПBA-230: winrate null/вне 0..100 — нейтральная ячейка, не красная как <40% при подписи «винрейт —».
         const dayBattles0 = capNum(d.battles, 10000000); const wrDayZJX = dayBattles0 > 0 && typeof d.winrate === 'number' && d.winrate >= 0 && d.winrate <= 100 ? d.winrate : null;
         const periodBattlesZJX = d.period === true ? capNum(d.periodBattles != null ? d.periodBattles : d.battles, 10000000) : null; /* DH2239D16-ZJX03 числа периода, не дня внутри */
         const wr = d.period === true && typeof d.periodWinrate === 'number' && d.periodWinrate >= 0 && d.periodWinrate <= 100 && periodBattlesZJX > 0 ? d.periodWinrate : wrDayZJX;
-        // ПГ: оттенки затемнены до контраста белого текста ≥4.5:1.
-        // П26EB-230 (TX04-0406): режим дальтонизма — небесно-голубой/
-        // вермильон вместо зелёный/красный, как цифры и пилюли.
+        // ПГ: оттенки затемнены до контраста белого текста ≥4.5:1. П26EB-230 (TX04-0406): режим дальтонизма — небесно-голубой/ вермильон вместо зелёный/красный, как цифры и пилюли.
         const cbEB = !!(ctx?.colorblind);
         const col =
           wr == null
@@ -273,8 +254,7 @@
               ? '#0f141c'
               : '#fff';
         const dayBattles = capNum(d.battles, 10000000); /* DH2239D16-ZJX05 период длиннее 100 дней не режется старым капом */
-        // П27HI-ZB06: ячейка периода подписана интервалом и боями за
-        // весь период, а не боями этого дня.
+        // П27HI-ZB06: ячейка периода подписана интервалом и боями за весь период, а не боями этого дня.
         const periodTitle =
           d.period === true
             ? label +
@@ -344,8 +324,7 @@
           plural(ctx, cal.worstWeekday.battles, 'бой', 'боя', 'боёв') +
           ').</div>'
         : '<div class="hint" style="margin-top:6px">Лучший/худший день недели — когда наберётся по 10+ боёв минимум на два дня недели.</div>';
-    // П30ZBD07: колонки подписаны днями недели с понедельника —
-    // выравнивание VK02 без подписей не давало определить выходные.
+    // П30ZBD07: колонки подписаны днями недели с понедельника — выравнивание VK02 без подписей не давало определить выходные.
     const dowHead =
       (calLang.indexOf('en') === 0
         ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -367,8 +346,7 @@
       '</div>' +
       // ПAL-CX03/CX04: легенда цветов и честная сноска о битых днях.
       '<div class="hint" style="margin-top:6px">Цвет — винрейт дня: ' +
-      // П26EB-230 (TX04+TY05-0406): легенда называет фактическую палитру
-      // и покрывает дробные значения (50–<60, не 50–59).
+      // П26EB-230 (TX04+TY05-0406): легенда называет фактическую палитру и покрывает дробные значения (50–<60, не 50–59).
       (ctx?.colorblind
         ? 'небесно-голубой ≥60%, голубой 50–&lt;60%, светлый 40–&lt;50%, вермильон &lt;40%'
         : 'зелёный ≥60%, синий 50–&lt;60%, светлый 40–&lt;50%, красный &lt;40%') +
@@ -410,9 +388,7 @@
   function recapHtml(ctx, r) {
     // HR05-230: empty:'false' строкой — не пустой recap.
     if (!r || typeof r !== 'object' || r.empty === true) return '<div class="hint">Итоги появятся после загрузки статистики.</div>';
-    // ПCX3-230: невозможное (винрейт 150%, бои −5) — «—», не факт.
-    // HR08-230: физические капы и clip строк — абсурд из импорта не факт
-    // и не раздувает карточку на 150 КБ.
+    // ПCX3-230: невозможное (винрейт 150%, бои −5) — «—», не факт. HR08-230: физические капы и clip строк — абсурд из импорта не факт и не раздувает карточку на 150 КБ.
     const clip = (v, max) => { if (typeof v !== 'string' || !v) return null; let pts; try { pts = [...new Intl.Segmenter('ru', { granularity: 'grapheme' }).segment(v)].map((x) => x.segment); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); pts = [...v]; } let used = 0; const kept = []; for (const g of pts) { const cost = [...g].length; if (used + cost > max) break; kept.push(g); used += cost; } return kept.length < pts.length ? kept.join('') + '…' : v; }; // П28JR-KC04 графемы+многоточие, как section-a12-ui
     const row = (label, value) => '<div class="p1-kv"><span>' + esc(ctx, label) + '</span><b>' + esc(ctx, value) + '</b></div>';
     const medalsOwned = capNum(r.medalsOwned, 10000);
@@ -432,8 +408,7 @@
         bestTank
           ? (clip(bestTank.name, 64) || '—') +
               ' · ' +
-              // HR03-230 + П29QJ29-QJ05: бои группируются fmt, дробные
-              // бои — не факт («—»), а не сырое «1.5» с точкой.
+              // HR03-230 + П29QJ29-QJ05: бои группируются fmt, дробные бои — не факт («—»), а не сырое «1.5» с точкой.
               (capNum(bestTank.battles, 10000000) == null || !Number.isInteger(bestTank.battles) ? '—' : fmt(ctx, bestTank.battles)) +
               ' ' +
               plural(ctx, Number.isInteger(bestTank.battles) ? capNum(bestTank.battles, 10000000) || 0 : 0, 'бой', 'боя', 'боёв')
@@ -457,9 +432,7 @@
     const allRows = Array.isArray(m.allRows) ? m.allRows : Array.isArray(m.rows) ? m.rows : [];
     const rows = allRows.filter((r) => r && typeof r === 'object' && (f === 'all' ? true : f === 'owned' ? r.owned === true : r.owned !== true));
     const btn = (id, label) => '<button class="btn small' + (f === id ? ' primary' : '') + '" data-medal-filter="' + id + '" aria-pressed="' + (f === id) + '">' + label + '</button>'; // ПDH2354D15-SA04
-    // П22MED232: полнота и доля — только из модели со стражем полноты:
-    // обрезка, нераспознанные записи (complete=false) и виды вне
-    // энциклопедии не печатаются как 100% и «все получены».
+    // П22MED232: полнота и доля — только из модели со стражем полноты: обрезка, нераспознанные записи (complete=false) и виды вне энциклопедии не печатаются как 100% и «все получены».
     const unknownMedalsVI = Number.isSafeInteger(m.unknownOwned) && m.unknownOwned > 0 ? m.unknownOwned : 0;
     const medalsIncomplete =
       m.complete === false ||
@@ -502,8 +475,7 @@
     const shownRows = rows.slice(0, 200);
     const list = shownRows
       .map((r) => {
-        // ПBA-230: achImgUrl вернул null (вне whitelist) — картинки нет,
-        // а не пустой img с onerror. // ПВИЗ230
+        // ПBA-230: achImgUrl вернул null (вне whitelist) — картинки нет, а не пустой img с onerror. // ПВИЗ230
         const imgUrl = r.image && ctx?.achImgUrl ? ctx.achImgUrl(r.image) : null; // П28JF-ZP06 без whitelist картинок нет
         const img = imgUrl ? '<img draggable="false" src="' + esc(ctx, imgUrl) + '" alt="" width="36" height="36" loading="lazy" decoding="async" style="object-fit:contain;opacity:' + (r.owned === true ? '1' : '.35') + '" data-img-err="ach">' : '';
         return (
@@ -521,9 +493,7 @@
         );
       })
       .join('');
-    // EW29-230: owned>total / pct 9990% nie drukujemy jako faktu.
-    // ПDH0304D16-UC06: owned/total — только целые счётчики; дробные
-    // 0,5/1 не печатаются «1 / 1 (50%)» с противоречивой подписью.
+    // EW29-230: owned>total / pct 9990% nie drukujemy jako faktu. ПDH0304D16-UC06: owned/total — только целые счётчики; дробные 0,5/1 не печатаются «1 / 1 (50%)» с противоречивой подписью.
     const totalOk =
       Number.isSafeInteger(m.total) && m.total >= 0 && m.total <= 100000 ? m.total : null;
     const ownedOk =
@@ -591,21 +561,19 @@
       '<div class="hint" id="ocrEconomyMsg" style="margin-top:6px" role="status" aria-live="polite"></div>';
     // ПBA-230: available без rows — hint, не crash.
     if (e?.available !== true || !Array.isArray(e.rows)) return head + '<div class="hint" style="margin-top:8px">Записей пока нет.</div>';
-    // GD11-230: бои — целые счётчики; средние кредиты/опыт — целые числа,
-    // дробные 2.5 боя / 100.5 кредита фактом не печатаются.
+    // GD11-230: бои — целые счётчики; средние кредиты/опыт — целые числа, дробные 2.5 боя / 100.5 кредита фактом не печатаются.
     const cntCap = (v, max) => (Number.isSafeInteger(v) && v >= 0 && v <= max ? fmt(ctx, v) : '—');
     const avgCap = (v, max) => {
       const n = capNum(v, max);
       return n == null ? '—' : fmt(ctx, Math.round(n));
     };
-    // П29PL29-PL08/PL09: средние кредиты бывают отрицательными;
-    // кредиты/минуту подписываются числом боёв со знаменателем.
+    // П29PL29-PL08/PL09: средние кредиты бывают отрицательными; кредиты/минуту подписываются числом боёв со знаменателем.
     const avgSignedCap = (v, max) =>
       Number.isSafeInteger(v) && v >= -max && v <= max
         ? (v < 0 ? '−' + fmt(ctx, -v) : fmt(ctx, v))
         : '—';
     const cpmCap = (r) => {
-      const v = avgSignedCap(r.creditsPerMinute, 10000000);
+      const v = avgSignedCap(r.creditsPerMinute, 20000000);
       return v === '—'
         ? v
         : v +
@@ -636,9 +604,9 @@
       '<div class="p1-kv" style="margin-top:10px"><span>Распознано боёв</span><b>' +
       cntCap(e.battles, 1000000) +
       '</b></div><div class="p1-kv"><span>Средние кредиты / опыт за бой</span><b>' +
-      avgSignedCap(e.avgCredits, 1000000) +
+      avgSignedCap(e.avgCredits, 10000000) +
       ' / ' +
-      avgCap(e.avgXp, 10000) /* DH1946D16-ZHR08 */ +
+      avgCap(e.avgXp, 100000) +
       '</b></div>' +
       '<div tabindex="0" role="region" aria-label="Экономика OCR по танкам: таблица" style="max-height:calc(300px / var(--ui-zoom,1));overflow-y:auto;margin-top:8px;overscroll-behavior:contain"><table class="trk"><thead><tr><th scope="col">Танк</th><th scope="col">Боёв</th><th scope="col">Кредитов/бой</th><th scope="col">Опыта/бой</th><th scope="col">Кредитов/мин</th></tr></thead><tbody>' +
       rows +
@@ -657,9 +625,7 @@
     const rows = allCmpRows
       .slice(0, 100)
       .map((r) => {
-        // HR07-230: 150%/-5%/NaN/Infinity — «—», не факт; winner только
-        // при обоих валидных значениях.
-        // QC1732: WN8 в капе формулы/модели 0..20000, отрицательных нет.
+        // HR07-230: 150%/-5%/NaN/Infinity — «—», не факт; winner только при обоих валидных значениях. QC1732: WN8 в капе формулы/модели 0..20000, отрицательных нет.
         const valid = (v) =>
           r.kind === 'pct'
             ? pctOk(v)
@@ -674,9 +640,7 @@
         const bothValid = valid(r.me) != null && valid(r.opp) != null;
         const cell = (side, v) => {
           const color = r.key === 'winrate' ? ' style="color:' + safeColor(ctx?.winrateColor, v) + ';font-weight:700"' : '';
-          // П23BF-FB02/FB10: пилюля только при обоих валидных значениях;
-          // при малой выборке (winner не объявляется) — нейтральная, без
-          // цвета «лучше/хуже», aria — «разница», не «рост/снижение».
+          // П23BF-FB02/FB10: пилюля только при обоих валидных значениях…
           const pill = (() => {
             const neutral = !!model.smallSample || r.winner == null;
             return side === 'me' &&

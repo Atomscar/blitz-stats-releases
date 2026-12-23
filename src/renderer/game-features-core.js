@@ -7,9 +7,7 @@
   var isInt = Number.isInteger;
   var isSafeInt = Number.isSafeInteger;
   var oKeys = Object.keys;
-  // JC3-230: percentileForTanks зовёт hasOwn — алиас обязателен,
-  // иначе процентиль мёртв целиком.
-  // ПLS31-230: fallback для движков без Object.hasOwn (Safari <15.4).
+  // JC3-230: percentileForTanks зовёт hasOwn — алиас обязателен, иначе процентиль мёртв целиком. ПLS31-230: fallback для движков без Object.hasOwn (Safari <15.4).
   var hasOwn = (o, k) => Object.hasOwn(o, k);
   var mRound = Math.round;
   var mMax = Math.max;
@@ -73,8 +71,7 @@
   var ONLY_REPLAYS = 'Только бои из импортированных реплеев';
   var TANK_HASH = 'Танк #';
   var NO_DATA = {
-    // WG API не отдаёт разбивку по картам/режимам ни в account/info,
-    // ни в tanks/stats. Единственный источник — реплеи пользователя.
+    // WG API не отдаёт разбивку по картам/режимам ни в account/info, ни в tanks/stats. Единственный источник — реплеи пользователя.
     mapsModesWg:
       'Статистика по картам и режимам' +
       NP +
@@ -90,8 +87,7 @@
     // Выдумывать его нельзя — в сравнении ставится «—».
     creditCoefficient:
       'Кредитный коэффициент танка' + NP + '. В сравнении вместо него — цена покупки и точный ДПМ.',
-    // Перцентиль — только приближение: BlitzKit публикует mu и sigma,
-    // но не само распределение. Нормальное приближение честно подписано.
+    // Перцентиль — только приближение: BlitzKit публикует mu и sigma, но не само распределение. Нормальное приближение честно подписано.
     percentileApprox:
       'Процентиль — приблизительная оценка: публикуется среднее и разброс средних за бой между игроками, но не само распределение. Оценка — нормальным приближением; точный процентиль без распределения невозможен.',
   };
@@ -232,12 +228,9 @@
     } // П27GR-XO12
   }
   var newBucket = () => ({ battles: 0, wins: 0, knownBattles: 0, damage: 0, damageBattles: 0 });
-  // ПDHW6-230: имена из реплеев/импорта — не разметка: режем <>&"' и
-  // управляющие/bidi символы, ограничиваем длину (потребитель с innerHTML).
+  // ПDHW6-230: имена из реплеев/импорта — не разметка: режем <>&"' и управляющие/bidi символы, ограничиваем длину (потребитель с innerHTML).
   function cleanReplayName(v) {
-    // LO10-230: не-строка (Symbol/объект) — «—», не String(v); режем
-    // также backtick/${} (шаблонная инъекция), U+2028/U+2029 и
-    // tag-символы U+E0000–U+E007F.
+    // LO10-230: не-строка (Symbol/объект) — «—», не String(v); режем также backtick/${} (шаблонная инъекция), U+2028/U+2029 и tag-символы U+E0000–U+E007F.
     if (!isStr(v)) return '—';
     var s = v
       .replace(/[`$]/g, '')
@@ -250,8 +243,7 @@
       )
       // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие символы режутся намеренно
       .replace(/[<>&"'\u0000-\u001f\u007f]/g, '')
-      // JC4-230: одинокие суррогаты входа и срез на границе пары — не
-      // отдаём битую строку потребителю (innerHTML/JSON).
+      // JC4-230: одинокие суррогаты входа и срез на границе пары — не отдаём битую строку потребителю (innerHTML/JSON).
       .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
       .trim()
       .slice(0, 128)
@@ -266,15 +258,13 @@
     return v == null ? null : str(v);
   }
   function pct2(wins, battles) {
-    // Невозможное (wins>battles, мусор) — null «—», как в приложении,
-    // не 120% и не clamp.
+    // Невозможное (wins>battles, мусор) — null «—», как в приложении, не 120% и не clamp.
     if (!isNum(wins) || !isNum(battles) || battles <= 0 || wins < 0 || wins > battles) return null;
     var pct =
       isInt(wins) && isInt(battles)
         ? Number((20000n * BigInt(wins) + BigInt(battles)) / (2n * BigInt(battles))) / 100
         : round((100 * wins) / battles, 2); // П29SS29-SS01 точные сотые
-    // IJ04-230 (остаток FP04/GR08): поражение не округляется в ровно
-    // 100, победа — в ровно 0.
+    // IJ04-230 (остаток FP04/GR08): поражение не округляется в ровно 100, победа — в ровно 0.
     if (wins < battles && pct >= 100) return 99.99;
     if (wins > 0 && pct <= 0) return 0.01;
     return pct;
@@ -336,8 +326,7 @@
     var seenPct = new Set();
     for (var id in playerTanks) {
       if (!hasOwn(playerTanks, id)) continue;
-      // AV31: tankId — только положительное целое, эталон — только
-      // физически возможный (expDmg>0, expWr 0..100, sigma>0).
+      // AV31: tankId — только положительное целое, эталон — только физически возможный (expDmg>0, expWr 0..100, sigma>0).
       var cid2 = canonId(id);
       if (cid2 == null) continue;
       var t = playerTanks[id] || {};
@@ -347,17 +336,14 @@
       if (avgConflict.has(cid2) || playerConflict.has(cid2)) continue;
       var a = avgById.get(cid2);
       if (!isObj(a)) continue;
-      // Полы эталона как в WN8: средний урон от 100, средний винрейт
-      // 20..80%, разброс винрейта от 0,5 п.п. — невозможный эталон
-      // не даёт процентиль 99 обычному танку.
+      // Полы эталона как в WN8: средний урон от 100, средний винрейт 20..80%, разброс винрейта от 0,5 п.п. — невозможный эталон не даёт процентиль 99 обычному танку.
       var expDmgOk = numIn(a.expDmg, 100, 2e4) != null && numIn(a.sigmaDmg, 1, 2e4) != null;
       var expWrOk =
         numIn(a.expWr, 20, 80) != null &&
         numIn(a.sigmaWr, 0.5, 50) !=
           null; /* DH1926D16-ZHL08 физический кап sigma винрейта 50 п.п. */
       if (!expDmgOk && !expWrOk) continue;
-      // AS-230: нет побед/урона — неизвестно, а не выдуманный
-      // 0-й процентиль; невозможное (wins>battles, урон<0) — тоже.
+      // AS-230: нет побед/урона — неизвестно, а не выдуманный 0-й процентиль; невозможное (wins>battles, урон<0) — тоже.
       var avgDmg = intIn(t.damage, 0, mMax(2e4 * b, 5e4)) ? t.damage / b : null; // ПDH0409D16-UU09 пол капа 50000, как TO01
       var wr = intIn(t.wins, 0, b) ? pct2(t.wins, b) : null;
       var wrExactVZ = intIn(t.wins, 0, b)
@@ -442,8 +428,7 @@
   // снимка на месте видна сразу (AS26), устареть нечему.
   function computeTankMomentum(snapshots, opts) {
     opts = opts || {};
-    // AV29: days — число или список целых окон 1..3650 без дублей;
-    // мусор не роняет join/shift. minBattles — положительное целое.
+    // AV29: days — число или список целых окон 1..3650 без дублей; мусор не роняет join/shift. minBattles — положительное целое.
     var rawDays = isArr(opts.days) ? opts.days : opts.days != null ? [opts.days] : [7, 30];
     var daysList = [];
     rawDays.forEach((d) => {
@@ -453,8 +438,7 @@
     var minBattles = intIn(opts.minBattles, 1, 1e5) ? opts.minBattles : 5;
     var out = { available: false, windows: {}, note: '' };
     var fmtDaysZLV0144 = (n) => Number(n).toLocaleString('ru-RU'); // ПDH0144D17-ZLV03 возраст/span/окно с группировкой тысяч
-    // AS-230: мусорные ключи дат не роняют расчёт. ПРЕЗ-230: валидация
-    // арифметикой календаря, без new Date+toISOString на каждую дату.
+    // AS-230: мусорные ключи дат не роняют расчёт. ПРЕЗ-230: валидация арифметикой календаря, без new Date+toISOString на каждую дату.
     /* П26EH-UR01: граница приёма — игровой день пользователя, как
        возраст ниже; завтрашний снимок в динамику не входит и
        отрицательный возраст не публикуется. */
@@ -545,8 +529,7 @@
     }
     daysList.forEach((days) => {
       var baseDate = baseDateByDays[days];
-      // ПРЕНД-C7: фактический span окна. База старше окна×1.5 — это не
-      // «7 дн», а другая динамика: честный отказ с фактическим span.
+      // ПРЕНД-C7: фактический span окна. База старше окна×1.5 — это не «7 дн», а другая динамика: честный отказ с фактическим span.
       var spanDays = baseDate ? mRound((noon(latestDate) - noon(baseDate)) / 864e5) : null;
       if (baseDate && baseDate !== latestDate && spanDays > days * 1.5) {
         // П28KQ28-KV02: span база..latest — не возраст базы. Подпись
@@ -600,8 +583,7 @@
         var db = (cur.b || 0) - (prev.b || 0);
         if (db < minBattles) return; // мало боёв за период — шум, не показываем
         if (cur.w < 0 || prev.w < 0 || cur.d < 0 || prev.d < 0) return;
-        // ПDHW2-230: невозможная дельта (побед больше, чем боёв периода,
-        // или откат счётчиков) — строка отбрасывается, не clamp до 100%.
+        // ПDHW2-230: невозможная дельта (побед больше, чем боёв периода, или откат счётчиков) — строка отбрасывается, не clamp до 100%.
         if (cur.w > cur.b || prev.w > prev.b) {
           rejectedUU = true;
           return;
@@ -712,8 +694,7 @@
     arrOrEmpty(list).forEach((r) => {
       if (!isObj(r)) return;
       var display = cleanReplayName(keyFn(r));
-      // CA03/CA04-230: регистр и ё/е — одна группа (показ — первая форма);
-      // заглушки неизвестной карты/режима и не-строки («—») — не группа.
+      // CA03/CA04-230: регистр и ё/е — одна группа (показ — первая форма); заглушки неизвестной карты/режима и не-строки («—») — не группа.
       var k = display.normalize('NFC').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' '); // ПDH1939D16-ZHO03 разложенная форма имени — та же группа, что composed
       if (['—', '-', 'unknown', 'неизвестная карта', 'неизвестный режим', 'неизвестно', 'null', 'undefined', 'n/a'].includes(k)) return;
       if (!g.has(k)) g.set(k, Object.assign({ name: display }, newBucket()));
@@ -828,8 +809,7 @@
           ),
       )
       .filter((r) => !isBadRowRV(r)) /* П29RV29-RV01/RV02/RV06 */
-      // GD14/CA02-230: копия боя — один бой; проекция main несёт arenaId/at/ts,
-      // законные бои различимы, без идентичности точный кортеж — копия в ленте.
+      // GD14/CA02-230: копия боя — один бой; проекция main несёт arenaId/at/ts, законные бои различимы, без идентичности точный кортеж — копия в ленте.
       .filter((r) => {
         var arenaCanon = canonId(r.arenaId); // LO06-230: '01' == 1
         var arenaOk =

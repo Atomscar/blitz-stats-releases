@@ -21,8 +21,55 @@ function initPremiumPalette() {
   var sel = 0,
     items = [],
     prevFocus = null;
+
+  // П23BP234 (QC 13:39): язык палитры — язык интерфейса.
+  function cmdkLang234() {
+    var raw = '';
+    try {
+      raw = (typeof S !== 'undefined' && S && S.settings && S.settings.language) || '';
+    } catch (_e) {
+      raw = '';
+    }
+    var l = String(raw).trim().toLowerCase().split(/[-_]/)[0];
+    if (l === 'ua') l = 'uk';
+    return l === 'en' || l === 'uk' ? l : 'ru';
+  }
+  var CMDK_STR234 = {
+    ru: {
+      none: 'Ничего не найдено.',
+      commands: 'Команды',
+      search: 'Поиск команды',
+      ph: 'Команда… (Ctrl+K — открыть, Esc — закрыть)',
+      keys: '↑↓ — выбор, Enter — выполнить, Esc — закрыть.',
+    },
+    en: {
+      none: 'Nothing found.',
+      commands: 'Commands',
+      search: 'Search commands',
+      ph: 'Command… (Ctrl+K to open, Esc to close)',
+      keys: '↑↓ to choose, Enter to run, Esc to close.',
+    },
+    uk: {
+      none: 'Нічого не знайдено.',
+      commands: 'Команди',
+      search: 'Пошук команди',
+      ph: 'Команда… (Ctrl+K — відкрити, Esc — закрити)',
+      keys: '↑↓ — вибір, Enter — виконати, Esc — закрити.',
+    },
+  };
+  function cmdkApplyLang234() {
+    var t = CMDK_STR234[cmdkLang234()];
+    ov.setAttribute('aria-label', t.commands);
+    list.setAttribute('aria-label', t.commands);
+    inp.setAttribute('aria-label', t.search);
+    inp.setAttribute('placeholder', t.ph);
+    var hintEl = ov.querySelector('.cmdk-modal > .hint');
+    if (hintEl) hintEl.textContent = t.keys;
+    return t;
+  }
   function renderList() {
-    items = PremiumLook.filterCommands(inp.value, !!(S && S.account));
+    cmdkApplyLang234();
+    items = PremiumLook.filterCommands(inp.value, !!(S && S.account), cmdkLang234());
     if (sel >= items.length) sel = Math.max(0, items.length - 1);
     list.innerHTML =
       items
@@ -43,12 +90,14 @@ function initPremiumPalette() {
             '</span></div>'
           );
         })
-        .join('') || '<div class="hint" aria-hidden="true">Ничего не найдено.</div>'; // П28OG28-OG07: статус не внутри listbox, объявляет liveRoot ниже
+        .join('') ||
+      '<div class="hint" aria-hidden="true">' + escHtml(CMDK_STR234[cmdkLang234()].none) + '</div>'; // П28OG28-OG07: статус не внутри listbox, объявляет liveRoot ниже
     inp.setAttribute('aria-expanded', items.length ? 'true' : 'false'); // П28OG28-OG07: пустой список не обещает варианты
     if (items.length) inp.setAttribute('aria-activedescendant', 'cmdkOpt-' + sel);
     else {
       inp.removeAttribute('aria-activedescendant');
-      if (typeof announceLive === 'function') announceLive('Ничего не найдено.', { dedup: true });
+      if (typeof announceLive === 'function')
+        announceLive(CMDK_STR234[cmdkLang234()].none, { dedup: true });
     }
     var selEl = list.querySelector('.cmdk-item.sel');
     if (selEl && selEl.scrollIntoView) selEl.scrollIntoView({ block: 'nearest' }); // DH0929-DS04
@@ -258,19 +307,181 @@ if (document.readyState === 'loading') {
 
 // ---- Premium Look 1.0.0: командная палитра (Ctrl+K) + семантические звуки ----
 // Палитра — только обёртка над существующими действиями; новых действий нет.
-function runPremiumCommand(id){
-  if(id==='refresh'){ var b=document.getElementById('btnRefresh'); if(b){ b.click(); } return; }
-  if(id==='new-session'){ var n=document.getElementById('btnResetSession'); if(n){ n.click(); } else if(typeof askDestructive==='function'){ askDestructive('reset-session').then(function(ok){ if(ok && window.blitz) window.blitz.resetSession().then(function(){ load(); }).catch(function(e){ noteSwallowedError(e); }); }).catch(function(e){ noteSwallowedError(e); }); } return; } // ПД: Ctrl+K тоже через подтверждение
-  if(id==='go-main'){ var t=document.getElementById('tabMain'); if(t){ t.click(); } return; }
-  if(id==='go-vehicles'){ var v=document.getElementById('tabVehicles'); if(v){ v.click(); } return; }
-  if(id==='go-session'){ var s=document.getElementById('tabSession'); if(s){ s.click(); } return; }
-  if(id==='go-progress'){ var pr=document.getElementById('tabProgress'); if(pr){ pr.click(); } return; } // П27GE-WN01: паритет web, команда палитры не мертва
-  if(id==='go-games'){ var gm=document.getElementById('tabGames'); if(gm){ gm.click(); } return; } // П27GE-WN01
-  if(id==='settings'){ var st=document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome'); if(st){ st.click(); } return; }
-  if(id==='colorblind'){ if(window.blitz && S){ saveSettingsCaught({colorblind: !(S.settings && S.settings.colorblind)}).then(()=>load()); } return; } /* DH2126D16-ZIV01 быстрый тогл той же дорогой с видимым отказом */
-  if(id==='scheme'){ if(window.blitz && S){ const ut=(S.settings && S.settings.uiTheme)||'premium'; const csZCI=(S.settings && S.settings.colorScheme)||'dark'; const eff=ut==='light'?'light':ut==='premium'?(csZCI==='system'?(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):csZCI==='light'?'light':'dark'):'dark'; saveSettingsCaught(schemeSettingsFor(eff==='light' ? 'dark' : 'light')).then(()=>load()); } return; } /* DH2126D16-ZIV01 */ /* DH1206D16-ZCI02 фактическая схема system, не сырой colorScheme */ // ПК2-230: toggle в обе стороны, тема сохраняется
-  if(id==='copy-nick'){ if(S && S.account){ if(typeof copyNickToClipboard==='function') copyNickToClipboard(S.account.nickname, null); else if(typeof copyNick==='function') copyNick(S.account.nickname, null); } return; }
-  if(id==='export-png'){ var e=document.getElementById('btnExportPng'); if(e){ e.click(); } else if(typeof exportPngCard==='function'){ var sayPng232=function(t){ if(typeof showGenericToast==='function') showGenericToast(t,5000); else if(typeof announceLive==='function') announceLive(t); }; sayPng232('Готовлю картинку…'); Promise.resolve().then(function(){ return exportPngCard(); }).then(function(r){ sayPng232(r && r.ok ? ('Картинка сохранена: '+(r.path||'PNG')+(r.warning?' Внимание: '+r.warning+'.':'')) : (r && r.reason==='cancelled' ? 'Отменено.' : ((r && r.message) || 'Не удалось сохранить.'))); }).catch(function(err){ sayPng232('Не удалось сохранить: '+((err && err.message) || 'ошибка')); }); /* П23CMDK232 экспорт с чужих вкладок называет исход тостом, как кнопка строкой состояния */ } else if(typeof showGenericToast==='function'){ showGenericToast('Экспорт PNG сейчас недоступен.',4000); } return; }
-  if(id==='whats-new'){ var w=document.getElementById('btnWhatsNewMain') || document.getElementById('btnWhatsNewWelcome'); if(w){ w.click(); } return; }
-  if(id==='search'){ var focusSearch232=function(){ var f=document.getElementById('inNickMain') || document.getElementById('inNick'); if(f){ f.focus(); f.scrollIntoView({block:'center'}); return true; } return false; }; if(focusSearch232()) return; var tab232=document.getElementById('tabMain'); if(tab232) tab232.click(); /* П23CMDK232 поле поиска только на вкладке «Статистика»: с чужих вкладок команда переходит туда и ждёт поле, а не умирает молча */ var tries232=0; var iv232=setInterval(function(){ if(focusSearch232()){ clearInterval(iv232); } else if(++tries232>40){ clearInterval(iv232); if(typeof showGenericToast==='function') showGenericToast('Поле поиска игрока не появилось — откройте вкладку «Статистика».',4000); } },50); return; }
+function runPremiumCommand(id) {
+  if (id === 'refresh') {
+    var b = document.getElementById('btnRefresh');
+    if (b) {
+      b.click();
+    }
+    return;
+  }
+  if (id === 'new-session') {
+    var n = document.getElementById('btnResetSession');
+    if (n) {
+      n.click();
+    } else if (typeof askDestructive === 'function') {
+      askDestructive('reset-session')
+        .then(function (ok) {
+          if (ok && window.blitz)
+            window.blitz
+              .resetSession()
+              .then(function () {
+                load();
+              })
+              .catch(function (e) {
+                noteSwallowedError(e);
+              });
+        })
+        .catch(function (e) {
+          noteSwallowedError(e);
+        });
+    }
+    return;
+  } // ПД: Ctrl+K тоже через подтверждение
+  if (id === 'go-main') {
+    var t = document.getElementById('tabMain');
+    if (t) {
+      t.click();
+    }
+    return;
+  }
+  if (id === 'go-vehicles') {
+    var v = document.getElementById('tabVehicles');
+    if (v) {
+      v.click();
+    }
+    return;
+  }
+  if (id === 'go-session') {
+    var s = document.getElementById('tabSession');
+    if (s) {
+      s.click();
+    }
+    return;
+  }
+  if (id === 'go-progress') {
+    var pr = document.getElementById('tabProgress');
+    if (pr) {
+      pr.click();
+    }
+    return;
+  } // П27GE-WN01: паритет web, команда палитры не мертва
+  if (id === 'go-games') {
+    var gm = document.getElementById('tabGames');
+    if (gm) {
+      gm.click();
+    }
+    return;
+  } // П27GE-WN01
+  if (id === 'settings') {
+    var st =
+      document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome');
+    if (st) {
+      st.click();
+    }
+    return;
+  }
+  if (id === 'colorblind') {
+    if (window.blitz && S) {
+      saveSettingsCaught({ colorblind: !(S.settings && S.settings.colorblind) }).then(() => load());
+    }
+    return;
+  } /* DH2126D16-ZIV01 быстрый тогл той же дорогой с видимым отказом */
+  if (id === 'scheme') {
+    if (window.blitz && S) {
+      const ut = (S.settings && S.settings.uiTheme) || 'premium';
+      const csZCI = (S.settings && S.settings.colorScheme) || 'dark';
+      const eff =
+        ut === 'light'
+          ? 'light'
+          : ut === 'premium'
+            ? csZCI === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : csZCI === 'light'
+                ? 'light'
+                : 'dark'
+            : 'dark';
+      saveSettingsCaught(schemeSettingsFor(eff === 'light' ? 'dark' : 'light')).then(() => load());
+    }
+    return;
+  } /* DH2126D16-ZIV01 */ /* DH1206D16-ZCI02 фактическая схема system, не сырой colorScheme */ // ПК2-230: toggle в обе стороны, тема сохраняется
+  if (id === 'copy-nick') {
+    if (S && S.account) {
+      if (typeof copyNickToClipboard === 'function') copyNickToClipboard(S.account.nickname, null);
+      else if (typeof copyNick === 'function') copyNick(S.account.nickname, null);
+    }
+    return;
+  }
+  if (id === 'export-png') {
+    var e = document.getElementById('btnExportPng');
+    if (e) {
+      e.click();
+    } else if (typeof exportPngCard === 'function') {
+      var sayPng232 = function (t) {
+        if (typeof showGenericToast === 'function') showGenericToast(t, 5000);
+        else if (typeof announceLive === 'function') announceLive(t);
+      };
+      sayPng232('Готовлю картинку…');
+      Promise.resolve()
+        .then(function () {
+          return exportPngCard();
+        })
+        .then(function (r) {
+          sayPng232(
+            r && r.ok
+              ? 'Картинка сохранена: ' +
+                  (r.path || 'PNG') +
+                  (r.warning ? ' Внимание: ' + r.warning + '.' : '')
+              : r && r.reason === 'cancelled'
+                ? 'Отменено.'
+                : (r && r.message) || 'Не удалось сохранить.',
+          );
+        })
+        .catch(function (err) {
+          sayPng232('Не удалось сохранить: ' + ((err && err.message) || 'ошибка'));
+        }); /* П23CMDK232 экспорт с чужих вкладок называет исход тостом, как кнопка строкой состояния */
+    } else if (typeof showGenericToast === 'function') {
+      showGenericToast('Экспорт PNG сейчас недоступен.', 4000);
+    }
+    return;
+  }
+  if (id === 'whats-new') {
+    var w =
+      document.getElementById('btnWhatsNewMain') || document.getElementById('btnWhatsNewWelcome');
+    if (w) {
+      w.click();
+    }
+    return;
+  }
+  if (id === 'search') {
+    var focusSearch232 = function () {
+      var f = document.getElementById('inNickMain') || document.getElementById('inNick');
+      if (f) {
+        f.focus();
+        f.scrollIntoView({ block: 'center' });
+        return true;
+      }
+      return false;
+    };
+    if (focusSearch232()) return;
+    var tab232 = document.getElementById('tabMain');
+    if (tab232)
+      tab232.click(); /* П23CMDK232 поле поиска только на вкладке «Статистика»: с чужих вкладок команда переходит туда и ждёт поле, а не умирает молча */
+    var tries232 = 0;
+    var iv232 = setInterval(function () {
+      if (focusSearch232()) {
+        clearInterval(iv232);
+      } else if (++tries232 > 40) {
+        clearInterval(iv232);
+        if (typeof showGenericToast === 'function')
+          showGenericToast(
+            'Поле поиска игрока не появилось — откройте вкладку «Статистика».',
+            4000,
+          );
+      }
+    }, 50);
+    return;
+  }
 }
