@@ -41,7 +41,7 @@ test('П23CS234: шкалы пяти метрик exe и web равны поим
   const exe = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
   assert.ok(!exe.includes('Damage: 2500+ purple'), 'устаревший комментарий шкалы на месте');
   const wf = webIndex();
-  if (!wf) return t.skip('web-дерево рядом отсутствует (CI)');
+  if (!wf) return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
   const web = fs.readFileSync(wf, 'utf8');
   for (const [name, exeFn, webFn] of FUNCS) {
     const a = scaleOf(exe, exeFn);

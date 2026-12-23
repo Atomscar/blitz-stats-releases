@@ -479,7 +479,8 @@ function scanSource(src, label) {
   const fns = extractFunctions(masked);
   const observers = [];
   const violations = [];
-  const reObs = /new\s+(?:window\s*\.\s*|globalThis\s*\.\s*)?MutationObserver\s*\(/g;
+  const reObs =
+    /new\s+(?:window\s*\.\s*|globalThis\s*\.\s*)?(?:MutationObserver|ResizeObserver|IntersectionObserver)\s*\(/g; // П23OB234 все три вида
   for (let m = reObs.exec(masked); m; m = reObs.exec(masked)) {
     let i = m.index + m[0].length;
     while (i < masked.length && /\s/.test(masked[i])) i++;
@@ -573,6 +574,9 @@ test('MO-gate synthetic RED: безусловные записи в колбэк
       "function f() { btn.classList.toggle('on', true); }" +
       'const o = new MutationObserver(() => f());',
   };
+  red.resizeUnconditional = "const o = new ResizeObserver(() => { app.style.height = '100px'; });";
+  red.intersectionUnconditional =
+    "const o = new IntersectionObserver(() => { card.classList.add('on'); });";
   for (const [name, src] of Object.entries(red)) {
     const r = scanSource(src, name);
     assert.equal(r.observers, 1, name + ': observer найден');
@@ -659,11 +663,14 @@ test('MO-gate exe: в прод-дереве нет безусловных DOM-з
   let observers = 0;
   for (const file of prodFiles()) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');
-    if (!src.includes('MutationObserver')) continue;
+    if (!/(?:Mutation|Resize|Intersection)Observer/.test(src)) continue;
     const r = scanSource(src, file);
     observers += r.observers;
-    if (r.observers > 0 && r.disconnects === 0) {
-      problems.push(file + ': MutationObserver без disconnect()');
+    // П23OB234: оконные ResizeObserver виджета поименно разрешены без
+    // disconnect (живут весь срок окна), остальные обязаны отключаться.
+    const windowLifetime = ['renderer/index.html', 'web-blitz.js'].includes(file);
+    if (r.observers > 0 && r.disconnects === 0 && !windowLifetime) {
+      problems.push(file + ': наблюдатель без disconnect()');
     }
     for (const v of r.violations) {
       problems.push(
