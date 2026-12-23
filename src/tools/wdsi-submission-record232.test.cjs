@@ -44,6 +44,29 @@ function checkRecord(wdsi, checklist, readme) {
   assert.ok(!checklist.includes('`__________`'), 'чеклист релиза: пустые поля ID при Pending');
   assert.ok(wdsi.includes('Pending'), 'WDSI-чеклист не называет ожидание результата');
   assert.ok(wdsi.includes('Malware'), 'WDSI-чеклист не называет текущее определение Malware');
+  // П23WD234 (QC 23:04): привязка по абзацам файлов, не наличие где угодно.
+  for (const [name, id, sha, size] of [
+    ['Setup', SETUP_ID, SETUP_SHA, '132967355'],
+    ['Portable', PORTABLE_ID, PORTABLE_SHA, '132766067'],
+  ]) {
+    const start = wdsi.indexOf('- ' + name + ' `');
+    assert.ok(start >= 0, `абзац ${name} в WDSI-чеклисте поименно`);
+    const para = wdsi.slice(
+      start,
+      wdsi.indexOf('\n- ', start + 1) > 0 ? wdsi.indexOf('\n- ', start + 1) : undefined,
+    );
+    for (const [what, val] of [
+      ['ID', id],
+      ['SHA-256', sha],
+      ['размер', size],
+      ['Pending', 'Pending'],
+      ['Malware', 'Malware'],
+    ]) {
+      assert.ok(para.includes(val), `абзац ${name} не называет ${what} поименно`);
+    }
+    const other = name === 'Setup' ? PORTABLE_ID : SETUP_ID;
+    assert.ok(!para.includes(other), `абзац ${name} несёт чужой ID поименно`);
+  }
   assert.ok(!wdsi.includes('ещё не поданы'), 'WDSI-чеклист врёт, что заявки ещё не поданы');
 }
 
@@ -74,5 +97,9 @@ test('seeded: пустое поле ID и потерянный ID краснею
   assert.throws(
     () => checkRecord(wdsi.replace(REPAIR_SIZE, ''), checklist, readme),
     /WDSI-чеклист не называет размер Repair/,
+  );
+  assert.throws(
+    () => checkRecord(wdsi.replace(SETUP_ID, PORTABLE_ID), checklist, readme),
+    /абзац Setup/,
   );
 });
