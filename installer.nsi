@@ -1823,6 +1823,12 @@ Var PrevProtocolProgIdCmd
 Var PrevHklmProtocolCmd
 Var PrevAppPathDir
 Var PrevAssocSnapshot
+Var PrevCapsAppName ; П23CAP232 снимок Capabilities до перезаписи секцией
+Var PrevCapsAppDesc ; П23CAP232
+Var PrevCapsReplay ; П23CAP232
+Var PrevCapsLicense ; П23CAP232
+Var PrevCapsUrl ; П23CAP232
+Var PrevRegisteredApp ; П23CAP232 снимок ссылки RegisteredApplications
 Var RunExePreserved
 Var WipeData
 Var RegWriteFailed
@@ -3389,6 +3395,58 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     ${EndIf}
   ${EndIf}
 !macroend
+; П23CAP232: откат восстанавливает снимок Capabilities и ссылки
+; RegisteredApplications целиком — все три регистрации поименно, а
+; не решает удаление только по команде протокола: протокол чужой
+; при своих файловых ассоциациях больше не оставляет заявление
+; удалённой копии, пустая команда протокола не сносит Capabilities
+; другой копии, записанные за её файловые ассоциации. Пустой
+; снимок снимает ключ и нашу ссылку; чужая ссылка не трогается.
+!macro RestorePrevCapabilities
+  ${If} $PrevAssocSnapshot == 1
+    ${If} $PrevCapsAppName != ""
+      WriteRegStr HKLM "Software\BlitzStats\Capabilities" "ApplicationName" "$PrevCapsAppName"
+    ${Else}
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities" "ApplicationName"
+    ${EndIf}
+    ${If} $PrevCapsAppDesc != ""
+      WriteRegStr HKLM "Software\BlitzStats\Capabilities" "ApplicationDescription" "$PrevCapsAppDesc"
+    ${Else}
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities" "ApplicationDescription"
+    ${EndIf}
+    ${If} $PrevCapsReplay != ""
+      WriteRegStr HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay" "$PrevCapsReplay"
+    ${Else}
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay"
+    ${EndIf}
+    ${If} $PrevCapsLicense != ""
+      WriteRegStr HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".blitz-license" "$PrevCapsLicense"
+    ${Else}
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".blitz-license"
+    ${EndIf}
+    ${If} $PrevCapsUrl != ""
+      WriteRegStr HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats" "$PrevCapsUrl"
+    ${Else}
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats"
+    ${EndIf}
+    ${If} $PrevCapsAppName == ""
+    ${AndIf} $PrevCapsAppDesc == ""
+    ${AndIf} $PrevCapsReplay == ""
+    ${AndIf} $PrevCapsLicense == ""
+    ${AndIf} $PrevCapsUrl == ""
+      DeleteRegKey HKLM "Software\BlitzStats\Capabilities"
+      DeleteRegKey /ifempty HKLM "Software\BlitzStats"
+    ${EndIf}
+    ${If} $PrevRegisteredApp != ""
+      WriteRegStr HKLM "Software\RegisteredApplications" "${APPNAME}" "$PrevRegisteredApp"
+    ${Else}
+      ReadRegStr $R3 HKLM "Software\RegisteredApplications" "${APPNAME}"
+      ${If} $R3 == "Software\BlitzStats\Capabilities"
+        DeleteRegValue HKLM "Software\RegisteredApplications" "${APPNAME}"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
 ; DH1629-KM02: откат при переезде в новую папку восстанавливает прежнюю
 ; регистрацию и ярлыки старой копии, а не сносит ключ удаления целиком.
 !macro RestorePrevRegistration
@@ -3422,6 +3480,7 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     !insertmacro RestorePrevCmd wy02_license "Software\Classes\BlitzStats.License\shell\open\command" "" $PrevLicenseCmd
     !insertmacro RestorePrevCmd wy02_protocol "Software\Classes\BlitzStats.Protocol\shell\open\command" "" $PrevProtocolProgIdCmd
     !insertmacro RestorePrevCmd wy02_hklm_proto "Software\Classes\blitz-stats\shell\open\command" "" $PrevHklmProtocolCmd ; DH0744D16-WY02 + ПDH0529D16-VV05 HKLM-протокол прежней копии снимком, чужая живая копия не теряется
+    !insertmacro RestorePrevCapabilities ; П23CAP232 Capabilities прежней копии снимком целиком
     SetShellVarContext all
     SetOutPath "$PrevInstallLocation"
     ${If} $PrevDesktopShortcut == 1
@@ -3525,6 +3584,7 @@ Function RollbackSwap
     Pop $0
     Pop $1
     System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
+    !insertmacro RestorePrevCapabilities ; П23CAP232 снимок Capabilities при возврате backup
     !insertmacro RestoreRunProtocol rrp_backup
     Return
   rollback_restore_staging:
@@ -3568,16 +3628,7 @@ Function RollbackSwap
       ${If} $0 == "$INSTDIR\${APPNAME}.exe"
         DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe"
       ${EndIf}
-      ReadRegStr $R3 HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" ""
-      StrCpy $R2 0
-      ${If} $R3 != ""
-        !insertmacro CheckPointsInstDir rw_rollback_caps $R2
-      ${EndIf}
-      ${If} $R2 == 1
-      ${OrIf} $R3 == ""
-        DeleteRegValue HKLM "Software\RegisteredApplications" "${APPNAME}"
-        DeleteRegKey HKLM "Software\BlitzStats\Capabilities"
-      ${EndIf}
+      !insertmacro RestorePrevCapabilities ; П23CAP232 откат свежей установки — снимок целиком по всем трём регистрациям, не только по протоколу
       ; ПDH0529D16-VV05: откат свежей установки снимает HKLM-протокол,
       ; записанный секцией, по владению командой (чужая копия цела).
       ReadRegStr $R3 HKLM "Software\Classes\blitz-stats\shell\open\command" ""
@@ -3960,6 +4011,12 @@ Section "Install"
   ReadRegStr $PrevProtocolProgIdCmd HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" ""
   ReadRegStr $PrevHklmProtocolCmd HKLM "Software\Classes\blitz-stats\shell\open\command" ""
   ReadRegStr $PrevAppPathDir HKLM "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "Path" ; DH0744D16-WY02 снимок регистрации до перезаписи секцией
+  ReadRegStr $PrevCapsAppName HKLM "Software\BlitzStats\Capabilities" "ApplicationName" ; П23CAP232 снимок Capabilities до перезаписи
+  ReadRegStr $PrevCapsAppDesc HKLM "Software\BlitzStats\Capabilities" "ApplicationDescription" ; П23CAP232
+  ReadRegStr $PrevCapsReplay HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay" ; П23CAP232
+  ReadRegStr $PrevCapsLicense HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".blitz-license" ; П23CAP232
+  ReadRegStr $PrevCapsUrl HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats" ; П23CAP232
+  ReadRegStr $PrevRegisteredApp HKLM "Software\RegisteredApplications" "${APPNAME}" ; П23CAP232
   !insertmacro ValidatePrevCmd $PrevReplayCmd ; DH2146D16-ZJF01
   !insertmacro ValidatePrevCmd $PrevLicenseCmd
   !insertmacro ValidatePrevCmd $PrevProtocolProgIdCmd
@@ -4798,6 +4855,27 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ${EndIf}
   ; DH1629-KM06: Capabilities + RegisteredApplications — страница
   ; «Приложения по умолчанию» видит приложение со своими типами.
+  ; П23CAP232: устаревшие значения за невладеемые типы удаляются
+  ; поименно (только наша форма ProgId), иначе страница приложений
+  ; по умолчанию заявляет типы, которыми копия не владеет.
+  ${If} $AssocReplayOwnsZHH == 0
+    ReadRegStr $0 HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay"
+    ${If} $0 == "BlitzStats.Replay"
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".wotbreplay"
+    ${EndIf}
+  ${EndIf}
+  ${If} $AssocLicenseOwnsZHH == 0
+    ReadRegStr $0 HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".blitz-license"
+    ${If} $0 == "BlitzStats.License"
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities\FileAssociations" ".blitz-license"
+    ${EndIf}
+  ${EndIf}
+  ${If} $ProtocolOwnsZHH == 0
+    ReadRegStr $0 HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats"
+    ${If} $0 == "BlitzStats.Protocol"
+      DeleteRegValue HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats"
+    ${EndIf}
+  ${EndIf}
   ${If} $AssocReplayOwnsZHH == 1 ; DH1914D16-ZHH04 Capabilities заявляют только свои ассоциации и свой протокол
   ${OrIf} $AssocLicenseOwnsZHH == 1
   ${OrIf} $ProtocolOwnsZHH == 1
@@ -4812,7 +4890,21 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     ${If} $ProtocolOwnsZHH == 1
       !insertmacro WriteRegStrChecked HKLM "Software\BlitzStats\Capabilities\URLAssociations" "blitz-stats" "BlitzStats.Protocol"
     ${EndIf}
-    !insertmacro WriteRegStrChecked HKLM "Software\RegisteredApplications" "${APPNAME}" "Software\BlitzStats\Capabilities"
+    ; П23CAP232: ссылка пишется только поверх пустой или нашей,
+    ; прежнее чужое значение без проверки не перезаписывается.
+    ${If} $PrevRegisteredApp == ""
+    ${OrIf} $PrevRegisteredApp == "Software\BlitzStats\Capabilities"
+      !insertmacro WriteRegStrChecked HKLM "Software\RegisteredApplications" "${APPNAME}" "Software\BlitzStats\Capabilities"
+    ${EndIf}
+  ${Else}
+    ; П23CAP232: не владеет ни одним типом — ключ и наша ссылка не
+    ; остаются заявлять чужие типы.
+    ReadRegStr $0 HKLM "Software\RegisteredApplications" "${APPNAME}"
+    ${If} $0 == "Software\BlitzStats\Capabilities"
+      DeleteRegValue HKLM "Software\RegisteredApplications" "${APPNAME}"
+      DeleteRegKey HKLM "Software\BlitzStats\Capabilities"
+      DeleteRegKey /ifempty HKLM "Software\BlitzStats"
+    ${EndIf}
   ${EndIf}
   System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"
   ClearErrors
