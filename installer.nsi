@@ -5104,7 +5104,7 @@ Section "Uninstall"
     ${If} $5 == "Blitz Stats backup "
     ${AndIf} $3 == 0
       ; HY08: тихая деинсталляция backup сохраняет (/SD IDNO, как данные).
-      MessageBox MB_YESNO|MB_ICONQUESTION "$(MsgDeleteBackup)" /SD IDNO IDYES un_backup_delete IDNO un_backup_done
+      MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "$(MsgDeleteBackup)" /SD IDNO IDYES un_backup_delete IDNO un_backup_done
       un_backup_delete:
       RMDir /r /REBOOTOK "$BackupDir"
     ${EndIf}
@@ -5125,7 +5125,7 @@ Section "Uninstall"
     ${If} $5 == "Blitz Stats "
     ${AndIf} $3 == 0
       StrCpy $BackupDir $IncompleteDir
-      MessageBox MB_YESNO|MB_ICONQUESTION "$(MsgDeleteBackup)" /SD IDNO IDYES un_incomplete_delete IDNO un_incomplete_done
+      MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "$(MsgDeleteBackup)" /SD IDNO IDYES un_incomplete_delete IDNO un_incomplete_done
       un_incomplete_delete:
       RMDir /r /REBOOTOK "$IncompleteDir"
     ${EndIf}
@@ -5211,7 +5211,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     RMDir /r "$LOCALAPPDATA\blitz-stats"
   ${EndIf}
   StrCpy $WipeData 0
-  MessageBox MB_YESNO|MB_ICONQUESTION "$(MsgDeleteData)" /SD IDNO IDYES un_wipe_data IDNO un_keep_data
+  MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "$(MsgDeleteData)" /SD IDNO IDYES un_wipe_data IDNO un_keep_data
   un_wipe_data:
     StrCpy $WipeData 1
     System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\${APPNAME}") i.r2'
