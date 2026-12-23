@@ -36,6 +36,20 @@ test('make-beta: строгий совпадающий sha512 files[]/top — be
 });
 
 test('make-beta: AAA= / нет sha / расхождение files[] vs top — отказ', () => {
+  // П23BD234 (QC 21:49): длинная дробь и +48ч отклоняются генератором.
+  assert.throws(
+    () => makeBetaYml(yml(SHA, SHA), '2.3.1-beta.1', '2026-12-13T00:00:00.1234Z'),
+    /releaseDate/,
+  );
+  assert.throws(
+    () =>
+      makeBetaYml(
+        yml(SHA, SHA),
+        '2.3.1-beta.1',
+        new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+      ),
+    /дальше суток/,
+  );
   assert.throws(() => makeBetaYml(yml('AAA=', 'AAA='), '2.3.1-beta.1'), /sha512/);
   assert.throws(() => makeBetaYml(yml(null, null), '2.3.1-beta.1'), /sha512/);
   assert.throws(() => makeBetaYml(yml(SHA, SHA2), '2.3.1-beta.1'), /sha512/);

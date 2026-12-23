@@ -244,14 +244,14 @@ function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {
   // LH18: nowIso — строгий ISO, инъекция строк в YAML запрещена.
   if (
     nowIso != null &&
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/.test(nowIso)
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$ // П23BD234 дробь как у подписи/.test(nowIso)
   ) {
     throw new Error('releaseDate должен быть ISO-датой, получено: ' + nowIso);
   }
   const releaseDate = nowIso || new Date().toISOString();
   // ПDH0246D16-TX10: несуществующий день/время не перекатывается Date.parse.
   const rdM =
-    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})$/.exec(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:?\d{2})$/.exec(
       releaseDate,
     );
   const rdProbe = rdM ? new Date(Date.UTC(2000, +rdM[2] - 1, +rdM[3])) : null;
@@ -264,6 +264,11 @@ function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {
   const rdTimeOk = rdM && +rdM[4] <= 23 && +rdM[5] <= 59 && +rdM[6] <= 59;
   if (!rdCalOk || !rdTimeOk || !Number.isFinite(Date.parse(releaseDate))) {
     throw new Error('releaseDate не существующая дата: ' + releaseDate);
+  }
+  // П23BD234 (QC 21:49): дата дальше суток в будущем неподписываема
+  // (подпись/верификатор режут) — отказ на генерации поименно.
+  if (Date.parse(releaseDate) > Date.now() + 24 * 60 * 60 * 1000) {
+    throw new Error('releaseDate дальше суток в будущем, подписать нельзя: ' + releaseDate);
   }
   // П26DU-TD04: stagingPercentage stable в beta не наследуется:
   // поэтапный rollout stable не становится rollout beta.
