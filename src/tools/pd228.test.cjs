@@ -20,6 +20,19 @@ const html =
 const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
 const preload = fs.readFileSync(path.join(root, 'preload.js'), 'utf8');
 const a4ui = fs.readFileSync(path.join(root, 'renderer', 'section-a4-ui.js'), 'utf8');
+// ПД232: подтверждение может жить в отдельном модуле отрисовки
+// (перетаскивание — drop-import230.js) или в главном процессе
+// (выбор файла) — детектор сканирует все модули поименно, а не
+// только главный файл отрисовки.
+const rendererAll =
+  html +
+  fs
+    .readdirSync(path.join(root, 'renderer'))
+    .filter((f) => f.endsWith('.js'))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(root, 'renderer', f), 'utf8'))
+    .join('\n');
+const dropImport = fs.readFileSync(path.join(root, 'renderer', 'drop-import230.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const registry = JSON.parse(fs.readFileSync(path.join(__dirname, 'ipc-registry.json'), 'utf8'));
 
@@ -270,41 +283,61 @@ test('ПД UI: все пути сброса сессии через подтве
 
 test('ПД UI: каждое действие из реестра подключено к подтверждению', () => {
   const wired = {
-    'reset-session': html,
-    'reset-widget-settings': html,
-    'reset-widget-position': html,
-    'clear-account': html,
-    'switch-account': html,
-    'change-api-key': html,
-    'deactivate-license': html,
-    'wg-logout': html,
-    'clear-replays': html,
-    'delete-replay-entry': html,
-    'delete-battle-history-entry': html,
-    'delete-goal': html,
-    'reset-vehicle-columns': html, // П25CB-OK06
-    'duo-reset': html,
-    'duo-stop': html,
-    'apply-widget-preset': html,
-    'apply-widget-profile': html,
-    'update-widget-profile': html,
-    'delete-widget-profile': html,
-    'import-widget-layout': html,
+    'reset-session': rendererAll,
+    'reset-widget-settings': rendererAll,
+    'reset-widget-position': rendererAll,
+    'clear-account': rendererAll,
+    'switch-account': rendererAll,
+    'change-api-key': rendererAll,
+    'deactivate-license': rendererAll,
+    'wg-logout': rendererAll,
+    'clear-replays': rendererAll,
+    'delete-replay-entry': rendererAll,
+    'delete-battle-history-entry': rendererAll,
+    'delete-goal': rendererAll,
+    'reset-vehicle-columns': rendererAll, // П25CB-OK06
+    'duo-reset': rendererAll,
+    'duo-stop': rendererAll,
+    'apply-widget-preset': rendererAll,
+    'apply-widget-profile': rendererAll,
+    'update-widget-profile': rendererAll,
+    'delete-widget-profile': rendererAll,
+    'import-widget-layout': rendererAll,
     'import-settings': a4ui,
-    'import-stats': html,
-    'import-license': html,
-    'repair-integrity': html,
-    'apply-staged-repair': html,
-    'install-update': html,
-    'delete-all-data': html,
-    'reset-settings': html, // Ф31: П29RN29-RN01 сброс настроек с подтверждением
+    'import-stats': rendererAll,
+    'import-license': rendererAll,
+    'repair-integrity': rendererAll,
+    'apply-staged-repair': rendererAll,
+    'install-update': rendererAll,
+    'delete-all-data': rendererAll,
+    'reset-settings': rendererAll, // Ф31: П29RN29-RN01 сброс настроек с подтверждением
   };
+  assert.deepEqual(
+    Object.keys(wired).sort(),
+    [...ACTION_IDS].sort(),
+    'лишних мест подключения нет',
+  );
   for (const id of ACTION_IDS) {
     assert.ok(wired[id], id + ': есть место подключения');
+    if (id === 'import-stats') {
+      // ПД232: два пути поименно — перетаскивание подтверждает в
+      // модуле перетаскивания, выбор файла — главный процесс после
+      // выбора, с датой экспорта и аккаунтом копии, фокус на «Отмена».
+      assert.ok(
+        dropImport.includes("askDestructive('import-stats'"),
+        id + ': подтверждение перетаскивания в drop-import230.js',
+      );
+      assert.ok(
+        main.includes("trU('dialog.importBundleTitle')"),
+        id + ': подтверждение выбора файла в main',
+      );
+      assert.ok(main.includes("trU('dialog.importReplaceDetail')"), id + ': текст замены в main');
+      continue;
+    }
     if (id === 'import-settings') {
       // Ф31: подтверждение импорта настроек — в main после выбора файла
       // с peek имени/даты/аккаунта (П29RO29-RO02), не вслепую в UI.
-      assert.ok(main.includes('dialog.importSettingsTitle'), id + ': подтверждение в main');
+      assert.ok(main.includes("trU('dialog.importSettingsTitle')"), id + ': подтверждение в main');
       continue;
     }
     assert.ok(
