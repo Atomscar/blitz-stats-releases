@@ -1860,9 +1860,6 @@ Var UninstLicenseOurs
   ${EndIf}
 !macroend
 Var PendingDeleteCode
-Var UninstProfilesDir
-Var UninstProfileHandle
-Var UninstProfileName
 
 ; ПBI21-230: запущенное приложение — по процессу (tasklist), а не только
 ; по заголовку окна текущей сессии: чужая сессия (fast user switching)
@@ -5282,56 +5279,20 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
       RMDir /r "$APPDATA\${APPNAME}"
     ${EndIf}
   un_keep_data:
-  ; HY19-230: pinned/кэш всех профилей уходят всегда (как у текущего),
-  ; данные — только при том же согласии выше (тихая /S = /SD IDNO,
-  ; данные всех профилей сохраняются). Профили — из ProfileList,
-  ; junction/reparse и служебные папки не трогаем.
-  ReadRegStr $UninstProfilesDir HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" "ProfilesDirectory"
-  ExpandEnvStrings $UninstProfilesDir $UninstProfilesDir
-  ${If} $UninstProfilesDir != ""
-  ${AndIf} ${FileExists} "$UninstProfilesDir\*.*"
-    FindFirst $UninstProfileHandle $UninstProfileName "$UninstProfilesDir\*.*"
-    un_profile_loop:
-      StrCmp $UninstProfileName "" un_profiles_done
-      StrCmp $UninstProfileName "." un_profile_next
-      StrCmp $UninstProfileName ".." un_profile_next
-      StrCmp $UninstProfileName "Default" un_profile_next
-      StrCmp $UninstProfileName "Default User" un_profile_next
-      StrCmp $UninstProfileName "Public" un_profile_next
-      StrCmp $UninstProfileName "All Users" un_profile_next
-      System::Call 'kernel32::GetFileAttributesW(w "$UninstProfilesDir\$UninstProfileName") i.r2'
-      IntOp $3 $2 & 1024
-      IntOp $4 $2 & 16
-      ${If} $3 == 0
-      ${AndIf} $4 != 0
-        ; Per-user ярлыки профиля чистит known-folders проход ниже
-        ; (User Shell Folders куста профиля, OneDrive KFM и Folder
-        ; Redirection не оставляют битый ярлык).
-        System::Call 'kernel32::GetFileAttributesW(w "$UninstProfilesDir\$UninstProfileName\AppData\Local\blitz-stats") i.r2'
-        IntOp $3 $2 & 1024
-        ${If} $3 == 0
-          RMDir /r "$UninstProfilesDir\$UninstProfileName\AppData\Local\blitz-stats"
-        ${EndIf}
-        ${If} $WipeData == 1
-          System::Call 'kernel32::GetFileAttributesW(w "$UninstProfilesDir\$UninstProfileName\AppData\Roaming\${APPNAME}") i.r2'
-          IntOp $3 $2 & 1024
-          ${If} $3 == 0
-            RMDir /r "$UninstProfilesDir\$UninstProfileName\AppData\Roaming\${APPNAME}"
-          ${EndIf}
-        ${EndIf}
-      ${EndIf}
-      un_profile_next:
-      FindNext $UninstProfileHandle $UninstProfileName
-      Goto un_profile_loop
-    un_profiles_done:
-    FindClose $UninstProfileHandle
-  ${EndIf}
+  ; П06UP232: профили для кэша, данных и списка переходов — тот же
+  ; список ProfileList реестра и известные папки куста, что у ярлыков
+  ; ниже, а не перебор папок ProfilesDirectory: папка-копия рядом с
+  ; профилями не трогается, профиль вне общей папки и перенаправленные
+  ; AppData находятся. Кэш уходит всегда, данные и список переходов —
+  ; только по согласию выше (тихая /S = /SD IDNO, данные сохраняются).
   ; Known folders всех профилей: Desktop/Programs/AppData берутся из
   ; User Shell Folders куста каждого профиля (загруженного или
   ; NTUSER.DAT через reg load), а не жёстким путём профиля.
   ; DH2146D16-ZJF04: reg.exe — абсолютный System32 через окружение,
   ; elevated деинсталлятор не ищет исполняемый файл по PATH.
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_REG_EXE", w "$WINDIR\System32\reg.exe")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_WIPE_DATA", w "$WipeData")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_UNINST_EXE", w "$INSTDIR\${APPNAME}.exe")'
   ClearErrors
   ; 2.3.3: скрипт файлом, не -Command ~2406 символов (обрезка
   ; NSIS_MAX_STRLEN=1024, см. AclCheckDir): per-profile ярлыки и
@@ -5346,6 +5307,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   FileWrite $PsProbeHandle "$$names=@('Blitz Stats.lnk')$\r$\n"
   FileWrite $PsProbeHandle "$$unNames=@('Blitz Stats.lnk',((-join [char[]]@(1059,1076,1072,1083,1080,1090,1100)) + ' Blitz Stats.lnk'),'Uninstall Blitz Stats.lnk',((-join [char[]]@(1042,1080,1076,1072,1083,1080,1090,1080)) + ' Blitz Stats.lnk'))$\r$\n"
   FileWrite $PsProbeHandle "$$expand={ param($$v,$$prof) if (-not $$v) { $$null } else { [Environment]::ExpandEnvironmentVariables(([string]$$v).Replace('%USERPROFILE%',$$prof)) } }$\r$\n"
+  FileWrite $PsProbeHandle "$$rmTree={ param($$p) try { $$it=Get-Item -LiteralPath $$p -Force -ErrorAction SilentlyContinue; if ($$it -and -not ($$it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Remove-Item -LiteralPath $$p -Recurse -Force -ErrorAction SilentlyContinue } } catch { } }$\r$\n"
   FileWrite $PsProbeHandle "$$list=Get-ChildItem 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue$\r$\n"
   FileWrite $PsProbeHandle "foreach ($$key in $$list) {$\r$\n"
   FileWrite $PsProbeHandle "  try {$\r$\n"
@@ -5368,6 +5330,11 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   FileWrite $PsProbeHandle "    if (-not $$programs) { $$programs=Join-Path $$prof 'AppData\Roaming\Microsoft\Windows\Start Menu\Programs' }$\r$\n"
   FileWrite $PsProbeHandle "    $$appdata=& $$expand $$usf.AppData $$prof$\r$\n"
   FileWrite $PsProbeHandle "    if (-not $$appdata) { $$appdata=Join-Path $$prof 'AppData\Roaming' }$\r$\n"
+  FileWrite $PsProbeHandle "    $$localappdata=& $$expand $$usf.'Local AppData' $$prof$\r$\n"
+  FileWrite $PsProbeHandle "    if (-not $$localappdata) { $$localappdata=Join-Path $$prof 'AppData\Local' }$\r$\n"
+  FileWrite $PsProbeHandle "    & $$rmTree (Join-Path $$localappdata 'blitz-stats')$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$env:BLITZ_WIPE_DATA -eq '1') { & $$rmTree (Join-Path $$appdata 'Blitz Stats') }$\r$\n"
+  FileWrite $PsProbeHandle "    if ($$env:BLITZ_WIPE_DATA -eq '1') { foreach ($$pat in @('CustomDestinations\*.customDestinations-ms','AutomaticDestinations\*.automaticDestinations-ms')) { Get-ChildItem (Join-Path $$appdata ('Microsoft\Windows\Recent\' + $$pat)) -ErrorAction SilentlyContinue | ForEach-Object { try { $$t=[Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($$_.FullName)); if ($$t.Contains($$env:BLITZ_UNINST_EXE)) { Remove-Item -LiteralPath $$_.FullName -Force -ErrorAction SilentlyContinue } } catch { } } } } }$\r$\n"
   FileWrite $PsProbeHandle "    foreach ($$n in $$names) { Remove-Item (Join-Path $$desktop $$n) -Force -ErrorAction SilentlyContinue }$\r$\n"
   FileWrite $PsProbeHandle "    foreach ($$n in $$unNames) { Remove-Item (Join-Path (Join-Path $$programs 'Blitz Stats') $$n) -Force -ErrorAction SilentlyContinue }$\r$\n"
   FileWrite $PsProbeHandle "    Remove-Item (Join-Path $$programs 'Blitz Stats') -Force -ErrorAction SilentlyContinue$\r$\n"
@@ -5379,7 +5346,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   FileClose $PsProbeHandle
   IfErrors un_known_folders_done
   ClearErrors
-  nsExec::ExecToStack /TIMEOUT=30000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-known-folders.ps1"'
+  nsExec::ExecToStack /TIMEOUT=120000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-known-folders.ps1"'
   Pop $0
   Pop $1
   un_known_folders_done:
@@ -5398,15 +5365,8 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
       DeleteRegKey HKU "$UninstHive\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\com.blitzstats.app"
       IntOp $UninstHiveIdx $UninstHiveIdx + 1
     ${Loop}
-    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_UNINST_EXE", w "$INSTDIR\${APPNAME}.exe")'
-    ; П24BJ-NE05: профили — тот же ProfilesDirectory из ProfileList, что
-    ; у остальных профильных остатков (перенесённая папка профилей на
-    ; другом диске находится), и оба каталога списка переходов:
-    ; CustomDestinations и AutomaticDestinations.
-    System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_PROFILES_DIR", w "$UninstProfilesDir")'
-    nsExec::ExecToStack '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$j=Start-Job -ScriptBlock { $$roots=@($$env:BLITZ_PROFILES_DIR, (Join-Path $$env:SystemDrive $\'Users$\')) | Where-Object { $$_ -and (Test-Path $$_) } | Select-Object -Unique; foreach ($$root in $$roots) { foreach ($$pat in @($\'CustomDestinations\*.customDestinations-ms$\',$\'AutomaticDestinations\*.automaticDestinations-ms$\')) { Get-ChildItem (Join-Path $$root ($\'*\AppData\Roaming\Microsoft\Windows\Recent\$\' + $$pat)) -ErrorAction SilentlyContinue | ForEach-Object { try { $$t=[Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($$_.FullName)); if ($$t.Contains($$env:BLITZ_UNINST_EXE)) { Remove-Item $$_.FullName -Force -ErrorAction SilentlyContinue } } catch { } } } } }; if (Wait-Job $$j -Timeout 15) { exit 0 } else { Stop-Job $$j -Force; exit 2 }"'
-    Pop $0
-    Pop $1
+    ; П06UP232: список переходов снесён тем же проходом ProfileList
+    ; выше (известная папка Recent каждого профиля), не wildcard-ом.
   ${EndIf}
   SetShellVarContext all
   ; DH1629-KM03: оболочка уведомляется об ассоциациях/ярлыках, как при установке.
