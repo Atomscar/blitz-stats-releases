@@ -796,10 +796,15 @@ test('причины «неприменимо» поименно у всех с�
 // П23RG234 поименное содержание доказательства/остатка: вид без
 // названного теста/экрана/проверки и одинаковый текст у разных
 // строк вне честного шаблона фазы 31 — ложная зелень, сторож краснит.
+const PHASE31_FULL =
+  'фаза-31: статус пересчёта фазы 31 от 17 Dec 2026, поименного доказательства против выпущенного состояния нет, пересчёт обязателен, готовность не заявляется';
+const PHASE31_PART =
+  'фаза-31: остаток строки поименно не пересчитан против выпущенного состояния, главный блокер фазы 31 в дерево не перенесён, пересчёт остатка обязателен, готовность по строке не заявляется';
 const NA_HYBRID_REASON =
   'отложено владельцем: гибрид 17 Dec 2026 — поименно в следующую версию, не отмена и не «не нужно»';
 function checkNamedContent(text, key, seen, label, exemptText) {
-  if (!text || text.startsWith('фаза-31:') || text === exemptText) return;
+  // П23RG234: исключение фазы 31 — только два точных шаблона поименно.
+  if (!text || text === PHASE31_FULL || text === PHASE31_PART || text === exemptText) return;
   const body = text.slice(text.indexOf(':') + 1).trim();
   assert.ok(
     body.length >= 12 && !/^(зелёный|зеленый|ok|пройдено|готово|работает|нет|потом)$/i.test(body),
@@ -864,6 +869,14 @@ test('каждая строка «полностью» имеет поименн
   );
   assert.throws(
     () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|тест: зелёный')),
+    /без поименного содержания/,
+  );
+  assert.throws(
+    () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|фаза-31:')),
+    /без поименного содержания/,
+  );
+  assert.throws(
+    () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|фаза-31: нет')),
     /без поименного содержания/,
   );
   const dupProof = titles.replace(fullLine, 'FULL|REQ|1|тест: один названный тест реестра').replace(

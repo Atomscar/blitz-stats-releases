@@ -26,7 +26,8 @@ test('запрос только из пунктуации честно пуст,
   assert.ok(PL.filterCommands('', true).length >= 14, 'пустой запрос потерял команды');
   assert.ok(PL.filterCommands('   ', false).length >= 5, 'пробелы потеряли команды');
   assert.ok(PL.filterCommands('настройки', false).length >= 1, 'обычный запрос сломан');
-  if (!HAS_WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+  if (!HAS_WEB)
+    return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
   const web = read(path.join(WEB, 'cmdk-palette-web232.js'));
   assert.ok(
     /if \(query && !tokensFb\.length\) return \[\];/.test(web),
@@ -88,7 +89,8 @@ for (const [name, code] of [
   ['web', () => extractRun(read(path.join(WEB, 'cmdk-palette-web232.js')))],
 ]) {
   test(name + ': «Найти игрока» с чужой вкладки переходит и фокусирует поле', (t) => {
-    if (name === 'web' && !HAS_WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    if (name === 'web' && !HAS_WEB)
+      return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
     const field = el();
     const els = {};
     els.tabMain = el({
@@ -102,7 +104,8 @@ for (const [name, code] of [
   });
 
   test(name + ': экспорт PNG без кнопки называет исход тостом', async (t) => {
-    if (name === 'web' && !HAS_WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    if (name === 'web' && !HAS_WEB)
+      return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
     const toasts = [];
     runCmd(
       code(),
@@ -139,7 +142,8 @@ for (const [name, code] of [
 }
 
 test('web: «Новая сессия» с чужой вкладки не мертва поименно', (t) => {
-  if (!HAS_WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+  if (!HAS_WEB)
+    return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
   const code = extractRun(read(path.join(WEB, 'cmdk-palette-web232.js')));
   const btn = el();
   const els = {};

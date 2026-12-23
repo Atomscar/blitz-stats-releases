@@ -37,7 +37,8 @@ test('П23AB234: списки аккаунт-разделов exe и web рав�
     'второй список exe не равен слиянию минус спутники',
   );
   const wf = webFile();
-  if (!wf) return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+  if (!wf)
+    return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
   const web = fs.readFileSync(wf, 'utf8');
   const webList = extractList(web, 'ACCOUNT_BOUND_SECTIONS');
   const webCompanions = extractList(web, 'ACCOUNT_BOUND_COMPANIONS_ZEO');
