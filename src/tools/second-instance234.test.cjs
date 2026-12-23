@@ -44,6 +44,6 @@ test('П23SI234: ветки второго запуска поименно', () 
   const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   const h = handlerOf(main);
   check(h);
-  assert.throws(() => check(h.replace("argvFlagBeforeDashDash(argv, '--hidden')", 'false')));
+  assert.throws(() => check(h.replaceAll("argvFlagBeforeDashDash(argv, '--hidden')", 'false')));
   assert.throws(() => check(h.replace('mainWin.restore()', 'mainWin.focus()')));
 });
