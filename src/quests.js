@@ -1166,6 +1166,16 @@ function accountQuestRecord(settings, accountId, create, region) {
     }
     return target;
   };
+  // П23QP232: недоставленные тосты достижения сливаются из алиасов
+  // поименно (контроль 09:19 CET): объединение без дублей, только
+  // известные квесты каталога; пустой список поле не оставляет.
+  const mergePendingQP = (target, src) => {
+    const cur = Array.isArray(target.questNotifyPending) ? target.questNotifyPending : [];
+    const add = plain(src) && Array.isArray(src.questNotifyPending) ? src.questNotifyPending : [];
+    const out = [...new Set([...cur, ...add].filter((id) => knownQuestRJ.has(id)))];
+    if (out.length) target.questNotifyPending = out;
+    else delete target.questNotifyPending;
+  };
   // ПDH1059D15-YU03: ключи с ведущими нулями («00123», «00123:eu»,
   // «00123:com») — та же запись владельца, а не чужая/потерянная:
   // все алиасы сливаются в канонический ключ, чужой регион не трогаем.
@@ -1270,6 +1280,7 @@ function accountQuestRecord(settings, accountId, create, region) {
           if (v != null) rec.observed[k] = Math.max(validObservedQC(k, rec.observed[k]) || 0, v);
         }
       if (bare.seeded === true) rec.seeded = true;
+      mergePendingQP(rec, bare); // П23QP232
       delete settings.questsByAccount[accId];
     } catch (_e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
@@ -1299,6 +1310,7 @@ function accountQuestRecord(settings, accountId, create, region) {
             if (v != null) rec.observed[k] = Math.max(validObservedQC(k, rec.observed[k]) || 0, v);
           }
         if (r.seeded === true) rec.seeded = true;
+        mergePendingQP(rec, r); // П23QP232
       }
       for (const key of aliasKeysYU) if (key !== recKey) delete settings.questsByAccount[key];
     } catch (_e) {
@@ -1344,6 +1356,7 @@ function accountQuestRecord(settings, accountId, create, region) {
   // иначе открытия молча терялись бы и фанфары повторялись.
   try {
     rec.observed = cleanObservedNJ(rec.observed); // ПDH1714D15-NJ02
+    mergePendingQP(rec, null); // П23QP232 своя запись чистится тем же каноном
     if (plain(rec.unlocked))
       for (const k of Object.keys(rec.unlocked)) if (!knownQuestRJ.has(k)) delete rec.unlocked[k]; // П29RJ29-RJ05 запись чистится, мусор не едет в зеркало/экспорт
   } catch (_e) {
