@@ -17,6 +17,13 @@
 // без границ — 3380, 3060 и устаревшее число рядом проходили;
 // теперь целый токен, противоречащее число и заголовок названий
 // с обоими проходами краснеют поименно.
+// 23 Dec 2026 08:14 CET: числа реестра в заголовках и прозе обоих
+// документов и в служебном файле вне форм «строк N» и «работ не
+// более N» не сверялись, формат строк названий был нестрогий —
+// лишняя ячейка, пустой раздел и ведущий ноль номера проходили;
+// теперь каждое названное число реестра сверяется поименно, а
+// строка названий обязана быть ровно из четырёх ячеек с непустыми
+// разделом и названием и каноническим номером пункта.
 // Запуск: node --test tools/registry-overlaps232.test.cjs
 'use strict';
 const test = require('node:test');
@@ -30,7 +37,32 @@ const AGENTS = path.join(__dirname, '..', '..', 'AGENTS.md');
 const readDoc = () => fs.readFileSync(DOC, 'utf8');
 const readTitles = () => fs.readFileSync(TITLES, 'utf8');
 
+// Каждое названное число реестра целым токеном с границами, а не
+// подстрокой (QC 07:17 и 08:14 CET): заголовки «Реестр N», проза
+// «параметры N», «список N», «итого N строк», «реестра N» служебного
+// файла и число в имени файла registry-N- обязаны равняться
+// пересчёту поименно; противоречащее число рядом краснеет, даже
+// если верное число в том же файле тоже есть.
+const NUM = '([0-9]+(?:[.,][0-9]+)?[A-Za-zА-Яа-яЁё]*)';
+function checkNamedNumbers(text, source, forms) {
+  for (const [label, pattern, expected, required] of forms) {
+    const found = [...text.matchAll(new RegExp(pattern, 'g'))].map((m) => m[1]);
+    assert.ok(
+      (!required || found.length > 0) && found.every((n) => n === String(expected)),
+      `число «${label}» в ${source} не ${expected} поименно по пересчёту: найдено ${found.join(', ') || 'ничего'}`,
+    );
+  }
+}
+
 function checkLink(agents, rowTotal, workTotal) {
+  if (rowTotal !== undefined) {
+    checkNamedNumbers(agents, 'AGENTS.md', [
+      ['реестра N', `реестра ${NUM}`, rowTotal, true],
+      ['registry-N-', `registry-${NUM}-`, rowTotal, true],
+      ['строк N', `строк ${NUM}`, rowTotal, true],
+      ['работ не более N', `работ не более ${NUM}`, workTotal, true],
+    ]);
+  }
   assert.ok(
     agents.includes('docs/registry-338-overlaps-232.md'),
     'ссылка на документ пересечений из AGENTS.md потеряна',
@@ -39,26 +71,6 @@ function checkLink(agents, rowTotal, workTotal) {
     agents.includes('tools/registry-overlaps232.test.cjs'),
     'ссылка на детектор пересечений из AGENTS.md потеряна',
   );
-  if (rowTotal !== undefined) {
-    // Числа целым токеном с границами, а не подстрокой (QC 07:17 CET):
-    // «строк 3380» не содержит верного «строк 338», а устаревшее
-    // противоречащее число рядом краснеет поименно, даже если верное
-    // число в файле тоже есть.
-    const rowNums = [...agents.matchAll(/строк ([0-9]+(?:[.,][0-9]+)?[A-Za-zА-Яа-яЁё]*)/g)].map(
-      (m) => m[1],
-    );
-    const workNums = [
-      ...agents.matchAll(/работ не более ([0-9]+(?:[.,][0-9]+)?[A-Za-zА-Яа-яЁё]*)/g),
-    ].map((m) => m[1]);
-    assert.ok(
-      rowNums.length > 0 && rowNums.every((n) => n === String(rowTotal)),
-      `число строк реестра в AGENTS.md не ${rowTotal} поименно по пересчёту статусов: найдено ${rowNums.join(', ') || 'ничего'}`,
-    );
-    assert.ok(
-      workNums.length > 0 && workNums.every((n) => n === String(workTotal)),
-      `число работ в AGENTS.md не ${workTotal} поименно по пересчёту объединений: найдено ${workNums.join(', ') || 'ничего'}`,
-    );
-  }
 }
 
 const STOP = new Set(
@@ -79,10 +91,22 @@ function parseTitles(text) {
   const systemic = [];
   const list = [];
   for (const line of text.split('\n')) {
+    if (!line.startsWith('SYS|') && !line.startsWith('REQ|')) continue;
+    // Формат строки строгий поименно (QC 08:14 CET): ровно четыре
+    // ячейки, непустые раздел и название, номер пункта канонической
+    // записью без ведущего нуля; лишняя ячейка не отбрасывается молча.
     const cells = line.split('|').map((c) => c.trim());
+    assert.equal(cells.length, 4, `строка названий не из четырёх ячеек поименно: ${line}`);
+    assert.ok(cells[2].length > 0, `пустое название строки поименно: ${line}`);
+    assert.ok(cells[3].length > 0, `пустой статус строки поименно: ${line}`);
     if (cells[0] === 'SYS') {
+      assert.ok(cells[1].length > 0, `пустой раздел системной строки поименно: ${line}`);
       systemic.push({ section: cells[1], title: cells[2], status: cells[3] });
-    } else if (cells[0] === 'REQ') {
+    } else {
+      assert.ok(
+        /^(0|[1-9][0-9]*)$/.test(cells[1]),
+        `номер пункта не канонической записью поименно: ${line}`,
+      );
       list.push({ item: Number(cells[1]), title: cells[2], status: cells[3] });
     }
   }
@@ -316,6 +340,22 @@ function checkDoc(doc, titlesText) {
     titlesHeader.includes('между разделами') && titlesHeader.includes('внутри разделов'),
     'заголовок файла названий не называет оба прохода: между разделами и внутри разделов',
   );
+  // Числа реестра в заголовках и прозе обоих документов поименно
+  // (QC 08:14 CET): заголовок файла названий проверяется только в
+  // шапке, чтобы названия строк числами прозы не считались.
+  checkNamedNumbers(titlesHeader, 'заголовке файла названий', [
+    ['Реестр N', `Реестр ${NUM}`, rowTotal, true],
+    ['параметры N', `параметры ${NUM}`, systemic.length, true],
+    ['список N', `список ${NUM}`, list.length, true],
+    ['registry-N-', `registry-${NUM}-`, rowTotal, true],
+  ]);
+  checkNamedNumbers(doc, 'документе пересечений', [
+    ['Реестр N', `Реестр ${NUM}`, rowTotal, true],
+    ['параметры N', `параметры ${NUM}`, systemic.length, true],
+    ['список N', `список ${NUM}`, list.length, true],
+    ['итого N строк', `итого ${NUM} строк`, rowTotal, true],
+    ['registry-N-', `registry-${NUM}-`, rowTotal, true],
+  ]);
   assert.ok(
     !doc.includes('Дельта/rollout/kill-switch в коде есть; авто-откат и докачку доказать'),
     'шаблонное доказательство системных строк вернулось',
@@ -410,30 +450,30 @@ test('seeded: новая непомеченная пара и двойной с�
   // Чужое число работ в служебном файле — красный поименно.
   assert.throws(
     () => checkLink(agents.replace(`работ не более ${total}`, 'работ не более 999'), 338, total),
-    new RegExp(`число работ в AGENTS\\.md не ${total} поименно`),
+    new RegExp(`число «работ не более N» в AGENTS\\.md не ${total} поименно`),
   );
   assert.throws(
     () => checkLink(agents.replace('строк 338', 'строк 999'), 338, total),
-    /число строк реестра в AGENTS\.md не 338 поименно/,
+    /число «строк N» в AGENTS\.md не 338 поименно/,
   );
   // Префикс ложного числа не проходит целым токеном (QC 07:17 CET).
   assert.throws(
     () => checkLink(agents.replace('строк 338', 'строк 3380'), 338, total),
-    /число строк реестра в AGENTS\.md не 338 поименно.*3380/,
+    /число «строк N» в AGENTS\.md не 338 поименно.*3380/,
   );
   assert.throws(
     () =>
       checkLink(agents.replace(`работ не более ${total}`, `работ не более ${total}0`), 338, total),
-    new RegExp(`число работ в AGENTS\\.md не ${total} поименно.*${total}0`),
+    new RegExp(`число «работ не более N» в AGENTS\\.md не ${total} поименно.*${total}0`),
   );
   // Устаревшее противоречащее число рядом с верным — красный поименно.
   assert.throws(
     () => checkLink(`${agents}\nстрок 999, работ не более 999\n`, 338, total),
-    /число строк реестра в AGENTS\.md не 338 поименно.*999/,
+    /число «строк N» в AGENTS\.md не 338 поименно.*999/,
   );
   assert.throws(
     () => checkLink(`${agents}\nработ не более 999\n`, 338, total),
-    new RegExp(`число работ в AGENTS\\.md не ${total} поименно.*999`),
+    new RegExp(`число «работ не более N» в AGENTS\\.md не ${total} поименно.*999`),
   );
   // Устаревшая вторая итоговая строка в документе — красный поименно.
   assert.throws(
@@ -448,6 +488,80 @@ test('seeded: новая непомеченная пара и двойной с�
   assert.throws(
     () => checkDoc(doc, titles.replace('внутри разделов', 'внутри')),
     /заголовок файла названий не называет оба прохода/,
+  );
+  // Числа реестра в заголовках и прозе обоих документов и в
+  // служебном файле вне прежних форм — красный поименно (QC 08:14).
+  assert.throws(
+    () => checkDoc(doc, titles.replace('# Реестр 338', '# Реестр 999')),
+    /число «Реестр N» в заголовке файла названий не 338 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc, titles.replace('параметры 152', 'параметры 999')),
+    /число «параметры N» в заголовке файла названий не 152 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc, titles.replace('список 186', 'список 999')),
+    /число «список N» в заголовке файла названий не 186 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc.replace('# Реестр 338', '# Реестр 999'), titles),
+    /число «Реестр N» в документе пересечений не 338 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc.replace('параметры 152', 'параметры 999'), titles),
+    /число «параметры N» в документе пересечений не 152 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc.replace('список 186', 'список 999'), titles),
+    /число «список N» в документе пересечений не 186 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc.replace('итого 338 строк', 'итого 999 строк'), titles),
+    /число «итого N строк» в документе пересечений не 338 поименно.*999/,
+  );
+  assert.throws(
+    () => checkDoc(doc.replace('registry-338-titles', 'registry-999-titles'), titles),
+    /число «registry-N-» в документе пересечений не 338 поименно.*999/,
+  );
+  assert.throws(
+    () => checkLink(agents.replace('реестра 338', 'реестра 999'), 338, total),
+    /число «реестра N» в AGENTS\.md не 338 поименно.*999/,
+  );
+  assert.throws(
+    () => checkLink(agents.replace('registry-338-overlaps', 'registry-999-overlaps'), 338, total),
+    /число «registry-N-» в AGENTS\.md не 338 поименно.*999/,
+  );
+  // Формат строк названий строгий поименно (QC 08:14 CET): лишняя
+  // пятая ячейка, пустой раздел и ведущий ноль номера краснеют.
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace(
+          'SYS|Ядро и данные|Официальная статистика аккаунта WG API|частично',
+          'SYS|Ядро и данные|Официальная статистика аккаунта WG API|частично|лишняя',
+        ),
+      ),
+    /строка названий не из четырёх ячеек поименно: SYS\|/,
+  );
+  assert.throws(
+    () => checkDoc(doc, titles.replace(/^REQ\|1\|(.*)$/m, 'REQ|1|$1|лишняя')),
+    /строка названий не из четырёх ячеек поименно: REQ\|1\|/,
+  );
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace(
+          'SYS|Ядро и данные|Официальная статистика аккаунта WG API|частично',
+          'SYS||Официальная статистика аккаунта WG API|частично',
+        ),
+      ),
+    /пустой раздел системной строки поименно: SYS\|\|/,
+  );
+  assert.throws(
+    () => checkDoc(doc, titles.replace(/^REQ\|1\|/m, 'REQ|01|')),
+    /номер пункта не канонической записью поименно: REQ\|01\|/,
   );
   assert.throws(
     () => checkLink(agents.replace('docs/registry-338-overlaps-232.md', 'docs/___')),
