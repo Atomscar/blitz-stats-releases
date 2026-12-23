@@ -1548,6 +1548,34 @@ Var UninstHiveIdx
 ; Accepts it only if it is non-empty and the folder exists (Blitz Stats.exe
 ; inside, or at least the folder itself). On success sets $INSTDIR and
 ; $PrevFound=1. Leaves $PrevFound untouched on failure.
+; QC 23 Dec 2026 07:41 CET (P3): кавычки строки удаления режутся по
+; закрывающей кавычке, а не срезанием последнего символа строки:
+; аргумент-путь после кавычек (legacy/чужая запись) ломал вывод
+; прежней папки во всех пяти копиях, страж тихого переезда прежнюю
+; копию не видел и тихая установка уходила в папку по умолчанию.
+; $0 вход/выход; без кавычек — как есть; незакрытая кавычка — вся
+; строка без первой кавычки.
+Function UnquoteUninstallString232
+  StrCpy $1 $0 1
+  ${If} $1 != '"'
+    Return
+  ${EndIf}
+  StrCpy $0 $0 "" 1
+  StrLen $1 $0
+  StrCpy $2 0
+  unquote232_loop:
+    ${If} $2 >= $1
+      Return
+    ${EndIf}
+    StrCpy $3 $0 1 $2
+    ${If} $3 == '"'
+      StrCpy $0 $0 $2
+      Return
+    ${EndIf}
+    IntOp $2 $2 + 1
+    Goto unquote232_loop
+FunctionEnd
+
 Function TryPrevDir
   ${If} $0 == ""
     Return
@@ -2740,13 +2768,7 @@ Function .onInit
   StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
   ${If} $0 != ""
     ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
-    StrCpy $1 $0 1
-    ${If} $1 == '"'
-      StrCpy $0 $0 "" 1
-      StrLen $1 $0
-      IntOp $1 $1 - 1
-      StrCpy $0 $0 $1
-    ${EndIf}
+    Call UnquoteUninstallString232
     ${GetParent} "$0" $0
     Call TryPrevDir
   ${EndIf}
@@ -2754,13 +2776,7 @@ Function .onInit
   StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
   ${If} $0 != ""
     ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
-    StrCpy $1 $0 1
-    ${If} $1 == '"'
-      StrCpy $0 $0 "" 1
-      StrLen $1 $0
-      IntOp $1 $1 - 1
-      StrCpy $0 $0 $1
-    ${EndIf}
+    Call UnquoteUninstallString232
     ${GetParent} "$0" $0
     Call TryPrevDir
   ${EndIf}
@@ -2779,13 +2795,7 @@ Function .onInit
     ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
     StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
     ${If} $0 != ""
-      StrCpy $1 $0 1
-      ${If} $1 == '"'
-        StrCpy $0 $0 "" 1
-        StrLen $1 $0
-        IntOp $1 $1 - 1
-        StrCpy $0 $0 $1
-      ${EndIf}
+      Call UnquoteUninstallString232
       ${GetParent} "$0" $0
       Call TryPrevDir
     ${EndIf}
@@ -2793,13 +2803,7 @@ Function .onInit
     StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
     ${If} $0 != ""
       ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
-    StrCpy $1 $0 1
-    ${If} $1 == '"'
-      StrCpy $0 $0 "" 1
-      StrLen $1 $0
-      IntOp $1 $1 - 1
-      StrCpy $0 $0 $1
-    ${EndIf}
+    Call UnquoteUninstallString232
     ${GetParent} "$0" $0
       Call TryPrevDir
     ${EndIf}
@@ -3826,13 +3830,7 @@ FunctionEnd
     ${If} $PrevInstallLocation == ""
     ${AndIf} $PrevUninstallString != ""
       StrCpy $0 $PrevUninstallString
-      StrCpy $1 $0 1
-      ${If} $1 == '"'
-        StrCpy $0 $0 "" 1
-        StrLen $1 $0
-        IntOp $1 $1 - 1
-        StrCpy $0 $0 $1
-      ${EndIf}
+      Call UnquoteUninstallString232
       ${GetParent} "$0" $0
       ${If} ${FileExists} "$0\${APPNAME}.exe"
         StrCpy $PrevInstallLocation $0
