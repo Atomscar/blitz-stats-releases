@@ -347,6 +347,57 @@ function workCounts(systemic, list, same, intraSame) {
   return counts;
 }
 
+// П23RG234 остаток (QC 20:14): заявления о статусах в причинах
+// классификаций сверяются со статусами файла названий поименно,
+// включая статус работы по правилу «не полнее самой слабой строки».
+function checkStatusClaims(classified, intraClassified, systemic, list) {
+  const sysStatus = new Map(systemic.map((r) => [r.title, r.status]));
+  const reqStatus = new Map(list.map((r) => [r.item, r.status]));
+  const weakest = (a, b) =>
+    a === 'частично' || b === 'частично'
+      ? 'частично'
+      : a === 'полностью' || b === 'полностью'
+        ? 'полностью'
+        : 'неприменимо';
+  const both = /обе строки (полностью|частично|неприменимо)/;
+  const pair =
+    /системная строка (полностью|частично|неприменимо)(?: до стабильности)?, пункт (полностью|частично|неприменимо)(?: — работа (полностью|частично|неприменимо))?/;
+  let claims = 0;
+  for (const p of classified) {
+    const sys = sysStatus.get(p.sys);
+    const req = reqStatus.get(p.item);
+    const b = p.reason.match(both);
+    if (b) {
+      claims += 1;
+      assert.ok(
+        sys === b[1] && req === b[1],
+        `ложное заявление о статусах поименно: ${key(p)} «обе строки ${b[1]}», по файлу названий системная ${sys}, пункт ${req}`,
+      );
+    }
+    const m = p.reason.match(pair);
+    if (m) {
+      claims += 1;
+      assert.ok(
+        sys === m[1] && req === m[2] && (!m[3] || weakest(sys, req) === m[3]),
+        `ложное заявление о статусах поименно: ${key(p)} «системная строка ${m[1]}, пункт ${m[2]}${m[3] ? ', работа ' + m[3] : ''}», по файлу названий системная ${sys}, пункт ${req}, работа ${weakest(sys, req)}`,
+      );
+    }
+  }
+  const statusOf = (id) =>
+    id.startsWith('SYS:') ? sysStatus.get(id.slice(4)) : reqStatus.get(Number(id.slice(4)));
+  for (const p of intraClassified) {
+    const b = p.reason.match(both);
+    if (b) {
+      claims += 1;
+      assert.ok(
+        statusOf(p.left) === b[1] && statusOf(p.right) === b[1],
+        `ложное заявление о статусах поименно: ${intraKey(p)} «обе строки ${b[1]}», по файлу названий ${statusOf(p.left)} и ${statusOf(p.right)}`,
+      );
+    }
+  }
+  return claims;
+}
+
 function checkDoc(doc, titlesText) {
   const { systemic, list } = parseTitles(titlesText);
   const titlesHeader = titlesText.split(/^(?:SYS|REQ)\|/m)[0];
@@ -406,6 +457,7 @@ function checkDoc(doc, titlesText) {
     intraClassifiedKeys.size,
     'классификация пары внутри раздела продублирована поименно',
   );
+  checkStatusClaims(classified, intraClassified, systemic, list);
   const same = classified.filter((p) => p.kind === 'одна работа');
   const intraSame = intraClassified.filter((p) => p.kind === 'одна работа');
   const counts = workCounts(systemic, list, same, intraSame);
@@ -521,7 +573,7 @@ test('seeded: новая непомеченная пара и двойной с�
         doc,
         titles.replace('|Сравнение двух игроков|частично', '|Сравнение двух игроков|полностью'),
       ),
-    /таблица строк реестра ложна поименно по пересчёту статусов: 53\/238\/47 из 338/,
+    /таблица строк реестра ложна поименно по пересчёту статусов: 53\/238\/47 из 338|ложное заявление о статусах поименно/,
   );
   // Снятая классификация внутрираздельной пары 107/179 — красный.
   assert.throws(
@@ -551,6 +603,11 @@ test('seeded: новая непомеченная пара и двойной с�
   assert.throws(
     () => checkDoc(doc.replace('| REQ:36 | REQ:48 |', '| REQ:36 | REQ:47 |'), titles),
     /внутренний дубль вне критерия не классифицирован поименно: REQ:36 <> REQ:48/,
+  );
+  // П23RG234 проба (QC 20:14): ложное заявление о статусах краснеет.
+  assert.throws(
+    () => checkDoc(doc.replace('обе строки частично', 'обе строки полностью'), titles),
+    /ложное заявление о статусах поименно/,
   );
   const agents = fs.readFileSync(AGENTS, 'utf8');
   // Чужое число работ в служебном файле — красный поименно.
