@@ -88,7 +88,7 @@ test('ПСТАТ230: ast-grep правила — конфиг + 4 файла с 
   const cfg = fs.readFileSync(path.join(RULES, 'ast-grep', 'sgconfig.yml'), 'utf8');
   assert.ok(cfg.includes('ruleDirs'));
   const dir = path.join(RULES, 'ast-grep', 'rules');
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.yml'));
+  const files = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f) /* П23WF234 оба расширения */);
   assert.equal(files.length, 4);
   const all = files.map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   for (const id of [

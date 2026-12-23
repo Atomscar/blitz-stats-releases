@@ -262,7 +262,10 @@ check(
   'biome.json в обоих деревьях',
   exists(path.join(ROOT, 'blitz-stats-exe-v2/biome.json')) && exists(path.join(WEB, 'biome.json')),
 );
-const wf = (d) => (exists(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.yml')).length : 0);
+const wf = (d) =>
+  exists(d)
+    ? fs.readdirSync(d).filter((f) => /\.ya?ml$/.test(f) /* П23WF234 оба расширения */).length
+    : 0;
 check(
   '14 сборка/упаковка/CI',
   'workflow-файлы на месте',

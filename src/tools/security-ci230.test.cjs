@@ -124,7 +124,9 @@ test('ПСЕК10 OpenVEX: протухший пакет вне SBOM и истё�
 test('ПСЕК4/8, ПSKILL6/9: workflow дерева проходят ci-runtime', () => {
   const dir = path.join(ROOT, '.github', 'workflows');
   const wf = {};
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.yml'))) {
+  for (const f of fs
+    .readdirSync(dir)
+    .filter((n) => /\.ya?ml$/.test(n) /* П23WF234 оба расширения */)) {
     wf[f] = fs.readFileSync(path.join(dir, f), 'utf8');
   }
   const v = ciRuntimeVerdict(wf);
@@ -134,7 +136,9 @@ test('ПСЕК4/8, ПSKILL6/9: workflow дерева проходят ci-runtime
 test('ПСЕК8/ПSKILL9: снятие weekly-ограничения и signer-пина краснит', () => {
   const dir = path.join(ROOT, '.github', 'workflows');
   const wf = {};
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.yml'))) {
+  for (const f of fs
+    .readdirSync(dir)
+    .filter((n) => /\.ya?ml$/.test(n) /* П23WF234 оба расширения */)) {
     wf[f] = fs.readFileSync(path.join(dir, f), 'utf8');
   }
   const noWeekly = { ...wf };

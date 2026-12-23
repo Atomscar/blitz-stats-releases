@@ -264,7 +264,7 @@ function astGrepRuleIds() {
   const dir = path.join(__dirname, 'pstat230', 'ast-grep', 'rules');
   return fs
     .readdirSync(dir)
-    .filter((f) => f.endsWith('.yml'))
+    .filter((f) => /\.ya?ml$/.test(f) /* П23WF234 оба расширения */)
     .map((f) => {
       const m = fs.readFileSync(path.join(dir, f), 'utf8').match(/^id:\s*(\S+)$/m);
       return m ? m[1] : null;

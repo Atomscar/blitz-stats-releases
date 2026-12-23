@@ -318,7 +318,7 @@ function enginesFailuresFor(label, root, pkgDir, workflowRoot) {
   const wfDir = path.join(workflowRoot, '.github', 'workflows');
   let wfFiles = [];
   try {
-    wfFiles = fs.readdirSync(wfDir).filter((f) => f.endsWith('.yml'));
+    wfFiles = fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f) /* П23WF234 оба расширения */);
   } catch (e) {
     failures.push(label + ': workflows не читаются: ' + String(e?.message || e));
   }

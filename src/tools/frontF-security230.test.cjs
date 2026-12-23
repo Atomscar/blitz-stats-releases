@@ -177,7 +177,9 @@ test('F6 CI desktop: regexploit без || true, пин в fuzz, persist-credenti
   const fuzz = fs.readFileSync(path.join(wf, 'fuzz-nightly230.yml'), 'utf8');
   assert.ok(!/pip install regexploit\s*$/m.test(fuzz), 'regexploit без пина в fuzz');
   assert.ok(!/jsdom@27\s*$/m.test(fuzz), 'jsdom@27 — плавающий major');
-  for (const f of fs.readdirSync(wf).filter((x) => x.endsWith('.yml'))) {
+  for (const f of fs
+    .readdirSync(wf)
+    .filter((x) => /\.ya?ml$/.test(x) /* П23WF234 оба расширения */)) {
     const t = fs.readFileSync(path.join(wf, f), 'utf8');
     const checkouts = (t.match(/uses:\s*actions\/checkout@/g) || []).length;
     const persist = (t.match(/^\s*persist-credentials:\s*false/gm) || []).length;

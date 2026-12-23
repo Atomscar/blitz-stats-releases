@@ -527,7 +527,9 @@ function cmdDast(root) {
 // --- ПСЕК8: CI-runtime конфиг (Scorecard/Harden-Runner/poutine) ---
 function cmdCiRuntime(root) {
   const wfDir = path.join(root, '.github', 'workflows');
-  const files = fs.existsSync(wfDir) ? fs.readdirSync(wfDir).filter((f) => f.endsWith('.yml')) : [];
+  const files = fs.existsSync(wfDir)
+    ? fs.readdirSync(wfDir).filter((f) => /\.ya?ml$/.test(f) /* П23WF234 оба расширения */)
+    : [];
   const all = files.map((f) => fs.readFileSync(path.join(wfDir, f), 'utf8')).join('\n');
   if (!/ossf\/scorecard-action@[0-9a-f]{40}/.test(all))
     fail('ci-runtime: нет OpenSSF Scorecard (SHA-пин)');

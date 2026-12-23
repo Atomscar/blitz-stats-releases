@@ -265,7 +265,9 @@ function main(argv) {
   } else if (cmd === 'ci-runtime') {
     const dir = path.join(path.resolve(argv[3] || '.'), '.github', 'workflows');
     const wf = {};
-    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.yml'))) {
+    for (const f of fs
+      .readdirSync(dir)
+      .filter((n) => /\.ya?ml$/.test(n) /* П23WF234 оба расширения */)) {
       wf[f] = fs.readFileSync(path.join(dir, f), 'utf8');
     }
     verdict = ciRuntimeVerdict(wf);
