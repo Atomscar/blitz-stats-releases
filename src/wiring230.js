@@ -146,6 +146,7 @@ function createWiring230(deps) {
         return fallback;
       }
     };
+    const fd230 = dep(d.freeDiskBytes, null); // П23DV232 один снимок томов
     return UpdatePlan.updateDownloadPlan({
       rolloutAction: rollout ? safeGet(rollout, 'action') : null,
       manual: manual === true,
@@ -156,7 +157,8 @@ function createWiring230(deps) {
       deferDuringGame: safeGet(settings(), 'updateDeferDuringGame') !== false,
       metered: safeGet(settings(), 'updateMeteredConnection') === true,
       allowMetered: false,
-      freeDiskBytes: dep(d.freeDiskBytes, null),
+      freeDiskBytes: fd230 && typeof fd230 === 'object' ? fd230.bytes : fd230,
+      freeDiskVolumes: fd230 && typeof fd230 === 'object' ? fd230.freeDiskVolumes : null,
       downloadBytes: num(safeGet(upd, 'size')),
     });
   }

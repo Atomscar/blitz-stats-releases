@@ -86,6 +86,8 @@ function updateDownloadPlan(input) {
       metered: src.metered,
       allowMetered: src.allowMetered,
       freeDiskBytes: src.freeDiskBytes,
+      freeDiskVolumes: src.freeDiskVolumes,
+      freeDiskLabel: src.freeDiskLabel,
       downloadBytes: src.downloadBytes,
       reserveBytes: src.reserveBytes,
       rolloutAction: src.rolloutAction,
@@ -123,7 +125,41 @@ function updateDownloadPlan(input) {
         ? downloadFrac
         : null;
   const freeRaw = bytesOrNull(i.freeDiskBytes);
-  const freeDiskBytes = freeRaw != null ? freeRaw : fracBytes(i.freeDiskBytes, Math.floor);
+  let freeDiskBytes = freeRaw != null ? freeRaw : fracBytes(i.freeDiskBytes, Math.floor);
+  // П23DV232: минимум по томам называет виновный диск поименно:
+  // установка на E: при минимуме на системном C: не выглядит ложной
+  // блокировкой. Подпись тома чистится от управляющих символов и
+  // капится — в сообщение покупателя сырой ввод не идёт.
+  const cleanLabel = (v) =>
+    typeof v === 'string'
+      ? [...v]
+          .map((ch) => (ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127 ? ' ' : ch))
+          .join('')
+          .trim()
+          .slice(0, 120) || null
+      : null;
+  let freeDiskLabel = cleanLabel(i.freeDiskLabel);
+  try {
+    if (Array.isArray(i.freeDiskVolumes)) {
+      let minVolume = null;
+      for (const entry of i.freeDiskVolumes.slice(0, 16)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const raw = bytesOrNull(entry.bytes);
+        const bytes = raw != null ? raw : fracBytes(entry.bytes, Math.floor);
+        if (bytes == null) continue;
+        if (minVolume == null || bytes < minVolume.bytes)
+          minVolume = { bytes, label: cleanLabel(entry.label) };
+      }
+      if (minVolume != null) {
+        freeDiskBytes = minVolume.bytes;
+        freeDiskLabel = minVolume.label;
+      }
+    }
+  } catch (_e) {
+    // Битый список томов — скалярное место выше остаётся честным.
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+  }
+  const diskWhere = freeDiskLabel ? ' ' + freeDiskLabel : '';
   const reserveRaw = bytesOrNull(i.reserveBytes);
   const reserveFrac = fracBytes(i.reserveBytes, Math.ceil);
   // DH2144-S09: дефолтный резерв учитывает пик: копия в delta-кэш +
@@ -175,13 +211,16 @@ function updateDownloadPlan(input) {
         action: 'blocked',
         reason: 'disk-space',
         message:
-          'Не хватает места на диске для обновления: нужно минимум около ' +
+          'Не хватает места на диске' +
+          diskWhere +
+          ' для обновления: нужно минимум около ' +
           fmtMb(downloadBytes) +
           ' МБ, свободно ' +
           fmtFreeMb(freeDiskBytes) +
           ' МБ. Освободите место и нажмите «Обновить» ещё раз.',
         neededBytes,
         freeDiskBytes,
+        freeDiskLabel,
       };
     }
     return {
@@ -191,6 +230,7 @@ function updateDownloadPlan(input) {
         'Не удалось достоверно определить размер обновления или свободное место на диске. Скачивание отложено.',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   // DE15: 0 свободных байт — места нет при любом размере установщика,
@@ -200,10 +240,13 @@ function updateDownloadPlan(input) {
       action: 'blocked',
       reason: 'disk-space',
       message:
-        'Не хватает места на диске для обновления: свободно 0 МБ. ' +
+        'Не хватает места на диске' +
+        diskWhere +
+        ' для обновления: свободно 0 МБ. ' +
         'Освободите место и нажмите «Обновить» ещё раз.',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   // IM04-230: размер неизвестен, но свободного места меньше резерва —
@@ -214,13 +257,16 @@ function updateDownloadPlan(input) {
       action: 'blocked',
       reason: 'disk-space-unknown',
       message:
-        'Не хватает места на диске для обновления: свободно ' +
+        'Не хватает места на диске' +
+        diskWhere +
+        ' для обновления: свободно ' +
         fmtFreeMb(freeDiskBytes) +
         ' МБ, нужно минимум около ' +
         fmtMb(reserve) +
         ' МБ запаса. Освободите место и нажмите «Обновить» ещё раз.',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   // Места заведомо не хватает — блокируем и ручную загрузку: установщик
@@ -230,13 +276,16 @@ function updateDownloadPlan(input) {
       action: 'blocked',
       reason: 'disk-space',
       message:
-        'Не хватает места на диске для обновления: нужно около ' +
+        'Не хватает места на диске' +
+        diskWhere +
+        ' для обновления: нужно около ' +
         fmtMb(neededBytes) +
         ' МБ, свободно ' +
         fmtFreeMb(freeDiskBytes) +
         ' МБ. Освободите место и нажмите «Обновить» ещё раз.',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   // ПJ-АПД230: остановленный канареечный rollout гейтит скачивание:
@@ -268,6 +317,7 @@ function updateDownloadPlan(input) {
             : 'Обновление отложено: канареечный rollout ещё наблюдает эту версию.',
         neededBytes,
         freeDiskBytes,
+        freeDiskLabel,
       };
     }
   }
@@ -283,6 +333,7 @@ function updateDownloadPlan(input) {
       message: 'Обновление отложено: не удалось определить, ручное ли это действие.',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   if (!manual && garbageFlag(i.gameRunning) && boolOrNull(i.deferDuringGame) !== false) {
@@ -293,6 +344,7 @@ function updateDownloadPlan(input) {
         'Обновление отложено: не удалось определить, идёт ли игра. Скачать сейчас можно кнопкой «Обновить».',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   if (!manual && garbageFlag(i.metered) && boolOrNull(i.allowMetered) !== true) {
@@ -303,6 +355,7 @@ function updateDownloadPlan(input) {
         'Обновление отложено: не удалось определить, лимитное ли подключение. Скачать сейчас можно кнопкой «Обновить».',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   if (!manual && boolOrNull(i.gameRunning) === true && boolOrNull(i.deferDuringGame) !== false) {
@@ -313,6 +366,7 @@ function updateDownloadPlan(input) {
         'Обновление отложено: идёт игра. Скачивание начнётся после закрытия игры или по кнопке «Обновить».',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   if (!manual && boolOrNull(i.metered) === true && boolOrNull(i.allowMetered) !== true) {
@@ -323,6 +377,7 @@ function updateDownloadPlan(input) {
         'Обновление отложено: подключение помечено как лимитное. Скачать сейчас можно кнопкой «Обновить».',
       neededBytes,
       freeDiskBytes,
+      freeDiskLabel,
     };
   }
   return {
@@ -336,6 +391,7 @@ function updateDownloadPlan(input) {
           : 'Место на диске хватает, скачивание разрешено.',
     neededBytes,
     freeDiskBytes,
+    freeDiskLabel,
   };
 }
 
