@@ -719,10 +719,15 @@ function perTankPeriods(snaps, current, daysList, todayStr, limit) {
               b: safeGet(v, 'b'),
               w: safeGet(v, 'w'),
               d: safeGet(v, 'd'),
+              // P3 01:24: все формы метки владельца, что признаёт страж,
+              // включая snake_case и метку дня, переживают материализацию.
               accountId: safeGet(v, 'accountId') ?? safeGet(day, 'accountId'),
+              account_id: safeGet(v, 'account_id') ?? safeGet(day, 'account_id'),
+              ownerAccountId: safeGet(v, 'ownerAccountId') ?? safeGet(day, 'ownerAccountId'),
+              owner_account_id: safeGet(v, 'owner_account_id') ?? safeGet(day, 'owner_account_id'),
               region: safeGet(v, 'region') ?? safeGet(day, 'region'),
-              ownerAccountId: safeGet(v, 'ownerAccountId'),
-              ownerRegion: safeGet(v, 'ownerRegion'),
+              ownerRegion: safeGet(v, 'ownerRegion') ?? safeGet(day, 'ownerRegion'),
+              owner_region: safeGet(v, 'owner_region') ?? safeGet(day, 'owner_region'),
             } // DH0206D17-ZLZ18 владелец переживает материализацию
           : v;
     }
