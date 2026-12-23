@@ -636,24 +636,23 @@ function updateSeasonArchive(archive, career, accountId, nowIso, region) {
       changed = true;
     }
   }
-  // Архив не растёт бесконечно: последние 24 сезона, но AO02 — открытый
-  // сезон обрезка не выбрасывает (иначе следующий апдейт откроет дубль).
+  // Архив не растёт бесконечно: последние 24 сезона, AO02 — открытый не выбрасывается.
+  // П23SA232 предел 24 — на пару «идентификатор и регион» поименно, не суммарно:
+  // архив переживает смену аккаунта, обновление одного сезоны другого не вытесняет
+  // (QC 08:41: 12+12, у второго оставалось 11). Legacy без региона — пара eu
+  // (П28KC28-KN04), конфликтные/отсутствующие метки — своя корзина по набору.
   let trimmed = list;
   if (list.length > 24) {
-    // HB13-230: cap 24 — общий, включая открытые сезоны чужих аккаунтов;
-    // открытый сезон текущего аккаунта сохраняем первым (AO02), дальше —
-    // самые свежие записи, порядок архива не меняем.
-    const keep = new Set(list.filter((e) => !e.endedAt && entryOwnerZCX(e) && seasonRegionMatchesKC28(entryRegionZCX(e), reg))); /* ПDH1246D16-ZCX03 */ // П26DM-230 SF0146-SF03 + П28KC28-KN04
-    /* DH0709D16-WQ04: свежесть — по дате начала сезона, а не по позиции
-       в списке: импортированный/слитый архив не по хронологии обрезка
-       новейший сезон не выбрасывает; битые даты — последними, при
-       равных датах позже стоящий в списке свежее (прежний порядок). */
-    const byStartWQ = list
-      .map((e, i) => ({ e, i, ms: strictIsoMs(e.startedAt) }))
-      .sort((a, b) => (a.ms == null ? 1 : 0) - (b.ms == null ? 1 : 0) || (b.ms || 0) - (a.ms || 0) || b.i - a.i);
-    for (const x of byStartWQ) {
-      if (keep.size >= 24) break;
-      keep.add(x.e);
+    const ownerKeySA = (e) => { const ids = [...new Set([e.accountId, e.account_id, e.ownerAccountId, e.owner_account_id].map((v) => normalizeId(v)).filter((v) => v != null))].sort((a, b) => a - b); const rawReg = entryRegionZCX(e); return ids.join(',') + ':' + (canonArchiveRegion(rawReg) || (rawReg == null ? 'eu' : String(rawReg).trim().toLowerCase())); };
+    const bucketsSA = new Map();
+    list.forEach((e, i) => { const k = ownerKeySA(e); if (!bucketsSA.has(k)) bucketsSA.set(k, []); bucketsSA.get(k).push({ e, i, ms: strictIsoMs(e.startedAt) }); });
+    const keep = new Set();
+    for (const bucket of bucketsSA.values()) {
+      // DH0709D16-WQ04 свежесть по дате начала, битые даты последними, равные — позже стоящий свежее; открытые пары первыми.
+      const byStartWQ = [...bucket].sort((a, b) => (a.e.endedAt ? 1 : 0) - (b.e.endedAt ? 1 : 0) || (a.ms == null ? 1 : 0) - (b.ms == null ? 1 : 0) || (b.ms || 0) - (a.ms || 0) || b.i - a.i);
+      const capSA = Math.max(24, bucket.filter((x) => !x.e.endedAt).length);
+      let keptSA = 0;
+      for (const x of byStartWQ) { if (x.e.endedAt && keptSA >= capSA) break; keep.add(x.e); keptSA++; }
     }
     trimmed = list.filter((e) => keep.has(e));
   }
