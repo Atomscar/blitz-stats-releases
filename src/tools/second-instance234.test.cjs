@@ -35,7 +35,8 @@ function check(h) {
   for (const [name, needle] of branches) {
     assert.ok(h.includes(needle), 'ветка второго запуска снята: ' + name);
   }
-  const hiddenAt = h.indexOf("'--hidden'");
+  assert.ok(h.includes("argvFlagBeforeDashDash(argv, '--hidden')"), 'скрытая ветка снята');
+  const hiddenAt = h.indexOf("argvFlagBeforeDashDash(argv, '--hidden')");
   const showAt = h.indexOf('mainWin.show()');
   assert.ok(hiddenAt >= 0 && hiddenAt < showAt, 'скрытая ветка не раньше показа');
 }
@@ -45,5 +46,5 @@ test('П23SI234: ветки второго запуска поименно', () 
   const h = handlerOf(main);
   check(h);
   assert.throws(() => check(h.replaceAll("argvFlagBeforeDashDash(argv, '--hidden')", 'false')));
-  assert.throws(() => check(h.replace('mainWin.restore()', 'mainWin.focus()')));
+  assert.throws(() => check(h.replaceAll('mainWin.restore()', 'mainWin.focus()')));
 });

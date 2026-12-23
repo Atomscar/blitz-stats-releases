@@ -63,17 +63,30 @@ const ALLOWED = [
   'web:terms.html:swTimer',
   'web:thank-you.html:swTimer',
 ];
+// П23IV234 остаток 23:09: поименные исключения охраны — одноразовый
+// старт главного процесса и resume-таймеры озвучки (остановка в
+// stop-функции того же модуля, присваивание после неё по потоку).
+const GUARD_EXEMPT = new Set([
+  'exe:main.js:trialValidateTimer',
+  'exe:main.js:hwidRefreshTimer',
+  'exe:main.js:updateCheckIntervalTimer',
+  'exe:speech.js:resumeTimer',
+  'web:web-ideas.js:ttsResumeTimer',
+]);
 function sitesIn(dir, prefix, sub, ext) {
   const out = [];
   for (const name of fs.readdirSync(dir).sort()) {
     if (!name.endsWith(ext) || name.endsWith('.min.js')) continue;
     const text = fs.readFileSync(path.join(dir, name), 'utf8');
+    let lineAt = 0;
     for (const line of text.split('\n')) {
+      const curAt = lineAt;
+      lineAt += line.length + 1;
       const t = line.trim();
       if (t.startsWith('//') || t.startsWith('*')) continue;
       const m = /(?:([A-Za-z_$][\w$]*)\s*(?:\/\*[^*]*\*\/\s*)?=\s*)?setInterval\s*\(/.exec(line);
       if (!m) continue;
-      if (/typeof setInterval/.test(line)) continue;
+      if (/typeof setInterval/.test(line) && !/=\s*setInterval\s*\(/.test(line)) continue; // П23IV234 остаток 23:09: создание в одной строке с проверкой типа видно
       const handle = m[1] || 'bare';
       if (handle !== 'bare') {
         const clearRe = new RegExp('clearInterval\\(\\s*(?:[\\w$.]+\\.)?' + handle + '\\s*\\)');
@@ -81,6 +94,22 @@ function sitesIn(dir, prefix, sub, ext) {
           clearRe.test(text),
           'интервал без парной остановки в том же файле: ' + name + ':' + handle,
         );
+      }
+      if (
+        handle !== 'bare' &&
+        !/\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*setInterval/.test(line)
+      ) {
+        const at = curAt;
+        const win =
+          text.slice(Math.max(0, at - 1200), at) + line.slice(0, line.indexOf('setInterval'));
+        const guarded =
+          new RegExp('clearInterval\\(\\s*(?:[\\w$.]+\\.)?' + handle + '\\s*\\)').test(win) ||
+          new RegExp('(?:if\\s*\\(|&&|\\|\\|)\\s*!?\\s*(?:[\\w$.]+\\.)?' + handle + '\\b').test(
+            win,
+          ) ||
+          /stop\w*\(\s*\)/.test(win) ||
+          GUARD_EXEMPT.has(prefix + ':' + name + ':' + handle);
+        assert.ok(guarded, 'интервал без охраны перед пересозданием: ' + name + ':' + handle);
       }
       out.push(prefix + ':' + (sub ? sub + '/' : '') + name + ':' + handle);
     }
@@ -109,4 +138,28 @@ test('П23IV234 все интервалы JS+HTML exe+web поименно с о
   assert.equal(check(sites), ALLOWED.length);
   assert.throws(() => check([...sites, 'exe:renderer/index.html:bare']), /новый интервал/);
   assert.throws(() => check(sites.slice(1)), /исчезли/);
+  // П23IV234 остаток 23:09: сгенерированные страницы seo/tanks поименно —
+  // ровно один интервал ручкой swTimer с парной остановкой на страницу.
+  let genPages = 0;
+  for (const sub of ['seo', 'tanks']) {
+    const dir = path.join(WEB, sub);
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir).sort()) {
+      if (!name.endsWith('.html')) continue;
+      const text = fs.readFileSync(path.join(dir, name), 'utf8');
+      const found = [...text.matchAll(/([A-Za-z_$][\w$]*)\s*=\s*setInterval\s*\(/g)];
+      assert.equal(
+        found.length,
+        1,
+        'страница ' + sub + '/' + name + ': интервалов ' + found.length,
+      );
+      assert.equal(found[0][1], 'swTimer', 'страница ' + sub + '/' + name + ': ручка не swTimer');
+      assert.ok(
+        /clearInterval\(\s*swTimer\s*\)/.test(text),
+        'страница ' + sub + '/' + name + ': нет остановки swTimer',
+      );
+      genPages++;
+    }
+  }
+  assert.ok(genPages >= 49, 'сгенерированных страниц меньше 49: ' + genPages);
 });

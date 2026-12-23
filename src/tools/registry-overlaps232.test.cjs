@@ -291,6 +291,35 @@ function parseIntraClassifications(doc) {
 
 const intraKey = (p) => `${p.left} <> ${p.right}`;
 
+// П23FM234 остаток 23:14: форма таблиц классификаций строгая —
+// лишняя ячейка или неканоническая запись пункта краснеет поименно,
+// а не пропускается молча мимо разбора.
+function checkClassificationForm(doc) {
+  for (const line of doc.split('\n')) {
+    const t = line.trim();
+    if (!t.startsWith('|')) continue;
+    const cells = t
+      .replace(/^\||\|$/g, '')
+      .split('|')
+      .map((c) => c.trim());
+    const inter = cells.length >= 2 && /^п\.\s*\d+$/.test(cells[1]);
+    const intra =
+      cells.length >= 2 && /^(SYS:|REQ:)/.test(cells[0]) && /^(SYS:|REQ:)/.test(cells[1]);
+    if (!inter && !intra) continue;
+    assert.equal(
+      cells.length,
+      4,
+      'форма таблицы классификаций: строка не из четырёх ячеек поименно: ' + t.slice(0, 80),
+    );
+    if (inter) {
+      assert.ok(
+        /^п\. \d+$/.test(cells[1]),
+        'форма таблицы классификаций: неканоническая запись пункта поименно: ' + cells[1],
+      );
+    }
+  }
+}
+
 function parseClassifications(doc) {
   const rows = [];
   for (const line of doc.split('\n')) {
@@ -431,6 +460,7 @@ function checkDoc(doc, titlesText) {
   const titlesHeader = titlesText.split(/^(?:SYS|REQ)\|/m)[0];
   checkTruncatedTitles(systemic, list, titlesHeader, doc);
   const close = closePairs(systemic, list);
+  checkClassificationForm(doc); // П23FM234 остаток 23:14
   const classified = parseClassifications(doc);
   const closeKeys = new Set(close.map(key));
   const classifiedKeys = new Set(classified.map(key));
