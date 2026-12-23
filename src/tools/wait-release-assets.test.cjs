@@ -191,3 +191,37 @@ test('waitForAssets: флаг не ослабляет обратное — beta 
   assert.equal(res.ok, false);
   assert.ok(res.message.includes('prerelease'), res.message);
 });
+
+// П23WA234 (QC 20:19): шапка обещала вызывающих, которых в дереве
+// приложения нет. Сторож: шапка называет workflow зеркала поименно,
+// а где workflow рядом есть — вызовы на месте поименно.
+test('П23WA234: вызывающие ожидания ассетов названы и на месте', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const header = fs.readFileSync(path.join(__dirname, 'wait-release-assets.js'), 'utf8');
+  assert.ok(header.includes('windows-smoke-test.yml'), 'шапка не называет smoke поименно');
+  assert.ok(header.includes('size-limit.yml'), 'шапка не называет size-limit поименно');
+  const candidates = [
+    path.join(__dirname, '..', '..', '.github', 'workflows'),
+    path.join(
+      __dirname,
+      '..',
+      '..',
+      '..',
+      'blitz-stats-release-2.2.4',
+      'releases-repo',
+      '.github',
+      'workflows',
+    ),
+  ];
+  const dir = candidates.find((d) => fs.existsSync(path.join(d, 'windows-smoke-test.yml')));
+  if (!dir) return;
+  const smoke = fs.readFileSync(path.join(dir, 'windows-smoke-test.yml'), 'utf8');
+  assert.ok(
+    smoke.includes('wait-release-assets.js') && smoke.includes('--allow-prerelease'),
+    'smoke не вызывает ожидание ассетов с флагом поименно',
+  );
+  const size = fs.readFileSync(path.join(dir, 'size-limit.yml'), 'utf8');
+  assert.ok(size.includes('wait-release-assets.js'), 'size-limit не вызывает ожидание поименно');
+  assert.ok(!size.includes('--allow-prerelease'), 'size-limit ослаблен флагом поименно');
+});
