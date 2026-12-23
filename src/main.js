@@ -162,12 +162,12 @@ function isTestMode() { try { return BLITZ_E2E_MODE || (!app.isPackaged && Objec
 function testOverride(name) { return app.isPackaged ? (name === 'BLITZ_TEST_WIDGET_EMPTY' ? WIDGET_EMPTY_HOOK : undefined) : process.env[name]; }
 function setTestOverride(name, value) { if (!app.isPackaged) process.env[name] = value; } /* DH1926D16-ZHM02 запись тестового env в packaged запрещена */
 function aiGatewayUrl() { return testOverride('BLITZ_TEST_AI_GATEWAY_URL') || AI_GATEWAY_URL; }
-// 2.2.6 (D-M1, Q02): было ли создано хоть одно окно — для диалога «Приложение не запустилось» (ставится в createMainWindow / createWidgetWindow; объявляется здесь, до обработчиков падений).
+
 let anyWindowCreated = false;
 let mainRecoveryAttempts = []; // 2.2.8 (А2 п.18): автоперезагрузки главного окна за окно
 let toastRecoveryAttempts = []; // П24BD-MM03: перезагрузки тоста за окно, с лимитом и задержкой
 let widgetSettingsRecoveryAttempts = []; /* ПDH0406D16-UQ05 */
-// 2.2.5: single-instance lock — (клик по значку на панели задач, второй запуск .exe) НЕ открывает вторую копию, а возвращает существующее окно. Без этого в режиме виджета клик по
+
 if (SectionA4.argvFlagBeforeDashDash(process.argv, '--unregister-protocol')) { // П25CI-PE08
   let removed = false;
   try { removed = protoArgs ? app.removeAsDefaultProtocolClient('blitz-stats', process.execPath, protoArgs) : app.removeAsDefaultProtocolClient('blitz-stats'); } catch (e) { noteSwallowedError(e); }
@@ -9582,7 +9582,7 @@ function replayView() {
   const feed = Array.isArray(store.replayFeed) ? store.replayFeed : [];
   // Статусы потока в подписи: fill/resume мутируют записи той же ленты, без этого кэш отдавал аналитику с устаревшим pending/unavailable.
   const streamSig = (() => { let p = 0; const u = {}; for (const r of feed) { if (!r || r.stream) continue; if (r.streamStatus === 'pending' || (r.streamStatus == null && r.streamPending === true)) p++; else if (r.streamStatus === 'unavailable') { const k = r.streamUnavailableReason || '?'; u[k] = (u[k] || 0) + 1; } } return p + '/' + JSON.stringify(u); })();
-  const sig = feed.length + '|' + (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session?.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career?.avgDamage) || 0) + '|' + ((store.career?.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + ((store.snapshots || []).at(-1)?.date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
+  const sig = (store.account?.account_id || '') + ':' + (store.account?.region || '') + '|' + feed.length + '|' + /* П23RV234 подпись кэша вида реплеев ключена владельцем */ (feed[0] ? (feed[0].arenaId || feed[0].ts || '') : '') + '|' + (store.session?.startedAt || '') + '|' + gameDayStr() + '|' + ((store.career?.avgDamage) || 0) + '|' + ((store.career?.xp) || 0) + '|' + (store.ocrEconomy || []).length + ':' + JSON.stringify((store.ocrEconomy || []).at(-1) || null) + '|' + (store.snapshots || []).length + ':' + ((store.snapshots || []).at(-1)?.date || '') + '|' + (store.topTanks || []).length + '|' + streamSig; // ПDH0846-BY01 содержание журнала/career.xp/snapshots в подписи
   if (replayViewCache && replayViewCache.feed === feed && replayViewCache.sig === sig) return replayViewCache.view;
   const ownFeed = TankFilter229.ownAccountFeed(feed, store.account ? store.account.account_id : null, store.account ? store.account.region : null); // П21REG пара: чужие реплеи не отравляют цифры владельца
   const economy = Pek228.economyModel({ replays: ownFeed, journal: (store.ocrEconomy || []).filter((e) => e && store.account && String(e.accountId) === String(store.account.account_id) && (!e.region || e.region === store.account.region)), /* П25CV-QO05 журнал только своего аккаунта */ sessionStartedAt: require('./strict-num230.js').strictIsoMs(store.session?.startedAt), /* QC1605-1222 */ today: gameDayStr(), gameDayFn: gameDayStr, snapshots: store.snapshots || [], career: store.career || null, weekFromDate: gameDayShift(gameDayStr(), -7) }); // ПЭК
