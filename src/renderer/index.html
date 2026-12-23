@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-dOuLgt4OX+eraohib4J208KYYvuYIQLt6ytVsc6H7v8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-BOi1BI5ezTBa94DTQ0mH1H0+AxzSASxpzNbtu0IPsh4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -11287,7 +11287,7 @@ function wClickDiag(kind, buttonId, reason) {
   } catch (e) { window.__wClickDiagErr = String((e && e.message) || e); }
 }
 async function wHeaderAction(id) {
-  if (id === 'wGear') { if (window.blitz.openWidgetSettings) window.blitz.openWidgetSettings().catch((e)=>noteSwallowedError(e)); return; }
+  if (id === 'wGear') { if (globalThis.WMenu232) WMenu232.settings(null); return; }
   if (id === 'wCycle') {
     const now = Date.now();
     if (now >= wCycleAt && now - wCycleAt < 200) return; // П27FY-WK06: будущая метка debounce после отката часов протухла, смена вида работает
@@ -11431,12 +11431,12 @@ function renderWidgetMenu() {
     <div class="w-menu-sep" role="separator"></div>
     <button id="wMenuSettings" role="menuitem"><span class="w-menu-check"></span>Настройки виджета</button>
     <button id="wMenuCopy" role="menuitem"><span class="w-menu-check"></span>Копировать статистику</button>
-    <button id="wMenuNextDisplay" role="menuitem"><span class="w-menu-check"></span>Перенести на следующий дисплей</button>
+    <button id="wMenuNextDisplay" role="menuitem"><span class="w-menu-check"></span>${S && S.settings && S.settings.widgetDisplayCount === 1 ? 'Перенести на следующий дисплей (один монитор)' : 'Перенести на следующий дисплей'}</button>
     <div class="w-menu-sep" role="separator"></div>
     <button id="wMenuReset" role="menuitem"><span class="w-menu-check"></span>Сбросить сессию…</button>
   </div>`;
   root.querySelectorAll('[data-wmenu-view]').forEach((b) => { b.addEventListener('click', async () => { const v = b.dataset.wmenuView; closeWidgetMenu(); const applied = await window.blitz.setWidgetView(v).catch((e) => { noteSwallowedError(e); return false; }); if (applied === false) { announceLive('Этот вид выключен в настройках виджета — вид не изменён.'); renderDirect(); return; } S.widgetView = v; renderDirect(); }); }); // П29RV29-RV01
-  const ms = document.getElementById('wMenuSettings'); if (ms) ms.addEventListener('click', () => { closeWidgetMenu(); if (window.blitz.openWidgetSettings) window.blitz.openWidgetSettings().catch((e)=>noteSwallowedError(e)); }); // П24Z-230: контекстное меню ведёт в настройки при любом виде/метриках
+  const ms = document.getElementById('wMenuSettings'); if (ms) ms.addEventListener('click', () => { if (globalThis.WMenu232) WMenu232.settings(ms); }); // П24Z-230 + отказ назван в пункте
   const cp = document.getElementById('wMenuCopy');
   if (cp) cp.addEventListener('click', async () => {
     const copyGen = wMenuGen; // CD-GZ03: закрытие только своего поколения меню
@@ -11446,12 +11446,9 @@ function renderWidgetMenu() {
     setTimeout(() => { if (copyGen === wMenuGen && wMenuOpen) closeWidgetMenu(); }, 900); // CD-GZ03
   });
   const nd = document.getElementById('wMenuNextDisplay');
-  if (nd) nd.addEventListener('click', async () => { closeWidgetMenu(); await window.blitz.moveWidgetNextDisplay(); });
+  if (nd) nd.addEventListener('click', () => { if (globalThis.WMenu232) WMenu232.nextDisplay(nd); });
   const rs = document.getElementById('wMenuReset');
-  if (rs) rs.addEventListener('click', async () => {
-    closeWidgetMenu();
-    try { const r=await window.blitz.resetSession(); if(!(r && r.ok)) updateMsg='Не удалось сбросить сессию: '+((r&&r.message)||'неизвестная ошибка'); } catch(e){ updateMsg='Не удалось сбросить сессию: '+((e&&e.message)||'ошибка'); } // DH1446D16-ZEH07
-  });
+  if (rs) rs.addEventListener('click', () => { if (globalThis.WMenu232) WMenu232.reset(rs); });
   const menu = document.getElementById('wMenu');
   if (menu) {
     menu.addEventListener('mouseenter', () => { if (wMenuTimer) { clearTimeout(wMenuTimer); wMenuTimer = null; } });
@@ -13281,4 +13278,4 @@ function runPremiumCommand(id){
   if(id==='search'){ var f=document.getElementById('inNickMain') || document.getElementById('inNick'); if(f){ f.focus(); f.scrollIntoView({block:'center'}); } return; }
 }
 
-</script><script src="cmdk-palette232.js"></script><script src="drop-import230.js"></script></body></html>
+</script><script src="widget-menu232.js"></script><script src="cmdk-palette232.js"></script><script src="drop-import230.js"></script></body></html>
