@@ -1,14 +1,8 @@
 'use strict';
-/*
- * a15-ota-perf-runtime230.cjs — волна A15 OTA/perf/runtime: локальная
- * часть ПОТ1+ПRUN5+ПRUN8 поверх pot1-measure230/desktop-budgets230/
- * har-compat230. ПОТ1: все соседние пары архива установщиков, перепись
- * asar, maximum по коду app-builder-lib, CDC stored-asar. ПRUN5:
- * fail-closed Windows-evidence (нет проб win32 = NOT_MEASURED).
- * ПRUN8: HAR replay через валидатор WG приложения, compat рекурсивно,
- * throttling на реальных payload. Остаток: пара 2.3.0 CI Windows и
- * замеры ПК владельца — NOT_MEASURED, не green.
- */
+/* a15-ota-perf-runtime230.cjs — волна A15 OTA/perf/runtime:
+ * пары архива установщиков, перепись asar, maximum, CDC,
+ * fail-closed Windows-evidence, HAR replay, compat, throttling.
+ * Windows-замеры без проб — NOT_MEASURED, не green. */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,6 +10,7 @@ const Pot1 = require('./pot1-measure230.cjs');
 const Budgets = require('./desktop-budgets230.cjs');
 const Har = require('./har-compat230.cjs');
 const Wg = require('../section-a4-core2.js');
+const { checkCurrentAsar } = require('./asar-current232.cjs');
 
 const SRC = path.join(__dirname, '..');
 const ARCHIVE = path.join(SRC, '..', '..', 'blitz-stats-archive-installers');
@@ -128,7 +123,7 @@ function readAsarHeader(asarPath) {
   }
 }
 
-function asarCensus(asarPath) {
+function asarCensus(asarPath, opts) {
   let header;
   try {
     header = readAsarHeader(asarPath);
@@ -160,9 +155,12 @@ function asarCensus(asarPath) {
     target: 'nsis',
     payloadExtensions: Object.keys(byExt),
   });
+  const current = checkCurrentAsar(asarPath, opts);
   return {
-    ok: files > 0,
-    problems: files > 0 ? [] : ['в asar нет файлов'],
+    ok: files > 0 && current.ok,
+    problems: [...current.problems, ...(files > 0 ? [] : ['в asar нет файлов'])],
+    asarVersion: current.asarVersion,
+    expectedVersion: current.expectedVersion,
     files,
     bytes,
     extensions: Object.keys(byExt).length,
@@ -202,11 +200,9 @@ function archiveJsCheck(srcRoot) {
   };
 }
 
-// ---------- ПОТ1: CDC stored-asar ----------
-// app-builder-lib режет stored-asar CDC-чанкером 4/8/16 KiB
-// (STORED_MEMBER_CHUNKER): границы ресинхронизируются после вставки,
-// сдвиг заголовка дельту не убивает. Фиксированные блоки (98-100%)
-// к этому режиму неприменимы — замер gear-hash CDC тех же параметров.
+// ---------- ПОТ1: CDC stored-asar (чанкер 4/8/16 KiB) ----------
+// Границы ресинхронизируются после вставки; фиксированные
+// блоки (98-100%) к этому режиму неприменимы.
 const CDC_PARAMS = Object.freeze({ min: 4096, avg: 8192, max: 16384 });
 const GEAR = (() => {
   const table = new Uint32Array(256);
@@ -267,7 +263,10 @@ function cdcDelta(oldBuf, newBuf, params) {
 }
 
 // Замер на текущем asar: правка байта и вставка 32 байт в начало.
-function cdcAsarMeasure(asarPath) {
+function cdcAsarMeasure(asarPath, opts) {
+  const current = checkCurrentAsar(asarPath, opts);
+  if (!current.ok)
+    return { ok: false, problems: current.problems, asarVersion: current.asarVersion };
   let buf;
   try {
     buf = fs.readFileSync(asarPath);
@@ -460,7 +459,6 @@ function compatRecursive(roots) {
   return { ok: problems.length === 0, problems, rows, floor: Har.COMPAT_FLOOR };
 }
 
-// Throttling на реальных размерах: бандл веба и WG-ответ фикстуры.
 function throttlingRealPayloads() {
   const payloads = [];
   const bundle = path.join(WEB, 'web-blitz.min.js');
@@ -475,8 +473,7 @@ function throttlingRealPayloads() {
     id: 'wg-tanks-stats',
     bytes: Buffer.byteLength(JSON.stringify(Wg.WG_FIXTURES.tanksStats)),
   });
-  // Бюджет модели: даже slow-3g обязан отдать WG-ответ за 10 с,
-  // бандл веба — за 30 с (первая загрузка, дальше кэш).
+  // Бюджет: slow-3g — WG-ответ за 10 с, бандл веба за 30 с.
   const wgMatrix = Har.throttlingMatrix(payloads.slice(1), 10000);
   const bundleMatrix = Har.throttlingMatrix(payloads.slice(0, 1), 30000);
   return {
@@ -520,6 +517,8 @@ async function proof() {
         problems: pairs.problems,
       },
       asarCensus: {
+        asarVersion: census.asarVersion,
+        expectedVersion: census.expectedVersion,
         files: census.files,
         bytes: census.bytes,
         extensions: census.extensions,
@@ -584,6 +583,7 @@ module.exports = {
   measureArchivePairs,
   readAsarHeader,
   asarCensus,
+  checkCurrentAsar,
   archiveJsCheck,
   CDC_PARAMS,
   cdcChunks,
