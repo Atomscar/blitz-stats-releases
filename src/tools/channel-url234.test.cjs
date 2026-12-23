@@ -17,7 +17,7 @@ const WEB =
 const CHANNEL = 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main';
 const norm = (u) =>
   String(u)
-    .replace(/\/snapshots\/?$/, '')
+    .replace(/\/(latest\.yml|snapshots(\/.*)?)$/, '')
     .replace(/\/$/, '');
 function grab(file, re, label) {
   const text = fs.readFileSync(file, 'utf8');
@@ -57,6 +57,35 @@ function copies() {
       'web server-snapshots BASE_URL',
       grab(path.join(WEB, 'server-snapshots.js'), /BASE_URL = '([^']+)'/, 'web server-snapshots'),
     ],
+    // П23CH234 остаток (QC 19:34): три функциональные копии вне
+    // списка — функция загрузки, скрипт синхронизации редиректа и
+    // адрес снимка воркера. Документационные копии (README, RUNBOOK,
+    // health.html, docs/stream8) поименно исключены: адрес там текст
+    // для читателя, не исполняемый путь.
+    [
+      'web functions/api/download.js',
+      grab(
+        path.join(WEB, 'functions', 'api', 'download.js'),
+        /'(https:\/\/raw\.githubusercontent\.com[^']+)'/,
+        'web download function',
+      ),
+    ],
+    [
+      'web tools/sync-download-redirect.sh CHANNEL',
+      grab(
+        path.join(WEB, 'tools', 'sync-download-redirect.sh'),
+        /CHANNEL='([^']+)'/,
+        'web sync-download-redirect',
+      ),
+    ],
+    [
+      'web workers/api-worker.js snapshot',
+      grab(
+        path.join(WEB, 'workers', 'api-worker.js'),
+        /'(https:\/\/raw\.githubusercontent\.com[^']+)'/,
+        'web api-worker snapshot',
+      ),
+    ],
   ];
 }
 function checkCopies(list) {
@@ -67,10 +96,14 @@ function checkCopies(list) {
 
 test('П23CH234 все копии адреса канала равны поименно (exe+web)', (t) => {
   if (!fs.existsSync(WEB)) return t.skip('второе дерево не найдено рядом (blitz-stats-web)');
-  assert.equal(checkCopies(copies()), 8);
+  assert.equal(checkCopies(copies()), 11);
   // Seeded: подсаженное изменение одной копии краснит поименно.
   const seeded = copies().map(([l, u], i) => [l, i === 1 ? u + '/other-branch' : u]);
   assert.throws(() => checkCopies(seeded), /publish\.url/);
+  for (const idx of [8, 9, 10]) {
+    const mutated = copies().map(([l, u], i) => [l, i === idx ? u + '/other-branch' : u]);
+    assert.throws(() => checkCopies(mutated), new RegExp(copies()[idx][0].split(' ')[1]));
+  }
   // Шаблон pack-asar — только точный адрес канала, не любой путь.
   const pack = fs.readFileSync(path.join(SRC, 'tools', 'pack-asar.js'), 'utf8');
   assert.ok(

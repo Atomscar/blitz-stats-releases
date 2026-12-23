@@ -772,6 +772,11 @@ test('причины «неприменимо» поименно у всех с�
     /без вида/,
   );
   const naLine = titles.split('\n').find((l) => l.startsWith('NA|REQ|173|'));
+  // П23FM234 пробы (QC 19:29): лишняя ячейка формы NA краснеет.
+  assert.throws(
+    () => checkNaReasons(titles.replace(naLine, naLine + '|лишняя')),
+    /строка NA с лишней ячейкой/,
+  );
   assert.throws(
     () => checkNaReasons(titles.replace(naLine, 'NA|REQ|173|запрещено:')),
     /без поименного содержания/,
@@ -880,6 +885,16 @@ test('каждая строка «полностью» имеет поименн
     /без вида/,
   );
   const fullLine = titles.split('\n').find((l) => l.startsWith('FULL|REQ|1|'));
+  // П23FM234 пробы (QC 19:29): лишняя ячейка FULL и шаблон остатка
+  // в доказательстве краснеют поименно.
+  assert.throws(
+    () => checkFullProof(titles.replace(fullLine, fullLine + '|лишняя')),
+    /строка FULL с лишней ячейкой/,
+  );
+  assert.throws(
+    () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|' + PHASE31_PART)),
+    /шаблон остатка в доказательстве/,
+  );
   assert.throws(
     () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|тест:')),
     /без поименного содержания/,
@@ -958,5 +973,18 @@ test('каждая строка «частично» имеет поименны
   assert.throws(
     () => checkPartRemainder(titles + '\nPART|REQ|9999|фаза-31: остаток без строки'),
     /остаток без строки/,
+  );
+  // П23FM234 пробы (QC 19:29): лишняя ячейка PART и шаблон
+  // доказательства в остатке краснеют поименно.
+  assert.throws(
+    () => checkPartRemainder(titles.replace(firstPart, firstPart + '|лишняя')),
+    /строка PART с лишней ячейкой/,
+  );
+  assert.throws(
+    () =>
+      checkPartRemainder(
+        titles.replace(firstPart, firstPart.split('|').slice(0, 3).join('|') + '|' + PHASE31_FULL),
+      ),
+    /шаблон доказательства в остатке/,
   );
 });

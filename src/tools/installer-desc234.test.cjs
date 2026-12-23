@@ -27,6 +27,12 @@ function check(text, label) {
   }
   for (const hard of HARD)
     assert.ok(!text.includes(hard), label + ': жёсткое описание мимо таблицы: ' + hard);
+  // Сборка 2.3.4 (23 Dec 2026): английское MsgProtocolDesc ссылалось
+  // само на себя — makensis падает «LangString is recursive», а тест
+  // был зелёным. Значение LangString не несёт $(...) вовсе.
+  for (const line of text.split('\n'))
+    if (line.startsWith('LangString '))
+      assert.ok(!line.includes('$('), label + ': рекурсивный LangString: ' + line);
 }
 
 test('П23FD234: описания типов/приложения/протокола через таблицу языков', () => {
@@ -48,5 +54,16 @@ test('П23FD234: описания типов/приложения/протоко
     () =>
       check(text.replace('LangString MsgReplayDesc ${LANG_ENGLISH}', 'LangString MsgX'), 'seeded'),
     /MsgReplayDesc/,
+  );
+  assert.throws(
+    () =>
+      check(
+        text.replace(
+          'LangString MsgProtocolDesc ${LANG_ENGLISH} "URL:Blitz Stats protocol"',
+          'LangString MsgProtocolDesc ${LANG_ENGLISH} "$(MsgProtocolDesc)"',
+        ),
+        'seeded',
+      ),
+    /рекурсивный LangString/,
   );
 });
