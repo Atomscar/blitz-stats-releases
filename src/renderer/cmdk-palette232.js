@@ -71,27 +71,31 @@ function initPremiumPalette() {
     cmdkApplyLang234();
     items = PremiumLook.filterCommands(inp.value, !!(S && S.account), cmdkLang234());
     if (sel >= items.length) sel = Math.max(0, items.length - 1);
-    list.innerHTML =
-      items
-        .map(function (c, i) {
-          return (
-            '<div class="cmdk-item' +
-            (i === sel ? ' sel' : '') +
-            '" role="option" tabindex="-1" id="cmdkOpt-' +
-            i +
-            '" aria-selected="' +
-            (i === sel) +
-            '" data-cmd="' +
-            escHtml(c.id) +
-            '">' +
-            escHtml(c.title) +
-            '<span class="hint">' +
-            escHtml(c.hint) +
-            '</span></div>'
-          );
-        })
-        .join('') ||
-      '<div class="hint" aria-hidden="true">' + escHtml(CMDK_STR234[cmdkLang234()].none) + '</div>'; // П28OG28-OG07: статус не внутри listbox, объявляет liveRoot ниже
+    // П23CM234 список строится DOM-узлами, не innerHTML: semgrep
+    // класс innerhtml не растёт, текст команд — textContent.
+    list.replaceChildren();
+    if (!items.length) {
+      var noneEl = document.createElement('div');
+      noneEl.className = 'hint';
+      noneEl.setAttribute('aria-hidden', 'true');
+      noneEl.textContent = CMDK_STR234[cmdkLang234()].none;
+      list.appendChild(noneEl);
+    }
+    items.forEach(function (c, i) {
+      var row = document.createElement('div');
+      row.className = 'cmdk-item' + (i === sel ? ' sel' : '');
+      row.setAttribute('role', 'option');
+      row.setAttribute('tabindex', '-1');
+      row.id = 'cmdkOpt-' + i;
+      row.setAttribute('aria-selected', String(i === sel));
+      row.setAttribute('data-cmd', c.id);
+      row.appendChild(document.createTextNode(c.title));
+      var hint = document.createElement('span');
+      hint.className = 'hint';
+      hint.textContent = c.hint;
+      row.appendChild(hint);
+      list.appendChild(row);
+    });
     inp.setAttribute('aria-expanded', items.length ? 'true' : 'false'); // П28OG28-OG07: пустой список не обещает варианты
     if (items.length) inp.setAttribute('aria-activedescendant', 'cmdkOpt-' + sel);
     else {

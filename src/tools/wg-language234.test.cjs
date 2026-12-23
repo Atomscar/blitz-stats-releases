@@ -86,7 +86,8 @@ test('exe wgLanguage: uk интерфейса не уходит в API, ru/en с
   }
 });
 
-test('web wgApiLanguage: uk интерфейса не уходит в API, ru/en сохраняются', () => {
+test('web wgApiLanguage: uk интерфейса не уходит в API, ru/en сохраняются', (t) => {
+  if (!WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web)');
   const src = read(WEB, 'web-blitz.js');
   const uiFn = extractFunction(src, 'wgLanguage');
   const apiFn = extractFunction(src, 'wgApiLanguage');
@@ -111,7 +112,8 @@ test('web wgApiLanguage: uk интерфейса не уходит в API, ru/en
   }
 });
 
-test('все пути language= в exe и web поименно безопасны', () => {
+test('все пути language= в exe и web поименно безопасны', (t) => {
+  if (!WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web)');
   const sites = [
     ...languageSites(EXE, 'main.js'),
     ...languageSites(WEB, 'web-blitz.js'),
@@ -146,7 +148,8 @@ test('seeded недопустимый язык краснеет поименно
   );
 });
 
-test('INVALID_LANGUAGE честно называет язык запроса, а не ключ и не интернет', () => {
+test('INVALID_LANGUAGE честно называет язык запроса, а не ключ и не интернет', (t) => {
+  if (!WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web)');
   const exeCore = require(path.join(EXE, 'main-core230.js'));
   const msg = exeCore.wgApiErrorMessage(
     { error: { message: 'INVALID_LANGUAGE', code: 407, field: 'language' } },
@@ -168,7 +171,8 @@ test('INVALID_LANGUAGE честно называет язык запроса, а
   assert.match(web, /INVALID_LANGUAGE[\s\S]{0,300}язык запроса/);
 });
 
-test('сохранение ключа: проверка допустимым языком не блокирует запись', () => {
+test('сохранение ключа: проверка допустимым языком не блокирует запись', (t) => {
+  if (!WEB) return t.skip('второе дерево не найдено рядом (blitz-stats-web)');
   // Проверка ключа в exe и web идёт тем же wgLanguage/wgApiLanguage.
   const main = read(EXE, 'main.js');
   assert.match(

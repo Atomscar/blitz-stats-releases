@@ -53,7 +53,7 @@ test('ПDIFFA2: LangDLL список, cancel, реестр, un.onInit, стра�
 test('ПDIFFA4/A5/A6/A9/A10 + MAXC6 NSIS', () => {
   assert.match(
     installer,
-    /SetShellVarContext current[\s\S]{0,600}\$\{If\} \$DesktopShortcut == 1\s*\n\s*\$\{OrIf\} \$PrevDesktopShortcut == 1\s*\n\s*Delete "\$DESKTOP/,
+    /SetShellVarContext current[\s\S]{0,600}\$\{If\} \$PrevDesktopShortcutUser == 1\s*\n\s*Delete \"\$DESKTOP/,
   ); // П25CH-OY02+П23SC232 per-user при замене all-users или явном отказе
   assert.match(installer, /GetOptions\} \$R0 "\/D=" \$R1/);
   assert.match(installer, /\$CmdInstDirExplicit == 1[\s\S]*StrCpy \$INSTDIR \$CmdInstDir/);
@@ -167,4 +167,28 @@ test('П23LG234 диалог языка пропускается при живо
   assert.throws(() => check(installer.replace('Goto langdll_skip', 'Nop')), /пропуска диалога/);
   // Портативная версия диалога языка не показывает вовсе.
   assert.ok(!portable.includes('LangDLL::LangDialog'), 'portable без LangDialog');
+});
+
+test('П23SC234 владение ярлыком по цели, ручной ярлык не уничтожается (QC 16:44)', () => {
+  const check = (text) => {
+    assert.match(text, /StrCpy \$ShortcutTargetOk 1/, 'проба цели ставит владение');
+    assert.match(text, /\$ForeignDesktopAll != 1/, 'чужой all-users ярлык не перезаписывается');
+    assert.match(text, /\$ForeignStartAll != 1/, 'чужой ярлык Пуск не перезаписывается');
+    assert.match(
+      text,
+      /\$\{If\} \$PrevDesktopShortcutUser == 1\s*\n\s*Delete "\$DESKTOP/,
+      'per-user удаляется только свой по цели',
+    );
+    assert.ok(
+      !/IfFileExists "\$DESKTOP\\\$\{APPNAME\}\.lnk" 0 \+2\s*\n\s*StrCpy \$PrevDesktopShortcut 1/.test(
+        text,
+      ),
+      'владение по одному имени файла запрещено',
+    );
+  };
+  check(installer);
+  assert.throws(
+    () => check(installer.replaceAll('$ForeignDesktopAll != 1', '$ForeignDesktopAll == 1')),
+    /чужой all-users/,
+  );
 });

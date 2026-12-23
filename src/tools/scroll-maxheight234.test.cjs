@@ -79,8 +79,9 @@ function scanDir(dir, recursive) {
   return { bad, total };
 }
 
-test('П23SC234 каждый вертикально прокручиваемый контейнер ограничен по высоте (exe+web)', () => {
+test('П23SC234 каждый вертикально прокручиваемый контейнер ограничен по высоте (exe+web)', (t) => {
   const exe = scanDir(path.join(SRC, 'renderer'), true);
+  if (!fs.existsSync(WEB)) return t.skip('второе дерево не найдено рядом (blitz-stats-web)');
   const web = scanDir(WEB, false);
   assert.ok(exe.total + web.total >= 40, 'проход нашёл объявления прокрутки поименно');
   assert.deepEqual([...exe.bad, ...web.bad], [], 'контейнеры без ограничения высоты');

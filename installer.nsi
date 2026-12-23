@@ -1830,6 +1830,12 @@ Var AppPathsOwnsZHH ; DH1914D16-ZHH04 владение App Paths отдельн�
 Var ProtocolOwnsZHH ; DH1914D16-ZHH04 владение HKLM-протоколом отдельно
 Var PrevAppPath
 Var PrevDesktopShortcut
+Var PrevDesktopShortcutAll
+Var PrevDesktopShortcutUser
+Var ForeignDesktopAll
+Var ForeignDesktopUser
+Var ForeignStartAll
+Var ShortcutTargetOk
 Var PrevStartShortcut
 Var PrevStartShortcutArgs
 Var PrevStartShortcutPerUser
@@ -1981,6 +1987,7 @@ Function ReadShortcutArgs
   ; $$ в обоих выражениях тогда остался вопреки комментарию);
   ; границы токенов (?<!\S) и (?!\S) у обоих выражений.
   StrCpy $R8 ""
+  StrCpy $ShortcutTargetOk 0 ; П23SC234 цель ярлыка своя только при exit 0 пробы
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_LNK_PATH", w "$R9")'
   System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_INSTDIR", w "$INSTDIR")'
   ClearErrors
@@ -2026,6 +2033,8 @@ Function ReadShortcutArgs
   Delete "$PLUGINSDIR\blitz-shortcut-probe.ps1"
   ${If} $0 != 0
     StrCpy $R8 ""
+  ${Else}
+    StrCpy $ShortcutTargetOk 1
   ${EndIf}
   ; Хвостовой CRLF вывода PowerShell — не часть аргументов.
   rsa_trim_loop:
@@ -2863,12 +2872,25 @@ Function .onInit
   ; ручная переустановка — выбор пользователя со страницы. Секция Install
   ; выбор больше не затирает прежним значением.
   StrCpy $PrevDesktopShortcut 0
+  ; П23SC234 владение ярлыком — по цели, не по имени: ручной ярлык
+  ; на переносную копию прежним не считается и галочку не предвыбирает.
   SetShellVarContext all
-  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
-    StrCpy $PrevDesktopShortcut 1
+  ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+    StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
+    Call ReadShortcutArgs
+    ${If} $ShortcutTargetOk == 1
+      StrCpy $PrevDesktopShortcut 1
+    ${EndIf}
+  ${EndIf}
   SetShellVarContext current
-  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
-    StrCpy $PrevDesktopShortcut 1
+  ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+    StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
+    Call ReadShortcutArgs
+    ${If} $ShortcutTargetOk == 1
+      StrCpy $PrevDesktopShortcut 1
+    ${EndIf}
+  ${EndIf}
+  SetShellVarContext all
   ReadRegStr $9 HKLM "${UNINST_KEY}" "DisplayVersion"
   ${If} $9 == ""
     ReadRegStr $9 HKCU "${UNINST_KEY}" "DisplayVersion"
@@ -4199,64 +4221,69 @@ Section "Install"
     StrCpy $PrevAppPathDir ""
   ${EndIf}
   StrCpy $PrevDesktopShortcut 0
-  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
-    StrCpy $PrevDesktopShortcut 1
-  ; П25CH-OY02: ярлык мог быть только per-user (2.2.7/2.2.8 или
-  ; ручной) — снимок смотрит оба рабочих стола, иначе обновление
-  ; теряло ярлык, который пользователь не убирал.
+  StrCpy $PrevDesktopShortcutAll 0
+  StrCpy $PrevDesktopShortcutUser 0
+  StrCpy $ForeignDesktopAll 0
+  StrCpy $ForeignDesktopUser 0
+  StrCpy $ForeignStartAll 0
+  StrCpy $PrevDesktopShortcutArgs ""
+  ; П23SC234 снимок владения по цели ярлыка (та же проба, что
+  ; аргументы): чужая цель — ручной ярлык, не удаляется и не
+  ; перецеливается; своя цель на любом рабочем столе — прежний.
+  ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+    StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
+    Call ReadShortcutArgs
+    ${If} $ShortcutTargetOk == 1
+      StrCpy $PrevDesktopShortcut 1
+      StrCpy $PrevDesktopShortcutAll 1
+      StrCpy $PrevDesktopShortcutArgs $R8
+    ${Else}
+      StrCpy $ForeignDesktopAll 1
+    ${EndIf}
+  ${EndIf}
   SetShellVarContext current
-  IfFileExists "$DESKTOP\${APPNAME}.lnk" 0 +2
-    StrCpy $PrevDesktopShortcut 1
+  ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
+    StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
+    Call ReadShortcutArgs
+    ${If} $ShortcutTargetOk == 1
+      StrCpy $PrevDesktopShortcut 1
+      StrCpy $PrevDesktopShortcutUser 1
+      ${If} $PrevDesktopShortcutArgs == ""
+        StrCpy $PrevDesktopShortcutArgs $R8
+      ${EndIf}
+    ${Else}
+      StrCpy $ForeignDesktopUser 1
+    ${EndIf}
+  ${EndIf}
   SetShellVarContext all
   StrCpy $PrevStartShortcut 0
   StrCpy $PrevStartShortcutPerUser 0
   StrCpy $PrevStartShortcutArgs ""
-  StrCpy $PrevDesktopShortcutArgs ""
-  IfFileExists "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" 0 +2
-    StrCpy $PrevStartShortcut 1
-  ; П28LE28-LE04: ярлык «Пуск» мог быть только per-user — снимок
-  ; смотрит оба меню, как рабочий стол выше.
-  SetShellVarContext current
-  IfFileExists "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" 0 +3
-    StrCpy $PrevStartShortcut 1
-    StrCpy $PrevStartShortcutPerUser 1
-  SetShellVarContext all
-  ; П26EF-UJ06 + П28JM-ZW05: аргументы обоих ярлыков сохраняются до
-  ; пересоздания (рабочий стол — all-users, иначе per-user копия).
-  ${If} $PrevDesktopShortcut == 1
-    SetShellVarContext all
-    ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
-      StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
-      Call ReadShortcutArgs
-      StrCpy $PrevDesktopShortcutArgs $R8
-    ${EndIf}
-    ${If} $PrevDesktopShortcutArgs == ""
-      SetShellVarContext current
-      ${If} ${FileExists} "$DESKTOP\${APPNAME}.lnk"
-        StrCpy $R9 "$DESKTOP\${APPNAME}.lnk"
-        Call ReadShortcutArgs
-        StrCpy $PrevDesktopShortcutArgs $R8
-      ${EndIf}
-    ${EndIf}
-    SetShellVarContext all
-  ${EndIf}
-  ${If} $PrevStartShortcut == 1
-    SetShellVarContext all
-    ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
-      StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
-      Call ReadShortcutArgs
+  ; П23SC234 «Пуск» тоже по цели: чужая цель all-users не
+  ; перезаписывается, per-user своя копия снимается с аргументами.
+  ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+    StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+    Call ReadShortcutArgs
+    ${If} $ShortcutTargetOk == 1
+      StrCpy $PrevStartShortcut 1
       StrCpy $PrevStartShortcutArgs $R8
+    ${Else}
+      StrCpy $ForeignStartAll 1
     ${EndIf}
-    ${If} $PrevStartShortcutArgs == ""
-      SetShellVarContext current
-      ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
-        StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
-        Call ReadShortcutArgs
+  ${EndIf}
+  SetShellVarContext current
+  ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+    StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+    Call ReadShortcutArgs
+    ${If} $ShortcutTargetOk == 1
+      StrCpy $PrevStartShortcut 1
+      StrCpy $PrevStartShortcutPerUser 1
+      ${If} $PrevStartShortcutArgs == ""
         StrCpy $PrevStartShortcutArgs $R8
       ${EndIf}
     ${EndIf}
-    SetShellVarContext all
   ${EndIf}
+  SetShellVarContext all
   ; П28LE28-LE01: папка прежней версии для перезапуска при OTA-отказе:
   ; зарегистрированная, иначе INSTDIR с нашим маркером и exe.
   StrCpy $PrevRelaunchDir $PrevInstallLocation
@@ -4832,26 +4859,32 @@ Section "Install"
   ; IfErrors; успех не объявляется без Uninstall.exe/маркера/ярлыков/
   ; реестра, ошибка откатывает папку из backup.
   CreateDirectory "$SMPROGRAMS\${APPNAME}"
-  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  ${If} $ForeignStartAll != 1
+    Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  ${EndIf}
   Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6: известные имена, не wildcard
   Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
 Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
   ; П26EF-UJ06: all-users ярлык сносится только если он был нашим
   ; прежним; ручной ярлык при прежнем отсутствии не трогаем.
-  ${If} $PrevDesktopShortcut == 1
+  ${If} $PrevDesktopShortcutAll == 1
     Delete "$DESKTOP\${APPNAME}.lnk"
   ${EndIf}
   ; DH1629-KM12: ярлык рабочего стола — по выбору первой установки,
-  ; обновление уважает прежнее отсутствие.
+  ; обновление уважает прежнее отсутствие. П23SC234 чужой ручной
+  ; ярлык all-users не перезаписывается.
   ${If} $DesktopShortcut == 1
+  ${AndIf} $ForeignDesktopAll != 1
     ClearErrors
     CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\icon.ico" 0
     IfErrors install_failed_rollback
   ${EndIf}
-  ClearErrors
-  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0 ; П26EF-UJ06 аргументы сохранены
-  IfErrors install_failed_rollback
+  ${If} $ForeignStartAll != 1
+    ClearErrors
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0 ; П26EF-UJ06 аргументы сохранены
+    IfErrors install_failed_rollback
+  ${EndIf}
   ClearErrors
   CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
   IfErrors install_failed_rollback
@@ -4867,8 +4900,7 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ; иначе личная копия оставалась и следующее тихое обновление
   ; возвращало ярлык вопреки отказу. Ярлык, появившийся после
   ; снимка при прежнем отсутствии, не трогаем.
-  ${If} $DesktopShortcut == 1
-  ${OrIf} $PrevDesktopShortcut == 1
+  ${If} $PrevDesktopShortcutUser == 1
     Delete "$DESKTOP\${APPNAME}.lnk"
   ${EndIf}
   ; П28LE28-LE04: per-user «Пуск» удаляется только когда его

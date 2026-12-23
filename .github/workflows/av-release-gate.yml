@@ -201,9 +201,10 @@ jobs:
           MICROSOFT_RESULT_SETUP: ${{ inputs.microsoft_result_setup }}
           MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}
           DEFENDER_SKIP_REASON: ${{ inputs.defender_skip_reason }}
+          GATE_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" "${{ inputs.version }}" # П23MS234 версия для сверки известных ID прошлых версий
+          node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" "${GATE_VERSION}" # П23MS234 версия для сверки известных ID прошлых версий
           # 02:37 CET: пропуск Defender валидируется по allowlist до
           # сканов, а не только в итоговом evidence.
           if [ -n "${DEFENDER_SKIP_REASON:-}" ] && [ "${DEFENDER_SKIP_REASON}" != "scan" ]; then
