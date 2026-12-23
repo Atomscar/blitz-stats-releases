@@ -2773,9 +2773,10 @@ function currentAccountIdentity() {
       : null;
   return { id, region: ['eu', 'na', 'asia'].includes(region) ? region : null, key: (id || '') + ':' + (region || '') };
 }
-// П23SNAP234: смена аккаунта гасит reused snapshots и 5-минутный троттл диагностики — вердикт прежнего аккаунта не показывается новому, проверка снимков идёт заново для выбранной пары id+регион.
+// П23SNAP234: смена аккаунта гасит reused snapshots и троттл диагностики.
 function diagAccountChanged() {
   try {
+    if (typeof aiExact !== 'undefined' && aiExact && aiExact.clear) aiExact.clear(); // П23AI234 кэш советов прежнего аккаунта гаснет при смене/выходе/очистке
     if (diagRuntime.healthLastRunById) delete diagRuntime.healthLastRunById.snapshots;
     diagRuntime.lastRunAtMs = 0;
     scheduleDiagRerun();

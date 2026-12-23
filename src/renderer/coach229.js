@@ -164,6 +164,15 @@
             globalThis.__blitzNoteSwallowed(e);
         }
       },
+      // П23AI234 (QC 19:49): ручка очистки — смена аккаунта, выход и
+      // полная очистка гасят тексты прежнего аккаунта поименно.
+      clear() {
+        try {
+          cache.clear();
+        } catch (e) {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
+        }
+      },
       getRaw(key) {
         try {
           const hit = cache.get(

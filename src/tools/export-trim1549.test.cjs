@@ -9,6 +9,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
@@ -65,8 +66,14 @@ function checkMutant(mutate, label) {
   const src = fs.readFileSync(P1_PATH, 'utf8');
   const mutated = mutate(src);
   assert.notEqual(mutated, src, `мутация «${label}» не применилась`);
-  const mutantPath = path.join(RENDERER, `.mutant-export-trim1549-${process.pid}.js`);
-  fs.writeFileSync(mutantPath, mutated);
+  // Мутант в tmp, не в renderer: параллельный pack5b сканирует дерево
+  // и гонка с появлением/исчезновением файла краснила unit в CI.
+  // Относительные require переписаны на абсолютные поименно.
+  const mutantPath = path.join(os.tmpdir(), `.mutant-export-trim1549-${process.pid}.js`);
+  fs.writeFileSync(
+    mutantPath,
+    mutated.replaceAll("require('./", "require('" + RENDERER.split(path.sep).join('/') + '/'),
+  );
   try {
     assert.throws(
       () => check(require(mutantPath)),
