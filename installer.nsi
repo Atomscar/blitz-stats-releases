@@ -1823,6 +1823,8 @@ Var PrevUninstallString
 Var PrevDisplayIcon
 Var PrevEstimatedSize
 Var PrevInstallDate
+Var PrevUrlInfoAbout ; П23RB234 снимок ссылок для отката переезда
+Var PrevHelpLink
 Var ArpKeyLocationZHH ; DH1914D16-ZHH02 InstallLocation проверяемого ключа ARP
 Var AssocReplayOwnsZHH ; DH1914D16-ZHH04 владение ассоциацией .wotbreplay отдельно
 Var AssocLicenseOwnsZHH ; DH1914D16-ZHH04 владение ассоциацией .blitz-license отдельно
@@ -3521,7 +3523,11 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
   ${If} $PrevInstallLocation != ""
   ${AndIf} $PrevInstallLocation != $INSTDIR
   ${AndIf} ${FileExists} "$PrevInstallLocation\${APPNAME}.exe"
-    WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+    ${If} $PrevDisplayVersion != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+    ${Else}
+      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME}"
+    ${EndIf}
     ; DH2146D16-ZJF01: UninstallString/DisplayIcon пересобираются из
     ; проверенной папки прежней копии, дословно из реестра (тем более
     ; HKCU) в HKLM не копируются.
@@ -3529,8 +3535,22 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$PrevInstallLocation\Uninstall.exe$\" /S"
     WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$PrevInstallLocation"
     WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$PrevInstallLocation\icon.ico"
-    WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
+    ${If} $PrevDisplayVersion != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
+    ${Else}
+      DeleteRegValue HKLM "${UNINST_KEY}" "DisplayVersion" ; П23RB234 пустой снимок — новая версия не остаётся
+    ${EndIf}
     WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
+    ${If} $PrevUrlInfoAbout != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "$PrevUrlInfoAbout"
+    ${Else}
+      DeleteRegValue HKLM "${UNINST_KEY}" "URLInfoAbout"
+    ${EndIf}
+    ${If} $PrevHelpLink != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "HelpLink" "$PrevHelpLink"
+    ${Else}
+      DeleteRegValue HKLM "${UNINST_KEY}" "HelpLink"
+    ${EndIf}
     WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
     WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
     ${If} $PrevInstallDate != ""
@@ -3616,6 +3636,9 @@ Function RollbackSwap
     ${If} $PrevDisplayVersion != ""
       WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
       WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+    ${Else}
+      DeleteRegValue HKLM "${UNINST_KEY}" "DisplayVersion" ; П23RB234
+      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME}"
     ${EndIf}
     ${If} $PrevInstallDate != ""
       WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate" ; П23BP234 QC15:14 откат поверх той же папки возвращает прежнюю дату
@@ -4187,6 +4210,23 @@ Section "Install"
     SetRegView 32
   ${EndIf}
   ; HY05: snapshot Run/протокола до перезаписи в секции.
+  ReadRegStr $PrevUrlInfoAbout HKLM "${UNINST_KEY}" "URLInfoAbout"
+  ReadRegStr $PrevHelpLink HKLM "${UNINST_KEY}" "HelpLink"
+  ; П23RB234: пустой снимок версии из реестра дополняется маркером
+  ; прежней папки — откат не заявит новую версию поверх прежних файлов.
+  ${If} $PrevDisplayVersion == ""
+  ${AndIf} ${FileExists} "$INSTDIR\.blitz-stats-install"
+    ClearErrors
+    FileOpen $3 "$INSTDIR\.blitz-stats-install" r
+    ${IfNot} ${Errors}
+      FileRead $3 $4
+      FileClose $3
+      StrCpy $5 $4 12
+      ${If} $5 == "Blitz Stats "
+        StrCpy $PrevDisplayVersion $4 "" 12
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   ReadRegStr $PrevRunElectron HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.${APPNAME}"
   ReadRegStr $PrevRunApp HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APPNAME}"
   ReadRegStr $PrevProtocolCmd HKCU "Software\Classes\blitz-stats\shell\open\command" ""

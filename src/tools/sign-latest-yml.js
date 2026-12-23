@@ -241,6 +241,7 @@ const data = fs.readFileSync(latestYmlPath);
     'path',
     'sha512',
     'releaseDate',
+    'releaseNotes', // П23RN234 заметки канала подписываются вместе с манифестом
   ]);
   const allowedFile = new Set(['url', 'sha512', 'size', 'blockMapSize']);
   // Ф57-K: archived-заглушка не-Windows канала (latest-linux.yml /

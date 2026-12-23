@@ -1,0 +1,42 @@
+'use strict';
+/* П23RB234 (QC 18:14): пустой снимок версии при откате оставлял в
+ * реестре новую версию поверх прежних файлов, откат переезда писал
+ * пустую версию и имя с хвостовым пробелом, ссылки не восстанавливал.
+ * Сторож паритета: маркер дополняет снимок, пустой снимок удаляет
+ * версию в обоих откатах, ссылки восстанавливаются или удаляются. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+function check(text) {
+  assert.ok(text.includes('П23RB234'), 'нет ремонта пустого снимка');
+  assert.ok(
+    (text.match(/DeleteRegValue HKLM "\$\{UNINST_KEY\}" "DisplayVersion"/g) || []).length >= 2,
+    'пустой снимок не удаляет версию в обоих откатах',
+  );
+  for (const field of ['URLInfoAbout', 'HelpLink']) {
+    assert.ok(
+      text.includes(`DeleteRegValue HKLM "\${UNINST_KEY}" "${field}"`),
+      field + ' при откате переезда не удаляется при пустом снимке',
+    );
+  }
+  assert.ok(
+    !/WriteRegStr HKLM "\$\{UNINST_KEY\}" "DisplayVersion" "\$PrevDisplayVersion"\n\s+WriteRegStr HKLM "\$\{UNINST_KEY\}" "Publisher"/.test(
+      text,
+    ),
+    'откат переезда пишет пустую версию безусловно',
+  );
+}
+
+test('П23RB234: паритет полей отката при пустом снимке', () => {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'installer.nsi'),
+    path.join(__dirname, '..', 'installer.nsi'),
+  ];
+  const file = candidates.find((p) => fs.existsSync(p));
+  assert.ok(file, 'installer.nsi не найден рядом');
+  const text = fs.readFileSync(file, 'utf8');
+  check(text);
+  assert.throws(() => check(text.replace(/П23RB234/g, 'ПXX')));
+});

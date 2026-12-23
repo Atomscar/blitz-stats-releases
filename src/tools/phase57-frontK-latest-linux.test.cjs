@@ -43,6 +43,11 @@ function toolSandbox(t, toolName) {
     path.join(dir, 'src', 'main.js'),
     "const LATEST_YML_PUBLIC_KEY_PEM = '" + publicPem.replace(/\n/g, '\\n') + "';\n",
   );
+  // П23RN234: верификатор читает журнал изменений рядом с инструментом.
+  fs.writeFileSync(
+    path.join(dir, 'src', 'changelog.json'),
+    JSON.stringify([{ version: '2.3.0', items: ['заметка фикстуры'] }]),
+  );
   const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
   return { dir, tool: path.join(toolsDir, toolName), privateKey, privatePem };
 }
@@ -59,6 +64,7 @@ function windowsLatestYml() {
     'path: BlitzStats-Setup-2.3.0.exe',
     `sha512: ${sha}`,
     "releaseDate: '2026-12-18T00:00:00.000Z'",
+    'releaseNotes: "• заметка фикстуры"',
     '',
   ].join('\n');
 }
