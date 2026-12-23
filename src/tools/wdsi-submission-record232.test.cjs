@@ -99,7 +99,12 @@ test('seeded: пустое поле ID и потерянный ID краснею
     /WDSI-чеклист не называет размер Repair/,
   );
   assert.throws(
-    () => checkRecord(wdsi.replace(SETUP_ID, PORTABLE_ID), checklist, readme),
+    () =>
+      checkRecord(
+        wdsi.replace(SETUP_ID, 'SWAP').replace(PORTABLE_ID, SETUP_ID).replace('SWAP', PORTABLE_ID),
+        checklist,
+        readme,
+      ),
     /абзац Setup/,
   );
 });
