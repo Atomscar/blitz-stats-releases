@@ -112,12 +112,22 @@ async function downloadDeltaInner(opts) {
     // QC 22 Dec 14:51: скачивать нечего (0 из 0, сборка целиком из
     // кэша) — процент скачивания неизвестен (null, как в журнале
     // попыток), а не выдуманные 99; 100 — факт завершённой сборки.
+    // П23UP234: фаза сборки — процент от скопированных байтов своей
+    // подписи; ненулевой ход минимум 1, как у соседних прогрессов.
     let percent =
       phase === 'done'
         ? 100
-        : plan.downloadBytes === 0
-          ? null
-          : Math.max(0, Math.min(99, Math.floor((received / plan.downloadBytes) * 100)));
+        : phase === 'copy' && plan.copyBytes > 0
+          ? Math.max(
+              copiedBytes > 0 ? 1 : 0,
+              Math.min(99, Math.floor((copiedBytes / plan.copyBytes) * 100)),
+            )
+          : plan.downloadBytes === 0
+            ? null
+            : Math.max(
+                received > 0 ? 1 : 0,
+                Math.min(99, Math.floor((received / plan.downloadBytes) * 100)),
+              );
     if (percent != null) {
       percent = Math.max(highWater.percent, percent);
       highWater.percent = percent;
