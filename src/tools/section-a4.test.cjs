@@ -12,9 +12,9 @@ test('п.63/64 свежий store: тур виден, бета выкл на sta
   assert.equal(A4.tourShouldShow({}), true);
   assert.equal(A4.tourShouldShow({ tourDone: true }), false);
   assert.equal(A4.effectiveBetaChannel({}, '2.2.7'), false);
-  assert.equal(A4.effectiveBetaChannel({ betaChannel: false }, '2.2.8-beta.1'), true);
+  assert.equal(A4.effectiveBetaChannel({ betaChannel: false }, '2.2.8-beta.1', true), true);
   assert.equal(A4.effectiveBetaChannel({ betaChannelChoice: 'stable' }, '2.2.8-beta.1'), false);
-  assert.equal(A4.effectiveBetaChannel({ betaChannelChoice: 'beta' }, '2.2.7'), true);
+  assert.equal(A4.effectiveBetaChannel({ betaChannelChoice: 'beta' }, '2.2.7', true), true);
   assert.equal(A4.betaChannelFileName(true, 'win32', 'x64'), 'beta.yml');
   assert.equal(A4.betaChannelFileName(false, 'linux', 'arm64'), 'latest-linux-arm64.yml');
 });

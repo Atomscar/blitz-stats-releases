@@ -41,10 +41,10 @@ test('п.63 тур: шаги и tourShouldShow известные значени
 
 test('п.64 бета-канал sticky: известные значения', () => {
   assert.equal(C.effectiveBetaChannel({}, '2.3.0'), false);
-  assert.equal(C.effectiveBetaChannel({}, '2.3.0-beta.1'), true);
+  assert.equal(C.effectiveBetaChannel({}, '2.3.0-beta.1', true), true);
   assert.equal(C.effectiveBetaChannel({ betaChannelChoice: 'stable' }, '2.3.0-beta'), false);
-  assert.equal(C.effectiveBetaChannel({ betaChannelChoice: ' BETA ' }, '2.3.0'), true);
-  assert.equal(C.effectiveBetaChannel({ betaChannel: true }, '2.3.0'), true);
+  assert.equal(C.effectiveBetaChannel({ betaChannelChoice: ' BETA ' }, '2.3.0', true), true);
+  assert.equal(C.effectiveBetaChannel({ betaChannel: true }, '2.3.0', true), true);
   assert.equal(C.effectiveBetaChannel({}, '2.3.0-'), false);
   assert.equal(C.effectiveBetaChannel({}, '2.3.0+build'), false);
   assert.equal(C.effectiveBetaChannel(null, null), false);

@@ -66,7 +66,15 @@ function betaFlag(v) {
     (typeof v === 'string' && ['true', '1', 'yes', 'on', 'beta'].includes(v.trim().toLowerCase()))
   );
 }
-function effectiveBetaChannel(settings, appVersion) {
+// QC 23 Dec 01:54: beta.yml в канале не публикуется (галочка в
+// настройках отключена с той же причиной) — legacy-флаг или импорт
+// настроек не вправе увести клиент на отсутствующий манифест и
+// остановить стабильные обновления: эффективный канал честно
+// откатывается на stable, сырой выбор в store не стирается и снова
+// подействует в сборке, где манифест опубликован и галочка включена.
+const BETA_MANIFEST_PUBLISHED = false;
+function effectiveBetaChannel(settings, appVersion, betaPublished = BETA_MANIFEST_PUBLISHED) {
+  if (!betaPublished) return false;
   const s = settings || {};
   // ПDJ4-230: регистр/пробелы выбора канала не теряют beta.
   const choiceRaw = safeGet5(s, 'betaChannelChoice');

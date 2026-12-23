@@ -10136,7 +10136,7 @@ function setBetaChannel(on) {
   setStoreField('updateStepDetail', '');
   updateCheckState = { state: 'idle', detail: '', checkedAt: null };
   saveStore(); broadcast(); // DH2144-S04: чужой канал не живёт
-  return { ok: true, betaChannel: store.settings.betaChannel };
+  return { ok: true, betaChannel: SectionA4.effectiveBetaChannel(store.settings, APP_VERSION) }; // QC 01:54: ответ — эффективный канал, legacy beta без манифеста честно stable
 }
 
 function postJsonPrimary(url, obj, headers, timeoutMs) { // ПМ п.5: общий дедлайн, drip не держит in-flight вечно
@@ -11445,7 +11445,7 @@ function isPortable() { return isPortableExe(); } // единая реализа
 autoUpdater.autoDownload = false;
 autoUpdater.autoInstallOnAppQuit = false;
 autoUpdater.allowPrerelease = SectionA4.effectiveBetaChannel(store.settings, APP_VERSION); // п.64: beta видит prerelease, stable — нет
-try { autoUpdater.channel = betaChannelName(SectionA4.effectiveBetaChannel(store.settings, APP_VERSION)); autoUpdater.allowDowngrade = false; } catch (e) { noteSwallowedError(e); /* канал применится при смене настройки */ } // ПDH1306D16-ZDC01 запрет понижения сразу после присваивания channel
+try { autoUpdater.channel = betaChannelName(SectionA4.effectiveBetaChannel(store.settings, APP_VERSION)); autoUpdater.allowDowngrade = false; if (store.settings.betaChannel || store.settings.betaChannelChoice === 'beta') logUpdater('beta channel: манифест превью не публикуется — честный откат на стабильный канал latest, выбор в настройках сохранён'); } catch (e) { noteSwallowedError(e); /* канал применится при смене настройки */ } // ПDH1306D16-ZDC01 запрет понижения сразу после присваивания channel
 // 2.2.6 (D-M1, R-OTA-03): даунгрейд ЗАПРЕЩЁН. После 2.2.1 версии
 // перенумеруются в 1.0.0 — 1.0.0 ставится ТОЛЬКО вручную, updater
 // никогда не должен предлагать её как «обновление» поверх 2.2.x.
