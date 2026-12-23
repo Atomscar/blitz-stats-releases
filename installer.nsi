@@ -4036,6 +4036,7 @@ Function MoveBackExtras
     StrCmp $1 "locales" move_extras_next
     StrCmp $1 "swiftshader" move_extras_next
     ; HY12: неизвестные исполняемые не возвращаются в новый INSTDIR
+    ; П23QE234: карантин поименно полон по исполняемым ассоциациям Windows
     ; (sideload version.dll/.exe/.ps1 из записываемой старой папки) —
     ; карантин в backup'е, BackupKeep=1.
     ; ПME10-230: неизвестный каталог верхнего уровня целиком не
@@ -4077,6 +4078,12 @@ Function MoveBackExtras
     StrCmp $8 ".drv" move_extras_quarantine
     StrCmp $8 ".xll" move_extras_quarantine
     StrCmp $8 ".wll" move_extras_quarantine
+    StrCmp $8 ".pif" move_extras_quarantine
+    StrCmp $8 ".scf" move_extras_quarantine
+    StrCmp $8 ".inf" move_extras_quarantine
+    StrCmp $8 ".wsc" move_extras_quarantine
+    StrCmp $8 ".sct" move_extras_quarantine
+    StrCmp $8 ".url" move_extras_quarantine
     Goto move_extras_ext_ok
     move_extras_quarantine:
     StrCpy $BackupKeep 1

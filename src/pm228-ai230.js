@@ -136,7 +136,7 @@ function validateAiLongText(text, promptText, lang) {
     reasons.push(
       'HTML в ответе',
     ); /* DH1126D16-ZBS01 угловые скобки вокруг кириллицы — та же разметка */
-  if (/^[\[{<]/.test(t)) reasons.push('JSON/HTML вместо совета'); // DH1429-IO04: обрезанный JSON не совет
+  if (/^[[{<]/.test(t)) reasons.push('JSON/HTML вместо совета'); // DH1429-IO04: обрезанный JSON не совет
   if (
     /\*\*|__|^#{1,6}\s|[*\u2217\u2042\u204e\u2055\u2605\u2606\u2726-\u273f\u2749-\u274b\u22c6\u2b50-\u2b5f\u066d\uff0a]|_{3,}|\p{Extended_Pictographic}/mu.test(
       t,

@@ -13,6 +13,10 @@ name: Release rebuild 2.3.4 (QC fixes before channel)
 # Вторая пересборка 23 Dec 2026 вечером: QC 20:24 (Escape отмены
 # перетаскивания виджета умирал через 20 с живого жеста) включён
 # поименно, сторож widget-drag-escape234 зелёный, ratchet ужаты.
+# Gate той сборки упал на Security (biome error в шести файлах +
+# формат нового теста) — исправлено поименно, biome ci error-level
+# чистый локально. QC 20:29 (карантин расширений установщика)
+# включён поименно, сторож installer-quarantine234 зелёный.
 on:
   push:
     branches: [main]

@@ -53,7 +53,7 @@ test('ПDIFFA2: LangDLL список, cancel, реестр, un.onInit, стра�
 test('ПDIFFA4/A5/A6/A9/A10 + MAXC6 NSIS', () => {
   assert.match(
     installer,
-    /SetShellVarContext current[\s\S]{0,600}\$\{If\} \$PrevDesktopShortcutUser == 1\s*\n\s*Delete \"\$DESKTOP/,
+    /SetShellVarContext current[\s\S]{0,600}\$\{If\} \$PrevDesktopShortcutUser == 1\s*\n\s*Delete "\$DESKTOP/,
   ); // П25CH-OY02+П23SC232 per-user при замене all-users или явном отказе
   assert.match(installer, /GetOptions\} \$R0 "\/D=" \$R1/);
   assert.match(installer, /\$CmdInstDirExplicit == 1[\s\S]*StrCpy \$INSTDIR \$CmdInstDir/);

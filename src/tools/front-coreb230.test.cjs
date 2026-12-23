@@ -118,8 +118,8 @@ test('COREB06-230: период vs карьера — счётчики важн�
   const byLabel = Object.fromEntries(r.rows.map((x) => [x.label, x]));
   // Фаза31: подпись честно называет базу regular — «Бои (обычные)».
   assert.equal(byLabel['Бои (обычные)'].period, 10);
-  assert.equal(byLabel['Винрейт'].period, 0);
-  assert.equal(byLabel['Винрейт'].career, 50);
+  assert.equal(byLabel.Винрейт.period, 0);
+  assert.equal(byLabel.Винрейт.career, 50);
   assert.equal(byLabel['Ср. урон'].period, 0);
   assert.equal(byLabel['Ср. урон'].career, 1000);
   const impossible = P1Core5.periodVsCareer(

@@ -365,7 +365,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
         else escapes++;
       } else if (seg && seg !== '.') norm.push(seg);
     }
-    if (/^(?:\/|[A-Za-z]:[\/])/.test(bare) || escapes) {
+    if (/^(?:\/|[A-Za-z]:[/])/.test(bare) || escapes) {
       errors.push('build.files: паттерн выходит за корень: ' + pattern);
     }
     // HE08-230: литеральное исключение несуществующего файла — опечатка

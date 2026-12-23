@@ -598,7 +598,7 @@
       const scrubbed = s
         .replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}/g, '[скрыто: email]')
         .replace(
-          /(?<![A-Za-z0-9_-])([«»“”„"'`{\[(]?(?:api[-_]?key|access[-_]?token|refresh[-_]?token|private[-_]?key|token|secret|password|passwd|credential|auth|cookie|session|jwt|bearer|pin|otp|2fa|dsn|connection[-_]?string|recovery|md5|sha(?:1|224|256|384|512))[»“”"'`}\])]?)(\s*(?:→|->|=>|\\|[:=])\s*)("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
+          /(?<![A-Za-z0-9_-])([«»“”„"'`{[(]?(?:api[-_]?key|access[-_]?token|refresh[-_]?token|private[-_]?key|token|secret|password|passwd|credential|auth|cookie|session|jwt|bearer|pin|otp|2fa|dsn|connection[-_]?string|recovery|md5|sha(?:1|224|256|384|512))[»“”"'`}\])]?)(\s*(?:→|->|=>|\\|[:=])\s*)("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
           '$1$2[скрыто]',
         )
         .replace(

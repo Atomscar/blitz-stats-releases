@@ -166,7 +166,7 @@ function parseStagingPercentage(ymlText) {
     let flowInvalid = false;
     const flowRe =
       // П26DQ-SS01: тег/якорь перед ключом в flow — тот же ключ.
-      /[{,]\s*(?:(?:!!?[^\s{\[\],]+|&[^\s{\[\],]+)\s+){0,2}['"]?stagingPercentage['"]?\s*:\s*(['"]?)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\1\s*(?=[,}])/g;
+      /[{,]\s*(?:(?:!!?[^\s{[\],]+|&[^\s{[\],]+)\s+){0,2}['"]?stagingPercentage['"]?\s*:\s*(['"]?)([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\1\s*(?=[,}])/g;
     let fm = flowRe.exec(text);
     while (fm) {
       depth = 0;
@@ -184,7 +184,7 @@ function parseStagingPercentage(ymlText) {
     }
     if (flowSeen) return flowInvalid && flowPct == null ? 0 : flowPct;
     if (
-      /[{,]\s*(?:(?:!!?[^\s{\[\],]+|&[^\s{\[\],]+)\s+){0,2}['"]?stagingPercentage['"]?\s*:/.test(
+      /[{,]\s*(?:(?:!!?[^\s{[\],]+|&[^\s{[\],]+)\s+){0,2}['"]?stagingPercentage['"]?\s*:/.test(
         text,
       ) &&
       text.trim().startsWith('{')

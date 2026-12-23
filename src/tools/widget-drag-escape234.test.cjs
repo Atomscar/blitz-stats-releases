@@ -15,7 +15,9 @@ test('П23WD234: движение жеста продлевает сторож E
   assert.ok(body.includes('widgetDragEscapeWatchdog = setTimeout'), 'таймер Escape не освежается');
   assert.ok(body.includes('20000'), 'потолок Escape не 20 секунд от последнего движения');
   const move = main.slice(main.indexOf('DH1026D16-ZAV04 живой жест продлевает'));
-  assert.ok(move.slice(0, 200).includes('armWidgetDragWatchdog230()') ||
-    main.includes('armWidgetDragWatchdog230(); /* DH1026D16-ZAV04 живой жест'),
-    'обработчик движения не продлевает сторожа поименно');
+  assert.ok(
+    move.slice(0, 200).includes('armWidgetDragWatchdog230()') ||
+      main.includes('armWidgetDragWatchdog230(); /* DH1026D16-ZAV04 живой жест'),
+    'обработчик движения не продлевает сторожа поименно',
+  );
 });
