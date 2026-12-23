@@ -617,3 +617,36 @@ test('П23WG234 очистка аккаунта гасит и отзывает �
     'prolongate без сверки владельца токена с текущим аккаунтом',
   );
 });
+
+test('П23OWN234 паритет сбросов памяти: очистка, выход и смена ключа поименно', () => {
+  const segOf = (text, from, to) => {
+    const a = text.indexOf(from);
+    assert.ok(a >= 0, 'сегмент не найден: ' + from);
+    return text.slice(a, text.indexOf(to, a));
+  };
+  const check = (text) => {
+    const paths = {
+      очистка: segOf(text, "ipcMain.handle('clear-account'", "ipcMain.handle('wg-logout'"),
+      выход: segOf(text, 'async function wgLogout()', "ipcMain.handle('clear-account'"),
+      'смена ключа': segOf(text, 'store.settings.apiKey = nk', 'typeof s.gpuSafeMode'),
+    };
+    for (const [name, seg] of Object.entries(paths)) {
+      assert.ok(seg.includes('resetCopyRegistry230()'), name + ': реестр копирования не сброшен');
+      assert.ok(seg.includes('diagAccountChanged()'), name + ': метка диагностики не зовётся');
+      assert.ok(seg.includes('authProlongateAbortZEZ.abort()'), name + ': продление не отменено');
+      assert.ok(seg.includes('/wot/auth/logout/'), name + ': токен не отзывается на сервере');
+      assert.ok(seg.includes("fromPartition('wg-auth')"), name + ': партиция входа не чистится');
+    }
+  };
+  check(main);
+  assert.throws(
+    () =>
+      check(
+        main.replace(
+          'async function wgLogout() { diagAccountChanged();',
+          'async function wgLogout() {',
+        ),
+      ),
+    /выход: метка диагностики/,
+  );
+});
