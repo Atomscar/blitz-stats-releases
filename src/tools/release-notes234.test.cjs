@@ -13,7 +13,14 @@ const ROOT = path.join(__dirname, '..');
 function check(makeText, verifyText, changelog) {
   assert.ok(makeText.includes('П23RN234'), 'генератор канала без ремонта заметок');
   assert.ok(makeText.includes("'releaseNotes: '"), 'генератор не пишет releaseNotes');
-  assert.ok(makeText.includes('slice(0, 4000)'), 'кап заметок не клиентский 4000');
+  assert.ok(makeText.includes('releaseNotes.length > 4000'), 'кап заметок не падение при длине');
+  assert.ok(!makeText.includes('.slice(0, 4000)'), 'кап обрезкой противоречит полноте');
+  assert.ok(makeText.includes('нестроковый пункт'), 'генератор не падает на нестроковом пункте');
+  assert.ok(verifyText.includes('нестроковый пункт'), 'верификатор молчит о нестроковом пункте');
+  assert.ok(
+    verifyText.includes('beta.yml: нет releaseNotes'),
+    'верификатор не проверяет бета-заметки',
+  );
   assert.ok(makeText.includes('changelog.json'), 'генератор не читает журнал изменений');
   assert.ok(verifyText.includes('П23RN234'), 'верификатор без проверки заметок');
   assert.ok(

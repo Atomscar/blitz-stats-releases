@@ -421,8 +421,13 @@ if (stagingMatch) {
     const entry = Array.isArray(changelog)
       ? changelog.find((e) => e && e.version === version)
       : null;
-    if (entry && Array.isArray(entry.items)) items = entry.items.filter((x) => x && x.trim());
-  } catch {
+    if (entry && Array.isArray(entry.items)) {
+      if (entry.items.some((x) => typeof x !== 'string'))
+        fail('журнал изменений: нестроковый пункт версии ' + version);
+      items = entry.items.filter((x) => typeof x === 'string' && x.trim());
+    }
+  } catch (e) {
+    fail('журнал изменений не читается, проверка заметок невозможна: ' + (e && e.message));
     items = [];
   }
   if (items.length && !notes)
@@ -661,6 +666,22 @@ if (betaYmlPath || betaSigPath) {
       }
       /* ПDH0529D16-VV08: дубли files[].url/size/blockMapSize/sha512 в beta тем же набором, что latest (нормализованный скан VV07). */
       duplicateYamlKeys(betaYml, 'beta.yml');
+      // П23RN234: бета-заметки тем же набором, что стабильные: без
+      // заметок или с чужими (прежней версии) бета-канал не зелёный.
+      {
+        const betaNotesM = betaYml.match(/^releaseNotes:\s*("(?:[^"\\]|\\.)*")\s*$/m);
+        const stableNotesM = yml.match(/^releaseNotes:\s*("(?:[^"\\]|\\.)*")\s*$/m);
+        let betaNotes = '';
+        try {
+          betaNotes = betaNotesM ? JSON.parse(betaNotesM[1]) : '';
+        } catch {
+          betaNotes = '';
+        }
+        if (!betaNotes) fail('beta.yml: нет releaseNotes');
+        else if (stableNotesM && betaNotesM[1] !== stableNotesM[1])
+          fail('beta.yml: releaseNotes не равны заметкам стабильного канала того же ядра');
+        else ok('beta.yml releaseNotes на месте и равны стабильным');
+      }
       // ПDH0246D16-TX04: beta-ассет и blockmap скачиваются и сверяются
       // с байтами (sha512/размер/checksums), а не только yml с собой.
       betaDownloadCheck = async () => {

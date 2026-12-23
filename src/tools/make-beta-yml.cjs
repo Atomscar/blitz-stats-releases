@@ -191,6 +191,10 @@ function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {
       return true;
     })
     .join('\n');
+  // П23RN234: бета наследует заметки источника; источник без
+  // releaseNotes бета-канал заметок не получит — падение, не пустота.
+  if (!/^releaseNotes:\s*"(?:[^"\\]|\\.)+"\s*$/m.test(text))
+    throw new Error('в latest.yml нет releaseNotes — beta.yml заметок не получит');
   const stableVersion = (text.match(/^version:\s*(\S+)\s*$/m) || [])[1];
   const stable = parseSemver(stableVersion);
   if (!stable || stable.pre) throw new Error('в latest.yml нет stable semver version:');

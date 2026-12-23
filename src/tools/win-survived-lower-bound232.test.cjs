@@ -68,7 +68,8 @@ test('232 таблица техники приложения: нижняя гр�
 });
 
 test('232 таблица техники сайта: нижняя граница пересечения поименно', (t) => {
-  if (!WEB) return t.skip('дерево сайта рядом не найдено');
+  if (!WEB)
+    return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
   checkPt(requireHere(path.join(WEB, 'pt228.js')), 'сайт');
 });
 
@@ -132,7 +133,7 @@ test('232 сессионная дельта трекинга и самодиаг
       /winSurvivedRaw < winsOk \+ survivedRaw - battlesN/.test(web),
       'сайт: производитель ниже нижней границы не отсекает',
     );
-  } else t.diagnostic('дерево сайта рядом не найдено');
+  } else t.diagnostic('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
   const SC = requireHere('../self-check.js');
   const out = SC.validateStats({
     topTanks: [

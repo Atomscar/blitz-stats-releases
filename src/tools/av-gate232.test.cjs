@@ -1262,7 +1262,7 @@ test('П23MS234 проводка workflow: ранний шаг передаёт 
     path.join(__dirname, '..', '.github', 'workflows', 'av-release-gate.yml'),
   ];
   const file = candidates.find((f) => fs.existsSync(f));
-  if (!file) return t.skip('workflow гейта рядом не найден');
+  if (!file) return t.skip('нет workflow рядом — проверка только локально');
   const text = fs.readFileSync(file, 'utf8');
   const calls = text.split('\n').filter((l) => l.includes('av-gate232.cjs submission'));
   assert.ok(calls.length >= 1, 'вызов проверки заявок в workflow есть');

@@ -84,7 +84,7 @@ test('П22SRCH232 exe и зеркало: канон тринадцати пов�
 
 test('П22SRCH232 web: тот же канон поверхностями web, страж зовёт его', (t) => {
   if (!WEB) {
-    t.skip('web-дерево не найдено рядом — сверка только локально');
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
     return;
   }
   checkTree('web', fs.readFileSync(path.join(WEB, 'index.html'), 'utf8'), WEB_NEED);

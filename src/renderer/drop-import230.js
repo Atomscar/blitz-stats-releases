@@ -180,32 +180,34 @@
             .join('') || trDrop('drop.fileFallback', 'файл')
         );
       }; // П30UL01 имя файла в подтверждении/итоге без bidi/управляющих/невидимок
-      var virtualFiles = files.filter(function (f) {
+      var virtualFilesAll = files.filter(function (f) {
         return !(
           window.blitz &&
           window.blitz.pathForFile &&
           String(window.blitz.pathForFile(f) || '').trim()
         );
       });
-      var virtualMsg = virtualFiles.length
-        ? trDrop(
-            'drop.virtual',
-            ' Пропущено без пути на диске: {n} ({names}{more}) — сохраните их на диск и перетащите снова.',
-            {
-              n: virtualFiles.length,
-              names: virtualFiles
-                .slice(0, 3)
-                .map(function (f) {
-                  return cleanDropNameUL(f.name);
-                })
-                .join(', '),
-              more:
-                virtualFiles.length > 3
-                  ? trDrop('drop.moreSuffix', ' и ещё {n}', { n: virtualFiles.length - 3 })
-                  : '',
-            },
-          )
-        : '';
+      var virtualMsgOf = function (virtualFiles) {
+        return virtualFiles.length
+          ? trDrop(
+              'drop.virtual',
+              ' Пропущено без пути на диске: {n} ({names}{more}) — сохраните их на диск и перетащите снова.',
+              {
+                n: virtualFiles.length,
+                names: virtualFiles
+                  .slice(0, 3)
+                  .map(function (f) {
+                    return cleanDropNameUL(f.name);
+                  })
+                  .join(', '),
+                more:
+                  virtualFiles.length > 3
+                    ? trDrop('drop.moreSuffix', ' и ещё {n}', { n: virtualFiles.length - 3 })
+                    : '',
+              },
+            )
+          : '';
+      };
       var jsonFiles = files.filter(function (f) {
         return /\.json[. ]*$/i.test(f.name || '');
       }); /* DH0949D16-ZAH03 хвостовые [. ] не прячут .json, как лицензию */
@@ -217,7 +219,8 @@
             f.size <= 32 * 1024 * 1024
           );
         })
-        .slice(0, 10); // ПDH0826D16-ZH05 хвостовые [. ] не прячут расширение var __sniffBudgetWD = 64 * 1024 * 1024;
+        .slice(0, 10); // ПDH0826D16-ZH05 хвостовые [. ] не прячут расширение
+      var __sniffBudgetWD = 64 * 1024 * 1024; // П23DI234 объявление не в комментарии
       for (var __cfTD of __candTD) {
         try {
           var __probeWD = (await readImportFileText(__cfTD.slice(0, 262144)))
@@ -241,6 +244,11 @@
           noteSwallowedError(__eTD); /* не пакет — честно уйдёт в реплеи/пропуск как раньше */
         }
       } // ПDH0609D16-WD01 голова 256 КБ + суммарный бюджет sniff 64 МБ
+      // П23DI234: пакеты импортируются по содержимому без пути —
+      // в «пропущено без пути» остаются только лицензия и реплеи.
+      var virtualFiles = virtualFilesAll.filter(function (f) {
+        return jsonFiles.indexOf(f) === -1;
+      });
       var licPaths = paths.filter(function (p) {
         return /\.blitz-license[. ]*$/i.test(p);
       }); // ПDH0826D16-ZH05 лицензия с хвостом [. ] маршрутизируется, как main importLicenseFromPath
@@ -431,7 +439,7 @@
           { n: licPaths.length - 1 },
         ); // П23BS-GC03
       if (!paths.length && routedMsg) {
-        updateMsg = (routedMsg + virtualMsg).trim();
+        updateMsg = (routedMsg + virtualMsgOf(virtualFiles)).trim();
         load();
         return;
       } // DH1534-JE03
@@ -497,7 +505,7 @@
         ) +
         (agg.message ? ' ' + agg.message : '') +
         routedMsg +
-        virtualMsg; // П23AV-EB04 + DH1534-JE03
+        virtualMsgOf(virtualFiles); // П23AV-EB04 + DH1534-JE03
       load();
     } catch (err) {
       // П23S-BD05: отказ импорта виден пользователю, а не только в логе.

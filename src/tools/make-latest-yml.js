@@ -310,6 +310,8 @@ try {
     const entry = Array.isArray(changelog)
       ? changelog.find((e) => e && e.version === version)
       : null;
+    if (entry && Array.isArray(entry.items) && entry.items.some((x) => typeof x !== 'string'))
+      throw new Error('П23RN234: нестроковый пункт журнала изменений версии ' + version);
     const items =
       entry && Array.isArray(entry.items)
         ? entry.items.filter((x) => typeof x === 'string' && x.trim())
@@ -318,10 +320,14 @@ try {
       throw new Error(
         'П23RN234: в журнале изменений нет пунктов версии ' + version + ': ' + changelogPath,
       );
-    releaseNotes = items
-      .map((x) => '• ' + x.trim())
-      .join('\n')
-      .slice(0, 4000);
+    releaseNotes = items.map((x) => '• ' + x.trim()).join('\n');
+    // П23RN234: кап 4000 и полнота — одно правило: длинная запись
+    // падает здесь, а не обрезается в манифест, который верификатор
+    // обязан отклонить.
+    if (releaseNotes.length > 4000)
+      throw new Error(
+        'П23RN234: заметки версии ' + version + ' длиннее капа 4000 (' + releaseNotes.length + ')',
+      );
   }
   const yml =
     'version: ' +

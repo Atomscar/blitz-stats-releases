@@ -508,7 +508,7 @@ test('П23DP232 обратный паритет: разделы слияния �
     );
   }
   if (!fs.existsSync(path.join(WEB, 'blitz-store-backup.js'))) {
-    t.skip('web дерево рядом не найдено');
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
     return;
   }
   const webMerge = listOf(

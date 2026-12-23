@@ -61,7 +61,10 @@ test('232 серверная чистка снимков: нулевой зна�
 test('232 показ и достижение приложения и сайта называют Infinity', (t) => {
   const surfaces = [path.join(SRC, 'renderer', 'index.html')];
   if (WEB) surfaces.push(path.join(WEB, 'index.html'));
-  else t.diagnostic('дерево сайта рядом не найдено — проверено только приложение');
+  else
+    t.diagnostic(
+      'второе дерево не найдено рядом (blitz-stats-web) — сверка только локально — проверено только приложение',
+    );
   for (const file of surfaces) {
     const text = fs.readFileSync(file, 'utf8');
     assert.ok(
@@ -77,7 +80,7 @@ test('232 показ и достижение приложения и сайта 
 
 test('232 производители сайта не требуют положительный знаменатель поименно', (t) => {
   if (!WEB) {
-    t.skip('дерево сайта рядом не найдено');
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
     return;
   }
   const text = fs.readFileSync(path.join(WEB, 'web-blitz.js'), 'utf8');

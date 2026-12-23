@@ -14,7 +14,8 @@ const yml = (filesSha, topSha) =>
   (filesSha == null ? '' : '    sha512: ' + filesSha + '\n') +
   '    size: 140000000\n    blockMapSize: 1000\n' +
   'path: BlitzStats-Setup-2.3.0.exe\n' +
-  (topSha == null ? '' : 'sha512: ' + topSha + '\n');
+  (topSha == null ? '' : 'sha512: ' + topSha + '\n') +
+  'releaseNotes: "• заметки"\n';
 
 test('make-beta: строгий совпадающий sha512 files[]/top — beta собирается', () => {
   // П27FF-VX01: sha512/size/blockMapSize — только beta-установщика
