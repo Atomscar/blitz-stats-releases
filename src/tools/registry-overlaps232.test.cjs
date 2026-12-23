@@ -86,12 +86,68 @@ const STOP = new Set(
   ),
 );
 
+// П23MO234 (QC 23:59): русская форма слова приводится к основе грубым
+// срезом окончаний, короткие значимые токены не теряются молча.
+function stem234(w) {
+  if (!/^[а-я]+$/.test(w) || w.length < 5) return w;
+  const endings = [
+    'иями',
+    'ями',
+    'ами',
+    'ого',
+    'его',
+    'ому',
+    'ему',
+    'ыми',
+    'ими',
+    'ов',
+    'ев',
+    'ам',
+    'ям',
+    'ах',
+    'ях',
+    'ом',
+    'ем',
+    'ой',
+    'ей',
+    'аю',
+    'яю',
+    'ую',
+    'юю',
+    'ая',
+    'яя',
+    'ое',
+    'ее',
+    'ые',
+    'ие',
+    'ый',
+    'ий',
+    'а',
+    'я',
+    'у',
+    'ю',
+    'е',
+    'и',
+    'о',
+    'ы',
+    'й',
+    'ь',
+  ];
+  for (const e of endings) {
+    if (w.endsWith(e) && w.length - e.length >= 3) return w.slice(0, -e.length);
+  }
+  return w;
+}
 function tokens(title) {
   const words = title
     .toLowerCase()
     .replaceAll('ё', 'е')
     .match(/[a-zа-я0-9]+/g);
-  return new Set((words || []).filter((w) => w.length > 2 && !STOP.has(w)));
+  return new Set(
+    (words || [])
+      .filter((w) => (w.length > 2 || w === 'xi' || w === 'пк') && !STOP.has(w))
+      .map(stem234),
+  );
 }
 
 function parseTitles(text) {
