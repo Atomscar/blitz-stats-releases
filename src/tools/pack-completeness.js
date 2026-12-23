@@ -458,6 +458,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
       return;
     }
     for (const e of entries) {
+      if (e.name.startsWith('.mutant-')) continue; // П23MUT232 временные мутанты тестов
       const full = path.join(dir, e.name);
       let isDir = e.isDirectory();
       let isFile = e.isFile();

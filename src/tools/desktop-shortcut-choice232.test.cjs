@@ -109,14 +109,24 @@ function checkTree(root, label) {
     // Снятая галочка, прежний ярлык только текущего пользователя:
     // ярлыка нет ни на одном рабочем столе.
     [
-      { DesktopShortcut: 0, PrevDesktopShortcut: 1 },
+      {
+        DesktopShortcut: 0,
+        PrevDesktopShortcutAll: 0,
+        PrevDesktopShortcutUser: 1,
+        ForeignDesktopAll: 0,
+      },
       { all: 0, per: 1 },
       { all: 0, per: 0 },
       'снятая галочка оставила личную копию ярлыка',
     ],
     // Снятая галочка, прежние обе копии: обе уходят.
     [
-      { DesktopShortcut: 0, PrevDesktopShortcut: 1 },
+      {
+        DesktopShortcut: 0,
+        PrevDesktopShortcutAll: 1,
+        PrevDesktopShortcutUser: 1,
+        ForeignDesktopAll: 0,
+      },
       { all: 1, per: 1 },
       { all: 0, per: 0 },
       'снятая галочка оставила копию ярлыка',
@@ -124,14 +134,24 @@ function checkTree(root, label) {
     // Включённая галочка, прежняя личная копия: одна копия для
     // всех пользователей, дубля нет.
     [
-      { DesktopShortcut: 1, PrevDesktopShortcut: 1 },
+      {
+        DesktopShortcut: 1,
+        PrevDesktopShortcutAll: 0,
+        PrevDesktopShortcutUser: 1,
+        ForeignDesktopAll: 0,
+      },
       { all: 0, per: 1 },
       { all: 1, per: 0 },
       'включённая галочка не дала одну копию для всех пользователей',
     ],
     // Свежая установка, галочка включена: копия создана.
     [
-      { DesktopShortcut: 1, PrevDesktopShortcut: 0 },
+      {
+        DesktopShortcut: 1,
+        PrevDesktopShortcutAll: 0,
+        PrevDesktopShortcutUser: 0,
+        ForeignDesktopAll: 0,
+      },
       { all: 0, per: 0 },
       { all: 1, per: 0 },
       'свежая установка не создала ярлык',
@@ -139,14 +159,24 @@ function checkTree(root, label) {
     // Прежнего ярлыка не было, личная копия появилась после
     // снимка: чужой ярлык не трогаем.
     [
-      { DesktopShortcut: 0, PrevDesktopShortcut: 0 },
+      {
+        DesktopShortcut: 0,
+        PrevDesktopShortcutAll: 0,
+        PrevDesktopShortcutUser: 0,
+        ForeignDesktopAll: 0,
+      },
       { all: 0, per: 1 },
       { all: 0, per: 1 },
       'ярлык после снимка при прежнем отсутствии снесён без выбора покупателя',
     ],
     // Тихое обновление без прежнего ярлыка: ярлык не возвращается.
     [
-      { DesktopShortcut: 0, PrevDesktopShortcut: 0 },
+      {
+        DesktopShortcut: 0,
+        PrevDesktopShortcutAll: 0,
+        PrevDesktopShortcutUser: 0,
+        ForeignDesktopAll: 0,
+      },
       { all: 0, per: 0 },
       { all: 0, per: 0 },
       'тихое обновление вернуло ярлык при прежнем отсутствии',
@@ -166,7 +196,7 @@ test('ярлык рабочего стола: выбор покупателя п
 test('seeded: прежнее условие личной копии и безусловное удаление краснеют поименно', () => {
   const text = fs.readFileSync(path.join(ROOT, 'installer.nsi'), 'utf8');
   const seeded = text.replace(
-    /\$\{If\} \$DesktopShortcut == 1\s*\n\s*\$\{OrIf\} \$PrevDesktopShortcut == 1\s*\n(\s*Delete "\$DESKTOP)/,
+    /\$\{If\} \$PrevDesktopShortcutUser == 1\s*\n(\s*Delete "\$DESKTOP)/,
     '$' + '{If} $DesktopShortcut == 1\n$1',
   );
   assert.notEqual(seeded, text, 'seeded-мутация прежнего условия не применилась');
