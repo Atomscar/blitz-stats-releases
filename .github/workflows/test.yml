@@ -161,6 +161,13 @@ jobs:
       - name: Dev-зависимости тестов (terser, fast-check)
         working-directory: src
         run: npm install --no-save --ignore-scripts --no-audit --no-fund terser@5.51.4 fast-check@4.11.0 esbuild@0.28.2 @biomejs/biome@2.6.10
+      - name: Biome sibling layout для prepackage-фикстур (как unit-tests)
+        run: |
+          sibling="$(dirname "$(dirname "$GITHUB_WORKSPACE")")/blitz-stats-exe-v2"
+          mkdir -p "$sibling/src-build/node_modules/.bin"
+          ln -sfn "$GITHUB_WORKSPACE/src/node_modules/.bin/biome" \
+            "$sibling/src-build/node_modules/.bin/biome"
+          ln -sfn "$GITHUB_WORKSPACE/biome.json" "$sibling/biome.json"
       - name: Unit tests (src/tools)
         run: node --test --test-timeout=120000 src/tools/*.test.cjs
       - name: Pack completeness

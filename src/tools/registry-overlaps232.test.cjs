@@ -727,6 +727,12 @@ function checkNaReasons(titlesText) {
     ) {
       naRows.push(cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`);
     } else if (cells[0] === 'NA') {
+      // П23FM234: точное число ячеек по форме, лишняя краснеет.
+      assert.equal(
+        cells.length,
+        cells[1] === 'SYS' ? 5 : 4,
+        `строка NA с лишней ячейкой поименно: ${line}`,
+      );
       const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
       const reason = cells[1] === 'SYS' ? cells[4] : cells[3];
       assert.ok(
@@ -802,8 +808,13 @@ const PHASE31_PART =
   'фаза-31: остаток строки поименно не пересчитан против выпущенного состояния, главный блокер фазы 31 в дерево не перенесён, пересчёт остатка обязателен, готовность по строке не заявляется';
 const NA_HYBRID_REASON =
   'отложено владельцем: гибрид 17 Dec 2026 — поименно в следующую версию, не отмена и не «не нужно»';
-function checkNamedContent(text, key, seen, label, exemptText) {
+function checkNamedContent(text, key, seen, label, exemptText, kind) {
   // П23RG234: исключение фазы 31 — только два точных шаблона поименно.
+  // П23FM234 (QC 18:44): шаблон только своего вида строки.
+  if (kind === 'FULL' && text === PHASE31_PART)
+    assert.fail(`шаблон остатка в доказательстве «полностью»: ${key}`);
+  if (kind === 'PART' && text === PHASE31_FULL)
+    assert.fail(`шаблон доказательства в остатке «частично»: ${key}`);
   if (!text || text === PHASE31_FULL || text === PHASE31_PART || text === exemptText) return;
   const body = text.slice(text.indexOf(':') + 1).trim();
   assert.ok(
@@ -830,6 +841,12 @@ function checkFullProof(titlesText) {
     ) {
       fullRows.push(cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`);
     } else if (cells[0] === 'FULL') {
+      // П23FM234: точное число ячеек по форме, лишняя краснеет.
+      assert.equal(
+        cells.length,
+        cells[1] === 'SYS' ? 5 : 4,
+        `строка FULL с лишней ячейкой поименно: ${line}`,
+      );
       const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
       const proof = cells[1] === 'SYS' ? cells[4] : cells[3];
       assert.ok(
@@ -837,7 +854,7 @@ function checkFullProof(titlesText) {
         `доказательство «полностью» без вида поименно: ${line}`,
       );
       assert.ok(!proofs.has(key), `доказательство «полностью» продублировано поименно: ${key}`);
-      checkNamedContent(proof, key, proofTexts, 'доказательство «полностью»');
+      checkNamedContent(proof, key, proofTexts, 'доказательство «полностью»', null, 'FULL');
       proofs.set(key, proof);
     }
   }
@@ -901,11 +918,17 @@ function checkPartRemainder(titlesText) {
     ) {
       partRows.push(cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`);
     } else if (cells[0] === 'PART') {
+      // П23FM234: точное число ячеек по форме, лишняя краснеет.
+      assert.equal(
+        cells.length,
+        cells[1] === 'SYS' ? 5 : 4,
+        `строка PART с лишней ячейкой поименно: ${line}`,
+      );
       const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
       const rest = cells[1] === 'SYS' ? cells[4] : cells[3];
       assert.ok(rest && kinds.test(rest), `остаток «частично» без вида поименно: ${line}`);
       assert.ok(!rests.has(key), `остаток «частично» продублирован поименно: ${key}`);
-      checkNamedContent(rest, key, restTexts, 'остаток «частично»');
+      checkNamedContent(rest, key, restTexts, 'остаток «частично»', null, 'PART');
       rests.set(key, rest);
     }
   }
