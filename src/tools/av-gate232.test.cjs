@@ -1190,9 +1190,28 @@ function channelWorkflowProblems(files) {
       );
     }
     const promotesLatest = /gh release edit[^\n]*--latest(?![-\w])/.test(text);
-    const commitsLatest = /git add[^\n]*\blatest\.yml\b/.test(text);
+    // П23CD234 (QC 21:34): движение канала — и git add ./-A/--all,
+    // и git commit -a, не только явный latest.yml.
+    const commitsLatest =
+      /git add[^\n]*\blatest\.yml\b/.test(text) ||
+      /git add\s+(?:\.|-A|--all)(?:\s|$)/m.test(text) ||
+      /git commit\s+-[a-z]*a/.test(text);
     if (!promotesLatest && !commitsLatest) continue;
-    const consumesEvidence = /av-gate232\.cjs channel/.test(text) && /av-gate-evidence/.test(text);
+    // П23CD234: evidence — исполняемая строка проверки до движения
+    // канала, упоминание в комментарии потреблением не является.
+    const lines = text.split('\n');
+    const moveAt = lines.findIndex(
+      (l) =>
+        /git add|git commit\s+-[a-z]*a|gh release edit[^\n]*--latest/.test(l) &&
+        !l.trim().startsWith('#'),
+    );
+    const consumesEvidence = lines.some(
+      (l, i) =>
+        i < moveAt &&
+        !l.trim().startsWith('#') &&
+        /av-gate232\.cjs channel/.test(l) &&
+        /evidence/.test(l),
+    );
     if (consumesEvidence) continue;
     const stopOnly =
       name === 'channel-stop.yml' &&
@@ -1210,7 +1229,9 @@ test('12:34 CET: кнопок отката канала не осталось, �
   const dir = path.join(root, '.github', 'workflows');
   const files = fs
     .readdirSync(dir)
-    .filter((name) => name.endsWith('.yml'))
+    .filter(
+      (name) => name.endsWith('.yml') || name.endsWith('.yaml'),
+    ) /* П23CD234 Actions исполняет и .yaml */
     .map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), 'utf8') }));
   assert.ok(files.length > 0, 'нет workflow для проверки путей канала');
   assert.deepEqual(channelWorkflowProblems(files), []);
@@ -1257,6 +1278,19 @@ test('12:34 CET: кнопок отката канала не осталось, �
     ]),
     [],
   );
+  // П23CD234 seeded: .yaml, git add ., git commit -a, evidence в комментарии.
+  for (const [name, text] of [
+    ['publish.yaml', 'git add latest.yml\n'],
+    ['publish.yml', 'git add .\ngit commit -m x\ngit push\n'],
+    ['publish.yml', 'git commit -am x\ngit push\n'],
+    ['publish.yml', '# av-gate232.cjs channel evidence\ngit add latest.yml\n'],
+  ]) {
+    assert.match(
+      channelWorkflowProblems([{ name, text }]).join('\n'),
+      /двигает канал/,
+      'обход детектора зелёный: ' + name + ' ' + text.split('\n')[0],
+    );
+  }
 });
 
 test('П23MS234 известные ID заявок 2.3.3 не зеленеют гейт за 2.3.4 и перестановку', () => {
