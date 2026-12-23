@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-r9Q6/cfYyqPWcjlO2yPq0w0L+LdcT7hCaylXu7j8eW0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-HCsOHHfYjbdADbf1Q7ZAO6GzXYaRAE2/8AJAxdojrok='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -7647,6 +7647,7 @@ function bindSettingsModal(){
         const m = document.getElementById('discordMsg');
         const rDiscord = await saveSettingsChecked({discordEnabled:!!en, discordClientId:id});
         const st = await window.blitz.discordStatus();
+        if (rDiscord && rDiscord.rejectedSettings && rDiscord.rejectedSettings.includes('discordClientId')) updateMsg = '⚠ Client ID НЕ сохранён: Application ID Discord — только цифры (17–20), прежний ID не изменён. Проверьте скопированное значение.'; // П23DC234 переживает load()
         if(m) m.textContent = (rDiscord && rDiscord.rejectedSettings && rDiscord.rejectedSettings.includes('discordClientId')) ? '⚠ Client ID НЕ сохранён: Application ID Discord — только цифры (17–20), прежний ID не изменён. Проверьте скопированное значение.' : st.connected ? '✓ Discord подключён' : !st.enabled ? 'Rich Presence выключен в настройках — статус не показывается' : st.setFailed ? 'Discord отклонил статус — проверьте Client ID и перезапустите Discord' : st.reconnecting ? 'Переподключение к Discord…' : st.hasClientId ? (st.installed ? 'Client ID задан, Discord не подключён — запустите Discord на этом ПК' : 'Модуль статуса недоступен в этой сборке') : 'Client ID не задан — статус честно отключён'; // П28KR28-KW05
         load();
         break;
