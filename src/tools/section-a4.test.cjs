@@ -317,3 +317,50 @@ test('свежий профиль: онбординг/тур не блокиру
   assert.ok(ui.includes("modal('Знакомство с Blitz Stats', markTourDone, { hideClose: true })"));
   assert.ok(ui.includes('if (cb && !silent) cb();'));
 });
+
+test('П23ID234 идентичность настроек сверена с аккаунтом файла: экспорт, свежий и свой импорт', () => {
+  const store = {
+    account: { account_id: 222, nickname: 'Second', region: 'eu' },
+    settings: { nickname: 'First', region: 'asia', searchRegion: 'na', theme: 'classic' },
+  };
+  const backup = A4.buildSettingsBackup(store, '2.3.4');
+  assert.equal(backup.settings.nickname, 'Second', 'экспорт: ник приведён к аккаунту');
+  assert.equal(backup.settings.region, 'eu', 'экспорт: регион приведён к аккаунту');
+  assert.equal(backup.settings.searchRegion, 'eu', 'экспорт: регион поиска приведён');
+  assert.ok(
+    (backup.exportWarnings || []).some((w) => w.includes('идентичность')),
+    'экспорт: приведение названо предупреждением',
+  );
+  // Битый файл: чужая идентичность внутри настроек при аккаунте файла.
+  const bad = JSON.parse(JSON.stringify(backup));
+  bad.settings.nickname = 'First';
+  bad.settings.region = 'asia';
+  bad.settings.searchRegion = 'na';
+  const fresh = A4.applySettingsBackup(
+    { settings: {} },
+    A4.parseSettingsBackup(JSON.stringify(bad)),
+  );
+  assert.equal(fresh.ok, true);
+  assert.equal(fresh.store.account.nickname, 'Second');
+  assert.equal(fresh.store.settings.nickname, 'Second', 'свежий импорт: чужой ник не лёг');
+  assert.equal(fresh.store.settings.region, 'eu', 'свежий импорт: чужой регион не лёг');
+  assert.ok(
+    fresh.skipped.some(
+      (x) => x.field === 'nickname' && x.reason.includes('не совпадает с аккаунтом файла'),
+    ),
+    'свежий импорт: пропуск назван честно поименно',
+  );
+  const own = A4.applySettingsBackup(
+    {
+      account: { account_id: 222, nickname: 'Second', region: 'eu' },
+      settings: { nickname: 'Second', region: 'eu' },
+    },
+    A4.parseSettingsBackup(JSON.stringify(bad)),
+  );
+  assert.equal(own.store.settings.nickname, 'Second', 'свой импорт: чужой ник не лёг');
+  assert.equal(own.store.settings.region, 'eu', 'свой импорт: чужой регион не лёг');
+  assert.ok(
+    !own.skipped.some((x) => x.reason.includes('чужого аккаунта')),
+    'свой импорт: причина не врёт про чужой файл',
+  );
+});

@@ -265,4 +265,31 @@ eq(
 );
 ok(gs.isRegistered('CommandOrControl+Shift+B'), 'дубль не снял регистрацию первой клавиши');
 
+// П23WR234 прогресс винрейтной цели дня десятыми, как попап и цель по боям.
+eq(
+  X.dailyGoalView({ battles: 100, wins: 55 }, { targetWinrate: 60 }).pct,
+  91.7,
+  '55/60 — 91,7 не 92',
+);
+eq(
+  X.dailyGoalView({ battles: 1000, wins: 599 }, { targetWinrate: 60 }).pct,
+  99.8,
+  '59,9/60 — 99,8 не 99',
+);
+eq(
+  X.dailyGoalView({ battles: 1000, wins: 1 }, { targetWinrate: 60 }).pct,
+  0.2,
+  'малый винрейт — не ноль',
+);
+eq(
+  X.dailyGoalView({ battles: 100000, wins: 1 }, { targetWinrate: 60 }).pct,
+  0.1,
+  'нижняя граница 0,1',
+);
+eq(
+  X.dailyGoalView({ battles: 1000, wins: 600 }, { targetWinrate: 60 }).pct,
+  100,
+  'цель закрыта — 100',
+);
+
 console.log('[WEXT-UNIT] PASS ' + n + '/' + n);

@@ -162,8 +162,8 @@ test('P2 19:50: собранная остановка сохраняет при�
   delete unbound.rollout.expiresAt;
   assert.equal(
     Automation.rolloutDecisionForTarget(unbound.rollout, '2.3.3', NOW232).action,
-    'stop',
-    'seeded без привязки обязан гейтить чужую версию — иначе детектор слеп',
+    'ignored',
+    'П23ST234 seeded без привязки не гейтит чужую версию (QC 16:34)',
   );
 });
 

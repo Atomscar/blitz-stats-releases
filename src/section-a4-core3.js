@@ -1,4 +1,4 @@
-// Blitz Stats — раздел А4, ядро 3: п.68 экспорт/импорт настроек и сессий без секретов; API прежний — реэкспорт из section-a4.js (===).
+// Blitz Stats — раздел А4, ядро 3: п.68 экспорт/импорт настроек и сессий без секретов; API прежний — …
 // biome-ignore-all format: уплотнённое ядро (лимит 600 строк, ratchet)
 const { strictIsoMs } = require('./strict-num230.js');
 const Pm228 = require('./pm228.js'); // ПМ 07:26: белый список импорта настроек
@@ -31,7 +31,7 @@ function battleAtMs230(b) { try { const v = b && typeof b === 'object' ? b.at : 
 function sortBattlesByAt230(arr) { return arr.map((b, i) => [battleAtMs230(b), i, b]).sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] - y[1])).map((x) => x[2]); }
 // ПСЕКР230: WG-ключ под его настоящим именем (application_id) и производные тоже режутся.
 const SECRET_KEY_RE = /(apiKey|aiKey|geminiKey|analyticsKey|license|licence|hwid|token|password|passwd|passcode|secret|wgAuth|discordClientId|application_?id|api_?key|client_?id|clientSecret|credential|private|access_?key|wg_?key|cookie|bearer|oauth|authorization|authHeader|recovery|backupCodes|twoFactor|2fa|appId|seed|jwt|keystore|csrf|webhook|session_?id|sessionKey|(^|_)auth(_|$)|authToken|authCode|seedPhrase|mnemonic|(^|_)key(_|$)|^key$|(^|_)(code|pair)($|_))/i; // П26DW-TH03
-// Невинные имена не теряем: allowlist только точные имена; authorName/authors/token_count — данные, authToken/tokenValue режутся.
+// Невинные имена не теряем: allowlist только точные имена; authorName/authors/token_count — данные, …
 const SECRET_ALLOW_RE = /^(token_?count|licensePlate|author|author[_-]?name|authors|monkey|hockey|donkey|turkey|hotkey|hotkeys|widgetHotkey|widgetViewHotkey|widgetQuitHotkey|keyboard|keybind|keybinds|hash_?rate)$/i; // П25CU-QN01 настоящие имена горячих клавиш
 function isSecretKey(k) {
   const key = String(k);
@@ -67,7 +67,7 @@ function isSecretKey(k) {
     n.includes('securitycode') ||
     n.includes('logincode') ||
     n.includes('onetimecode') ||
-    // JS01-230: userAuth/authValue/signature/hmac — секреты экспорта (author уже в allowlist выше и сюда не доходит).
+    // JS01-230: userAuth/authValue/signature/hmac — секреты экспорта (author уже в allowlist выше и …
     n === 'auth' ||
     (n.startsWith('auth') && !n.startsWith('author')) ||
     n.endsWith('auth') ||
@@ -85,12 +85,7 @@ const SECRET_YAML_RE230 = new RegExp('(?<![A-Za-z0-9_-])(?!(?:author(?:[_-]?name
 const SECRET_PATH_RE230 = /(\/(?!(?:author|token[_-]?count|hotkey)\/)[A-Za-z0-9_-]{0,64}(?:token|reset|verify|verification|magic|confirm|activate|activation|invite|password[-_]?reset|reset[-_]?password|(?:api|private|license)[_-]?key|(?:access|refresh)[_-]?token|secret|auth|cookie|bearer|jwt|pass(?:word|wd|code)|(?:security|access)[_-]?code|magic[-_]?link|key|session|hwid|otp|pin|csrf|signature)[A-Za-z0-9_-]{0,64}\/)[^/?#\s"']+/gi;
 function normalizeSecretNameForms(str) { /* П24AX-LT04: percent/entity только при %/& — без квадратичного отката */ /* ПDA1046D15-YN01: диакритика/невидимки в имени секрета — к ASCII-корню до NFKC, как scrub */ const folded = str.replace(/([A-Za-z])\p{M}+/gu, '$1').replace(/(?<=[A-Za-z])[\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0]+(?=[A-Za-z:=])/g, '').replace(/[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff\u0100-\u017f]+/g, (w) => /[A-Za-z]/.test(w) && [...w].some((ch) => ch.codePointAt(0) > 127) ? w.normalize('NFD').replace(/\p{M}/gu, '') : w); let out = folded.normalize('NFKC'); if (/[\u200b-\u200d\ufeff]/.test(out)) out = out.replace(/[\u200b-\u200d\ufeff]/g, ''); if (out.includes('&')) out = out.replace(/&(?:#0*61|#x0*3d|equals);/gi, '=').replace(/&(?:#0*58|#x0*3a|colon);/gi, ':'); if (!out.includes('%')) return out; return out.replace(/[A-Za-z0-9_-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9_-]*)+/g, (run) => /[A-Za-z]/.test(run.replace(/%[0-9A-Fa-f]{2}/g, '')) ? run.replace(/%([0-9A-Fa-f]{2})/g, (m, hex) => { const ch = String.fromCharCode(parseInt(hex, 16)); return /[A-Za-z0-9_-]/.test(ch) ? ch : m; }) : run); }
 /* DH2226D16-ZJR01..ZJR06: подписи, которые объектная форма и клиентский
-   scrub уже скрывали, а текстовая/серверная — нет: webhook/hookUrl и
-   privateKeyPem любым разделителем (включая пробел), ssid/wifiSsid,
-   составные гео-имена и gps-пара, homeAddress/birthDate текстом,
-   Digest-поля response/cnonce/opaque и пунктуационные разделители
-   ~/# у подписей секретов. Статусное слово после подписи — проза
-   диагностики, сохраняется. Паритет exe+web+воркер приёмника. */
+   scrub уже скрывали, а текстовая/серверная — нет: … */
 function hideLabelledZJR230(out) {
   const statusZJR =
     /^(?:unknown|missing|none|null|empty|error|errors|failed|failure|invalid|required|expired|declined|accepted|rejected|locked|blocked|active|inactive|valid|correct|wrong|changed|saved|stored|entered|shown|visible|hidden|enabled|disabled|received|sent|done|complete|completed|pending|timeout|ok|true|false|yes|no|неизвестно|неизвестен|неизвестна|отсутствует|пусто|пустой|ошибка|ошибки|неверн\p{L}*|ист[её]к\p{L}*|скрыто)$/iu;
@@ -157,7 +152,7 @@ function stripSecrets(value, depth, state) {
         )
         .replace(/([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:"']{1,512}@/gi, '$1[скрыто]@');
     }
-    // Паритет с вебом (blitz-db.js): XML-форма <apiKey>значение</apiKey> режется, <author>/<tokenCount>/<hotkey> — данные (тот же точный allowlist); сегменты имени ограничены {0,64} от backtracking.
+    // Паритет с вебом (blitz-db.js): XML-форма <apiKey>значение</apiKey> режется, …
     if (str.includes('<')) {
       str = str
         .replace(
@@ -195,7 +190,7 @@ function stripSecrets(value, depth, state) {
         .replace(/https:\/\/discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]+/gi, '[скрыто]') .replace(/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/._-]+/gi, '[скрыто]') .replace(/(\\"[A-Za-z0-9_-]{0,64}(?:api[_-]?key|token|secret|password|passwd|auth|cookie|session|bearer|jwt|csrf|hwid|webhook|seed|credential|private[_-]?key|license[_-]?key|application[_-]?id|client[_-]?secret)[A-Za-z0-9_-]{0,64}\\"\s*:\s*\\")[^"\\]*(\\")/gi, '$1[скрыто]$2') // П24AX-LT03: экранированный JSON внутри строки
         .replace(/\bBS-[A-Za-z0-9-]{8,}\b|\b[A-Z0-9]{4}(?:[-_. ][A-Z0-9]{4}){3,4}\b|\b(?:[A-Z0-9]{20}|(?=[A-Z0-9]*\d)[A-Z0-9]{21,})\b/gi, '[скрыто]') // П25CU-QM01 + П28OG28DH-OG01 голый токен 21+ с цифрой BS+5 групп+голая форма
         .replace(/\b(api[_-]?key|access[_-]?token|token|secret|password|cookie|session|auth|bearer|jwt|credential|webhook|sid|xsrf|key)\s*,\s*(?:(?=[^\s,;"'&]*\d)[^\s,;"'&]+|[A-Za-z0-9_-]{20,})/gi, '$1=[скрыто]') // DH1459-IW01 запятая: токен-подобное значение
-        // auth\w*/token\w*: authToken/authorization/tokenValue режутся, author/authorName/authors/tokenCount/token_count — нет.
+        // auth\w*/token\w*: authToken/authorization/tokenValue режутся, …
         .replace(
           /("(?:api[_-]?key|application_?id|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passphrase|secret|token(?!_?count")\w*|authorization|cookie|signature|hmac|auth(?!or(?:[_-]?name|s)?")\w*|otp\w*|private[_-]?key|license(?:[_-]?key)?|hwid|csrf|session[_-]?id|webhook|seed)"\s*:\s*")[^"]*(")/gi,
           '$1[скрыто]$2',
@@ -218,7 +213,7 @@ function stripSecrets(value, depth, state) {
         // Паритет с вебом: cookie="a b"/application_id='a b' и прочие секретные имена с quoted-значе…
         .replace(
           /((?<![A-Za-z0-9_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkey|hotkeys|keyboard|keybind|keybinds)["'`]?\s*[:=])[A-Za-z0-9_-]{0,64}(?:application[_-]?id|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passphrase|secret|token|authorization|cookie|bearer|jwt|signature|hmac|auth|otp|private[_-]?key|license(?:[_-]?key)?|hwid|csrf|webhook|seed|session)[A-Za-z0-9_-]{0,64}["'`]?\s*[:=]\s*(?:(?:bearer|token|basic)\s+)?)("[^"]*"|'[^']*')/gi,
-          // Кавычка значения сохраняется: single-quote форма не превращается в double-quote при повторном проходе.
+          // Кавычка значения сохраняется: single-quote форма не превращается в double-quote при …
           (_m, head, quoted) => head + quoted[0] + '[скрыто]' + quoted[0],
         )
         .replace(
@@ -227,13 +222,13 @@ function stripSecrets(value, depth, state) {
         )
         .replace(/\bCookie:\s*[^\n]+/gi, 'Cookie: [скрыто]')
         .replace(SECRET_IN_STRING_RE, '$1[скрыто]')
-        // KW01-230 + фаза 14 (338): key= режется и в query (?key=), и голой формой в тексте; monkey/hotkey — данные (граница слова слева не даёт съесть их хвост).
+        // KW01-230 + фаза 14 (338): key= режется и в query (?key=), и голой формой в тексте; …
         .replace(/(?<![A-Za-z0-9_-])(key\s*[:=;|]\s*)[^&#\s"']+/gi, '$1[скрыто]')
         .replace(
           /\b(password|passwd|passcode|pass|pwd|application_?id|session_?id|private[_-]?key|license(?:[_-]?key)?|hwid|csrf|webhook|seed|api[_-]?key|wg[_-]?key|client[_-]?id|access[_-]?token|refresh[_-]?token|client[_-]?secret|id_token|token(?!_?count\b)\w*|secret|authorization|auth(?!or(?:[_-]?name|s)?\b)\w*|cookie|salt|hash|sid|xsrf|magic[_-]?link|one[_-]?time[_-]?code|client[_-]?assertion|code[_-]?verifier)\s*[:=;|]\s*(?:(?:Bearer|Token|Basic)\s+)?[^\s,;"'&]+/gi, // П25DI-RU03: значение останавливается на &, соседние параметры URL целы
           '$1=[скрыто]',
         )
-        // KX18-230: префиксные ключи plain-формы (mySessionId=, userAuth=, xCookieValue=, myBearer=), allowlist author/tokenCount/hotkey жив.
+        // KX18-230: префиксные ключи plain-формы (mySessionId=, userAuth=, xCookieValue=, myBearer=), …
         .replace(
           /(?<![A-Za-z0-9_-])(?!(?:author(?:[_-]?name|s)?|token[_-]?count|hotkey|hotkeys|keyboard|keybind|keybinds)["'`]?\s*[:=])([A-Za-z0-9_-]{0,64}(?:application[_-]?id|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passphrase|secret|token|authorization|cookie|bearer|jwt|signature|hmac|auth|otp|private[_-]?key|license(?:[_-]?key)?|hwid|csrf|webhook|seed|session)[A-Za-z0-9_-]{0,64})["'`]?\s*[:=]\s*(?:(?:bearer|token|basic)\s+)?(?!(?:\[)?скрыто)[^\s,;"'&]+/gi,
           '$1=[скрыто]',
@@ -241,7 +236,7 @@ function stripSecrets(value, depth, state) {
         .replace(/Bearer\s+[^\s,;"']+/gi, 'Bearer [скрыто]') // ФF-230: короткий токен — тоже токен
         .replace(/(ключ\s+(?:WG|Wargaming)\s*[:=]\s*)[^\s,;"'&]+/gi, '$1[скрыто]') // П24BG-MT07
         .replace(/\b(token|api[_-]?key|secret|password|license(?:[_-]?key)?)\s+(?=[^\s,;"']*\d)[^\s,;"']+/gi, '$1 [скрыто]') // П24BG-MT07 пробельная форма
-        // DH1429-IN09: mykey/*key и русские метки пароль/ключ, паритет web; monkey/hotkey/keyboard/keybind — данные (allowlist).
+        // DH1429-IN09: mykey/*key и русские метки пароль/ключ, паритет web; …
         .replace(
           /(?<![A-Za-z0-9_-])(?!(?:monkey|hockey|donkey|turkey|hotkey|hotkeys|keyboard|keybind|keybinds)\s*[:=])([A-Za-z0-9_-]{0,64}key|пароль|ключ)(\s*[:=]\s*)[^\s,;"'&]+/gi,
           '$1$2[скрыто]',
@@ -269,7 +264,7 @@ function stripSecrets(value, depth, state) {
           (m, name, sep, val) =>
             /[:=]/.test(sep) || /\d/.test(val) || val.length >= 16 ? name + '=[скрыто]' : m,
         )
-        // П26DT-SX09: многословные подписи и русские метки с [:=]/is — паритет пакетной чистки: application id, ключ API, license key is, токен:, pin:.
+        // П26DT-SX09: многословные подписи и русские метки с [:=]/is — паритет пакетной чистки: …
         .replace(
           /(?<![\p{L}])(application\s+id|api\s+key|access\s+token|refresh\s+token|client\s+secret|private\s+key|license\s+key|licence\s+key|ключ\s+api|ключ\s+wg|ключ\s+wargaming|токен|пинкод|пин|pin)(["']?\s*(?:[:=]|\bis\b)\s*["']?|\s+)([^\s,;"'&]+)/giu, /* П28OG28DH-OG02 my api key <значение> */
           (m, label, sep, val) =>
@@ -287,9 +282,9 @@ function stripSecrets(value, depth, state) {
   if (value instanceof RegExp) return null;
   // ПCY04-230: Map/Date/Set не теряются молча в {}.
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.toISOString() : null;
-  // JS02-230: бинарное (Buffer/TypedArray/ArrayBuffer) в экспорт не едет: байты секрета как {"0":83,...} — та же утечка, только цифрами.
+  // JS02-230: бинарное (Buffer/TypedArray/ArrayBuffer) в экспорт не едет: байты секрета как …
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return null;
-  // AT02/HB02-230: цикл/общие ссылки (включая Map/Set) не дают экспоненциальный обход: активный предок -> null, завершённый объект переиспользуется из мемо.
+  // AT02/HB02-230: цикл/общие ссылки (включая Map/Set) не дают экспоненциальный обход: активный предок …
   const st = state || { memo: new WeakMap(), active: new Set() };
   if (st.active.has(value)) return null;
   if (st.memo.has(value)) return st.memo.get(value);
@@ -299,7 +294,7 @@ function stripSecrets(value, depth, state) {
     if (value instanceof Map) {
       outColl = {};
       for (const [k, v] of value) {
-        // KF05: объектный ключ не становится '[object Object]', __proto__ — данные через defineProperty, не прототип.
+        // KF05: объектный ключ не становится '[object Object]', __proto__ — данные через …
         if (typeof k !== 'string' && typeof k !== 'number') continue;
         const key = String(k);
         if (isSecretKey(key)) continue;
@@ -360,7 +355,7 @@ function buildSettingsBackup(store, appVersion) {
   const rawStoreOP = store || {}; const droppedTopOP = (() => { try { return isObj(rawStoreOP) ? Object.keys(rawStoreOP).filter((k) => { try { void rawStoreOP[k]; return false; } catch (_e) { return true; } }) : []; } catch (_e) { return ['store']; } })(); const s = rawStoreOP && typeof rawStoreOP === 'object' ? stripSecrets(rawStoreOP, 0) : {}; // П28OP28-OP04 снимок store: бросающий геттер пропускает поле, не роняет экспорт; живые секреты ниже — из исходного store
   // DH1429-IN02: без аккаунта сессия/цели/вотчлист прежнего игрока не едут.
   const hasAcc = !!(s.account && (s.account.account_id != null || s.account.nickname));
-  // П28MR28-MR02 (остаток IN02/JW06): чужие разделы/строки под своим аккаунтом не едут; watchlist — другие игроки намеренно.
+  // П28MR28-MR02 (остаток IN02/JW06): чужие разделы/строки под своим аккаунтом не едут; watchlist — …
   const ownCanonMR = hasAcc ? canonAccountId230(s.account.account_id) : null; const ownRegMR = hasAcc && typeof s.account.region === 'string' ? s.account.region.trim().toLowerCase().replace(/^com$/, 'na') : '';
   const alienMR = (r) => { if (!isObj(r)) return false; const rids = [r.accountId, r.account_id, r.ownerAccountId, r.owner_account_id].filter((v) => v != null && v !== ''); if (rids.some((v) => ownCanonMR == null || canonAccountId230(v) !== ownCanonMR)) return true; return [r.region, r.ownerRegion, r.owner_region].some((v) => { const rr = typeof v === 'string' && v.trim() ? v.trim().toLowerCase().replace(/^com$/, 'na') : null; return v != null && String(v).trim() !== '' && (!['eu', 'na', 'asia', 'ru'].includes(rr) || !!(ownRegMR && rr !== ownRegMR)); }); };
   const battlesAllMR = hasAcc && Array.isArray(s.sessionBattles) ? s.sessionBattles.filter((b) => !alienMR(b)) : []; const battles = sortBattlesByAt230(battlesAllMR).slice(-100); // KW03 + П25DA-RE04
@@ -438,13 +433,14 @@ function buildSettingsBackup(store, appVersion) {
         if (!hasAcc || (clean.questsLegacyClaimedBy != null && !claimedOwnKC28))
           delete clean.questsLegacyClaimedBy;
       }
-      // П28NT28-NT05: экспорт не кладёт null-служебные значения и consent-false — импорт собственного файла без пугающих skipped.
+      // П28NT28-NT05: экспорт не кладёт null-служебные значения и consent-false — импорт собственного …
       if (clean && typeof clean === 'object') { for (const k of ['popupPreset', 'widgetHoverDim', 'widgetHoverDimLevel', 'sessionModes', 'accountId', 'onboardingStarted', 'keyStorage', 'diagInstallId']) delete clean[k]; if (clean.crashDumpConsent !== false) delete clean.crashDumpConsent; if (clean.aiProvider === 'pollinations') delete clean.aiProvider; if (clean.autoDetectGame === true) delete clean.autoDetectGame; if (clean.autoSessionOnGameLaunch === true) delete clean.autoSessionOnGameLaunch; if (clean.uiZoom === null) delete clean.uiZoom; if (clean.betaChannelChoice === null) delete clean.betaChannelChoice; if (clean.autostartExplicitOffAt === null) delete clean.autostartExplicitOffAt; /* ПDH0306D16-UD01 дефолты свежих настроек не едут в собственный экспорт как skipped */ /* П29TK29-TK04 false едет, true файл не включает */ /* П29RO29-RO05 служебные/consent-ключи собственный импорт не применяет — в экспорт не едут */ /* П28NV28-NV11 мёртвые ключи не едут в собственный экспорт */ if (clean.widgetRows === null) delete clean.widgetRows; if (clean.widgetViewsEnabled === null) delete clean.widgetViewsEnabled; for (const k of 'betaChannel autostart errorReporting analyticsOptIn gpuSafeMode ocrResultPopup replayWatch discordEnabled speechEnabled aiEnabled widgetClickThrough ollama obsOverlayEnabled widgetContentProtection onboardingDone tourDone'.split(' ')) if (clean[k] === true) delete clean[k]; } /* П29TK29-TK04 consent-false едет в файле: импорт применяет false и выключает ручное включение, а не молча оставляет; consent-true не едет и файлом не включается */
       // П29PN29-PN05: экспорт канонизирует тему тем же белым списком…
       if (clean && typeof clean === 'object' && 'theme' in clean) {
         const themeCanon = typeof clean.theme === 'string' ? clean.theme.trim().toLowerCase() : '';
         clean.theme = 'battle metal sunset classic emblem dawn_battle winter_battle desert_battle night_city_ruins hangar forest_fog night_explosions coast_battle thunderstorm mountain_sunset city_day autumn_forest swamp_fog steppe industrial river_bridge snow_mountains airfield castle_ruins aurora'.split(' ').includes(themeCanon) ? themeCanon : 'emblem';
       }
+      if (clean && typeof clean === 'object') { const idNick = hasAcc && typeof s.account.nickname === 'string' ? s.account.nickname.trim() : ''; const badId = []; if (idNick && clean.nickname && clean.nickname !== idNick) { clean.nickname = idNick; badId.push('nickname'); } if (ownRegMR && clean.region && clean.region !== ownRegMR) { clean.region = ownRegMR; badId.push('region'); } if (ownRegMR && clean.searchRegion && String(clean.searchRegion).trim().toLowerCase().replace(/^com$/, 'na') !== ownRegMR) { clean.searchRegion = ownRegMR; badId.push('searchRegion'); } if (!hasAcc && clean.nickname) { delete clean.nickname; badId.push('nickname'); } if (badId.length) exportWarnings.push('settings: идентичность приведена к аккаунту файла (' + badId.join(', ') + ')'); } /* П23ID234 */
       return clean;
     })(),
     session: stripSecrets(sessionMR, 0),
@@ -476,7 +472,7 @@ function buildSettingsBackup(store, appVersion) {
       widgetPosByDisplay: isObj(s.widgetPosByDisplay) ? s.widgetPosByDisplay : {},
     }),
   };
-  // П30UL05: разделы, которые импорт пропустит поименно, названы уже при экспорте — круг экспорт→импорт не теряет молча.
+  // П30UL05: разделы, которые импорт пропустит поименно, названы уже при экспорте — круг экспорт→импорт …
   if (sessionMR && !Pm228.sanitizeImportedSession(sessionMR)) exportWarnings.push('session: битая сессия не восстановится при импорте');
   if (dailyGoalsMR && !Pm228.sanitizeImportedDailyGoals(dailyGoalsMR)) exportWarnings.push('dailyGoals: цели дня вне диапазона не восстановятся при импорте');
   if (s.widgetView !== undefined && !['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'].includes(s.widgetView)) exportWarnings.push('widgetView: неизвестный вид виджета не восстановится при импорте');
@@ -494,7 +490,6 @@ function buildSettingsBackup(store, appVersion) {
   if (exportWarnings.length) doc.exportWarnings = exportWarnings;
   return scrubExactSecrets230(shrinkBackupDoc(doc), collectLiveSecretValues230(rawStoreOP) /* П28OP28-OP04 */, 0); // KW04-230 + П27EQ-DH-VI07
 }
-
 function parseSettingsBackup(text) {
   // Лимит — в байтах, не символах: 3М кириллицы = 6МБ.
   const byteLen =
@@ -537,7 +532,7 @@ function parseSettingsBackup(text) {
   }
   if (doc.appVersion != null && typeof doc.appVersion !== 'string') return { ok: false, message: 'В файле настроек битая версия приложения.' }; /* ПDH2009D16-ZIB06 паритет метаданных */
   if (!isObj(doc.settings)) return { ok: false, message: 'В файле нет настроек.' };
-  // Отсутствующее поле (undefined) != пустое/null в файле: пустое честно очищает store при восстановлении, отсутствующее — не трогает.
+  // Отсутствующее поле (undefined) != пустое/null в файле: пустое честно очищает store при …
   const has = (k) => Object.hasOwn(doc, k);
   // AT05: поле есть, но битое — не тихий ok: отброшенное называется.
   const skipped = [];
@@ -594,11 +589,11 @@ function parseSettingsBackup(text) {
     },
   };
 }
-// Чистое применение: текущий store не мутируется; секреты текущего store сохраняются (импорт их не затирает), откат = прежний объект.
+// Чистое применение: текущий store не мутируется; секреты текущего store сохраняются (импорт их не …
 function applySettingsBackup(store, parsed) {
   const readParsedOP = (k) => { try { return parsed?.[k]; } catch (_e) { return null; } }; const parsedDocOP = readParsedOP('doc'); const parsedSkippedOP = readParsedOP('skipped'); // П28OP28-OP04 геттеры parsed не роняют импорт
   if (!readParsedOP('ok')) return { ok: false, message: readParsedOP('message') || 'Битый файл.' };
-  // AT04: циклический/общий store не роняет импорт JSON.stringify — клон с WeakMap сохраняет структуру, оригинал не мутируется.
+  // AT04: циклический/общий store не роняет импорт JSON.stringify — клон с WeakMap сохраняет структуру, …
   const cloneValue = (v, seen, droppedOP, pathOP) => { // П28OP28-OP04 пропущенные геттеры называются поименно
     if (!v || typeof v !== 'object') return v;
     // ПCY44-230: клон не разделяет Date/Set/Map с оригиналом (rollback).
@@ -706,6 +701,7 @@ function applySettingsBackup(store, parsed) {
   // аккаунта не ложатся, текущие значения сохраняются, пропуск назван
   // поименно и поле уходит из applied; тема и прочие общие применяются.
   if (!boundOk) for (const f of ['nickname', 'region', 'searchRegion', 'questsUnlocked', 'questsByAccount']) { const ai = clean.applied.indexOf(f); if (ai < 0) continue; clean.applied.splice(ai, 1); if (isObj(cur.settings) && Object.hasOwn(cur.settings, f)) next.settings[f] = cloneValue(cur.settings[f], new WeakMap()); else delete next.settings[f]; skipped.push({ field: f, reason: boundReasonZY.replace('раздел', 'поле аккаунта') }); /* ПDH0929D16-ZY12 */ }
+  if (boundOk) { const idBad = (f, ok) => { if (ok) return; const ai = clean.applied.indexOf(f); if (ai < 0) return; clean.applied.splice(ai, 1); if (isObj(cur.settings) && Object.hasOwn(cur.settings, f)) next.settings[f] = cloneValue(cur.settings[f], new WeakMap()); else if (f === 'nickname' && docNick) next.settings[f] = doc.account.nickname.trim(); else if ((f === 'region' || f === 'searchRegion') && docRegion) next.settings[f] = docRegion; else delete next.settings[f]; skipped.push({ field: f, reason: 'идентичность в настройках файла не совпадает с аккаунтом файла — поле не применено' }); }; idBad('nickname', !docNick || String(next.settings.nickname || '').trim().toLowerCase() === docNick); idBad('region', !docRegion || String(next.settings.region || '').trim().toLowerCase().replace(/^com$/, 'na') === docRegion); idBad('searchRegion', !docRegion || !next.settings.searchRegion || String(next.settings.searchRegion).trim().toLowerCase().replace(/^com$/, 'na') === docRegion); } /* П23ID234 свежий/свой импорт: идентичность настроек сверена с аккаунтом файла, причина пропуска честная */
   // П27HB-XP01: свежий store без владельца + разделы аккаунта из файла…
   const freshNoOwner = curAccId == null && !curNick;
   if (boundOk && freshNoOwner && docCanonId != null && docRegion) { /* DH1054D16-ZBK02 */
@@ -717,7 +713,7 @@ function applySettingsBackup(store, parsed) {
   }
   if (boundOk && isObj(next.settings.questsByAccount) /* П29PC29-PC02 только запись владельца привязки, чужие названы пропуском */ && clean.applied.includes('questsByAccount')) { const ownIdPC = docCanonId != null ? docCanonId : curCanonId; const ownRegPC = docRegion || curRegion; const keptPC = {}; let alienPC = 0; for (const k of Object.keys(next.settings.questsByAccount)) { const km = /^(\d{1,16})(?::([a-z]+))?$/.exec(k); const kReg = km?.[2] ? km[2].replace(/^com$/, 'na') : 'eu'; if (ownIdPC != null && km && canonAccountId230(km[1]) === ownIdPC && (!ownRegPC || kReg === ownRegPC)) defData(keptPC, km[2] ? ownIdPC + ':' + kReg : String(ownIdPC), next.settings.questsByAccount[k]); else alienPC++; } next.settings.questsByAccount = keptPC; if (alienPC) skipped.push({ field: 'questsByAccount', reason: 'записи квестов чужих аккаунтов не применены: ' + alienPC }); }
   const sessionRaw = Pm228.sanitizeImportedSession(doc.session);
-  // П28JN-ZX03 + П28MR28-MR03 (остаток MG01/ZX03): владелец внутри файла — каноном пакетного валидатора; чужие не применяются.
+  // П28JN-ZX03 + П28MR28-MR03 (остаток MG01/ZX03): владелец внутри файла — каноном пакетного …
   const sessionOwnerId = docCanonId != null ? docCanonId : curCanonId;
   const ownerRegionMR = docRegion || curRegion;
   const alienMR3 = (r) => { if (!isObj(r)) return false; const rids = [r.accountId, r.account_id, r.ownerAccountId, r.owner_account_id].filter((v) => v != null && v !== ''); if (rids.some((v) => sessionOwnerId == null || canonAccountId230(v) !== sessionOwnerId)) return true; return [r.region, r.ownerRegion, r.owner_region].some((v) => { const rr = typeof v === 'string' && v.trim() ? v.trim().toLowerCase().replace(/^com$/, 'na') : null; return v != null && String(v).trim() !== '' && (!['eu', 'na', 'asia', 'ru'].includes(rr) || !!(ownerRegionMR && rr !== ownerRegionMR)); }); };
@@ -732,7 +728,7 @@ function applySettingsBackup(store, parsed) {
     applied.push('session');
   }
   if (boundOk && Array.isArray(doc.sessionBattles)) {
-    // ПСЕКР230: битые записи чистятся по полям (win:'yes', tank:{}, at:'garbage' не импортируются как есть).
+    // ПСЕКР230: битые записи чистятся по полям (win:'yes', tank:{}, …
     const seenRecordIds = new Set(); // KW17-230: Set dedupe
     const posBattleIdA4 = (v) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim().replace(/^0+(?=\d)/, '')) : v; return Number.isSafeInteger(n) && n > 0 ? n : null; }; // П28LT28-LW04
     const alienBattlesMR = doc.sessionBattles.filter((b) => alienMR3(b)).length; // П28MR28-MR03
@@ -778,7 +774,7 @@ function applySettingsBackup(store, parsed) {
         recordId: typeof b.recordId === 'string' ? b.recordId.slice(0, 64) : typeof b.recordId === 'number' && Number.isFinite(b.recordId) ? String(b.recordId) : null,
         arenaId: posBattleIdA4(b.arenaId), id: posBattleIdA4(b.id), // П28LT28-LW04
       })).filter((_b, _i, arr) => { mappedBattlesZFN = arr.length; return true; })
-      // JS23-230+KW17-230 + П25DG-RN03: один recordId — новейшая копия (разворот: первая с конца), dedupe через Set. П28LT28-LW07: равный at конфликтного дубля решает канон строки.
+      // JS23-230+KW17-230 + П25DG-RN03: один recordId — новейшая копия (разворот: первая с конца), …
       .map((b) => ({ b, atMs: b.at ? Date.parse(b.at) : 0, key: JSON.stringify(b) }))
       .sort((x, y) => x.atMs - y.atMs || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0))
       .map((e) => e.b)
@@ -796,7 +792,7 @@ function applySettingsBackup(store, parsed) {
     if (cleanedBattles.length > 0 || doc.sessionBattles.length === 0) { next.sessionBattles = cleanedBattles; applied.push('sessionBattles'); }
   }
   if (boundOk && Array.isArray(doc.goals)) {
-    // Белый список полей цели: сырые поля (apiKey и т.п.) и отрицательный target в store не импортируются (AT03).
+    // Белый список полей цели: сырые поля (apiKey и т.п.) и отрицательный target в store не …
     const alienGoalsMR = doc.goals.filter((g) => alienMR3(g)).length; // П28MR28-MR03
     if (alienGoalsMR) skipped.push({ field: 'goals', reason: 'цели чужого аккаунта не применены: ' + alienGoalsMR });
     const cleanedGoalsRaw = doc.goals
@@ -836,7 +832,7 @@ function applySettingsBackup(store, parsed) {
         };
       })
       .filter(Boolean);
-    // П28NO28-NO03: конфликтный дубль id решает канон строки (меньшая JSON-строка, как dedupCap пакета), не порядок файла; конфликт назван.
+    // П28NO28-NO03: конфликтный дубль id решает канон строки (меньшая JSON-строка, как dedupCap …
     const cleanedGoals = (() => { const byId = new Map(); let conflict = false; for (const g of cleanedGoalsRaw) { const prev = byId.get(g.id); if (!prev) byId.set(g.id, g); else { if (JSON.stringify(prev) !== JSON.stringify(g)) conflict = true; if (JSON.stringify(g) < JSON.stringify(prev)) byId.set(g.id, g); } } if (conflict) skipped.push({ field: 'goals', reason: 'конфликт дублей целей: оставлена детерминированная копия, остальные отброшены' }); return [...byId.values()].slice(0, 50); })();
     if (doc.goals.length > cleanedGoals.length) { const dupGoalsZFN = Math.max(0, cleanedGoalsRaw.length - cleanedGoals.length - Math.max(0, cleanedGoalsRaw.length - 50)); const capGoalsZFN = Math.max(0, cleanedGoalsRaw.length - dupGoalsZFN - 50); const badGoalsZFN = Math.max(0, doc.goals.length - cleanedGoalsRaw.length - alienGoalsMR); skipped.push({ field: 'goals', reason: 'цели: отброшено дублей ' + dupGoalsZFN + ', битых ' + badGoalsZFN + ', обрезано до капа 50: ' + capGoalsZFN + ', осталось ' + cleanedGoals.length + ' из ' + doc.goals.length }); } /* DH1706D16-ZFN05 класс причин числами */
     // EE01-230: все цели битые — локальные не стираем.
@@ -856,7 +852,7 @@ function applySettingsBackup(store, parsed) {
     applied.push('dailyGoals');
   }
   if (boundOk && Array.isArray(doc.watchlist)) {
-    // Белый список вотчлиста в форме store {account_id,nickname,region}: пустой ник/битый id/сырые поля не импортируются (AT03).
+    // Белый список вотчлиста в форме store {account_id,nickname,region}: пустой ник/битый id/сырые поля …
     const cleanedWatchlistRaw = doc.watchlist
       .map((w) => {
         if (!isObj(w)) return null;
@@ -925,7 +921,7 @@ function applySettingsBackup(store, parsed) {
     }
     if (widgetApplied) applied.push('widgetLayout');
   }
-  // П25BN-NS08: период канона девяти значений и его guard применяются из файла; битый период назван пропуском, текущий не затирается.
+  // П25BN-NS08: период канона девяти значений и его guard применяются из файла; битый период назван …
   const cpPairZIS = (() => { const cp = doc.customPeriod; const dayOk = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof d === 'string' ? d : ''); if (!m) return false; const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3]; }; const gd = (() => { const n = new Date(); n.setHours(n.getHours() - 5); return n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'); })(); const valid = (cp) => cp && typeof cp === 'object' && !Array.isArray(cp) && dayOk(cp.from) && dayOk(cp.to) && cp.from <= cp.to && cp.to <= gd; return doc.period === 'custom' && !(doc.customPeriod !== undefined ? valid(cp) : valid(next.customPeriod)); })(); /* DH2114D16-ZIS01 пара period/customPeriod валидируется вместе */
   if (doc.period !== undefined) {
     if (cpPairZIS) skipped.push({ field: 'period', reason: 'custom без валидных дат в файле — текущий период и даты сохранены' }); /* DH2114D16-ZIS01 */
@@ -941,7 +937,7 @@ function applySettingsBackup(store, parsed) {
     } else skipped.push({ field: 'period', reason: 'неизвестный период в файле настроек' });
   }
   if (doc.periodMigrated221 !== undefined && !applied.includes('period')) { next.periodMigrated221 = guardOn230(doc.periodMigrated221); applied.push('periodMigrated221'); } // П29RP29-RP08 guard без period не теряется
-  // П25CU-QN07: mode и customPeriod валидируются независимо от period — файл без period не теряет их молча, битые названы в skipped.
+  // П25CU-QN07: mode и customPeriod валидируются независимо от period — файл без period не теряет их …
   if (doc.customPeriod !== undefined) {
     const cp = doc.customPeriod;
     const dayOk = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof d === 'string' ? d : ''); if (!m) return false; const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3]; };
@@ -954,7 +950,7 @@ function applySettingsBackup(store, parsed) {
     if (['regular', 'rated'].includes(doc.mode)) { next.mode = doc.mode; applied.push('mode'); }
     else skipped.push({ field: 'mode', reason: 'неизвестный режим боёв в файле' });
   }
-  // П29QF29: предпочтения применяются всегда, аккаунтные — только при совпадении привязки; формы валидируются белым списком, битое — skipped.
+  // П29QF29: предпочтения применяются всегда, аккаунтные — только при совпадении привязки; формы …
   if (doc.vehiclesColumns !== undefined && doc.vehiclesColumns !== null) { /* ПDH2009D16-ZIB01 */
     const colsQF = cleanColsRP(doc.vehiclesColumns); // П29RP29-RP02 белый список как web
     if ((Array.isArray(doc.vehiclesColumns) && doc.vehiclesColumns.length === 0) || (colsQF?.length)) { next.vehiclesColumns = Array.isArray(doc.vehiclesColumns) && doc.vehiclesColumns.length === 0 ? null : colsQF; /* ПDH2009D16-ZIB01 null QF = отсутствует */ applied.push('vehiclesColumns'); if (Array.isArray(doc.vehiclesColumns) && colsQF.length < new Set(doc.vehiclesColumns).size) skipped.push({ field: 'vehiclesColumns', reason: 'отброшено неизвестных/лишних колонок ' + (new Set(doc.vehiclesColumns).size - colsQF.length) + ' (белый список, кап 24)' }); } // П29RP29-RP04
@@ -985,7 +981,6 @@ function applySettingsBackup(store, parsed) {
     skipped: (() => { const dedupZBU = skipped.filter((x, i) => skipped.findIndex((y) => y.field === x.field && (y.reason === x.reason || ['maxBattleDamage', 'maxBattleFrags', 'maxBattleXp'].includes(x.field))) === i); return dedupZBU.length > 100 ? dedupZBU.slice(0, 99).concat([{ field: 'skipped', reason: 'ещё ' + (dedupZBU.length - 99).toLocaleString('ru-RU') + ' ' + ((dedupZBU.length - 99) % 10 === 1 && (dedupZBU.length - 99) % 100 !== 11 ? 'пропущенное поле' : (dedupZBU.length - 99) % 10 >= 2 && (dedupZBU.length - 99) % 10 <= 4 && ((dedupZBU.length - 99) % 100 < 12 || (dedupZBU.length - 99) % 100 > 14) ? 'пропущенных поля' : 'пропущенных полей') + ' не показано поименно (всего ' + dedupZBU.length.toLocaleString('ru-RU') + ')' /* DH1729D16-ZFX03 */ }]) : dedupZBU; })(), /* DH1129D16-ZBU08 кап с итогом */
   };
 }
-
 module.exports = {
   SETTINGS_BACKUP_VERSION,
   buildSettingsBackup,

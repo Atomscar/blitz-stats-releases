@@ -201,7 +201,15 @@ function longestHexRun(hex, step) {
   }
   return best;
 }
-function submissionIdProblem(label, value) {
+// П23MS234 известные ID заявок прошлых версий поименно: гейт не
+// зеленит скопированный ID прошлой версии за новую и перестановку
+// известных ID между Setup и Portable. Список пополняется при
+// каждой новой подаче (чеклист docs/wdsi-checklist-230.md).
+const KNOWN_PAST_SUBMISSION_IDS = new Map([
+  ['1d414b18-2a8b-45e1-ae12-61561cf0ba38', { version: '2.3.3', kind: 'Setup' }],
+  ['bc769b43-faec-4a40-b929-867444c0a7de', { version: '2.3.3', kind: 'Portable' }],
+]);
+function submissionIdProblem(label, value, gateVersion) {
   const id = String(value || '').trim();
   if (!id) return `нет идентификатора отправки в Microsoft для ${label}`;
   if (/\s/.test(id)) return `идентификатор отправки для ${label} содержит пробелы`;
@@ -213,6 +221,21 @@ function submissionIdProblem(label, value) {
     );
   }
   const lower = id.toLowerCase();
+  const knownPast = KNOWN_PAST_SUBMISSION_IDS.get(lower);
+  if (knownPast && String(gateVersion || '') !== knownPast.version) {
+    return (
+      `идентификатор отправки для ${label} «${id}» — известная заявка ` +
+      `${knownPast.kind} версии ${knownPast.version}, а не новая отправка` +
+      (gateVersion ? ` за версию ${gateVersion}` : '') +
+      ': ID прошлой версии гейт не зеленит, дубль не подавать'
+    );
+  }
+  if (knownPast && knownPast.kind !== label) {
+    return (
+      `идентификатор отправки для ${label} «${id}» — известная заявка ` +
+      `${knownPast.kind} версии ${knownPast.version}: ID Setup и Portable переставлены`
+    );
+  }
   if (CANONICAL_EXAMPLE_UUIDS.has(lower)) {
     return (
       `идентификатор отправки для ${label} «${id}» — канонический пример UUID ` +
@@ -323,10 +346,10 @@ function microsoftResultProblem(label, value) {
 // Portable — разные файлы с разными хэшами, репутация одного не
 // покрывает другой. ID без чистого результата Microsoft гейт не
 // зеленит (09:53 CET).
-function submissionVerdict(setupId, portableId, setupResult, portableResult) {
+function submissionVerdict(setupId, portableId, setupResult, portableResult, version) {
   const problems = [
-    submissionIdProblem('Setup', setupId),
-    submissionIdProblem('Portable', portableId),
+    submissionIdProblem('Setup', setupId, version),
+    submissionIdProblem('Portable', portableId, version),
     microsoftResultProblem('Setup', setupResult),
     microsoftResultProblem('Portable', portableResult),
   ].filter(Boolean);
@@ -454,6 +477,7 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
       evidence.files?.portable?.microsoft?.submissionId,
       evidence.files?.setup?.microsoft?.result,
       evidence.files?.portable?.microsoft?.result,
+      version,
     ).problems,
   );
   for (const name of ['setup', 'portable']) {
@@ -553,6 +577,7 @@ function buildEvidence(input, nowEpoch) {
       input?.portableId,
       input?.setupResult,
       input?.portableResult,
+      input?.version,
     ).problems,
   );
   problems.push(...defenderVerdict(input?.defender?.verdict, input?.defender?.skipReason).problems);
@@ -698,7 +723,7 @@ if (require.main === module) {
   } else if (cmd === 'submission') {
     code = printVerdict(
       'Microsoft submission',
-      submissionVerdict(args[0], args[1], args[2], args[3]),
+      submissionVerdict(args[0], args[1], args[2], args[3], args[4]),
     );
   } else if (cmd === 'defender') {
     code = printVerdict('Defender', defenderVerdict(args[0], args.slice(1).join(' ')));

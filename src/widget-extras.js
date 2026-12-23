@@ -1,4 +1,4 @@
-// Blitz Stats 2.2.7, пакет 4б (п.15–21): чистые функции семи улучшений виджета — snap, цикл видов, цель дня, спарклайн, клик по цифре, текст статистики, приглушение. Без Electron/сети (tools/widget-extras.test.cjs).
+// Blitz Stats 2.2.7, пакет 4б (п.15–21): чистые функции семи улучшений виджета — snap, цикл видов, …
 // biome-ignore format: компактно (ratchet модуля)
 // ПВИД229: строгие цифры; невозможное = null, не кламп и не ноль. Строка/bool — не цифра.
 const { normalizeResult, looseBool, pluralRu, canonNumZLX, strictIsoMs } = require('./strict-num230.js');
@@ -32,8 +32,7 @@ function strictNonNeg(v) {
   const n = canonNumZLX(v);
   return n != null && n >= 0 ? n + 0 : null;
 }
-
-// ---------- п.16: snap к краям/углам workArea ---------- Порог и отступ совпадают с существующей сеткой 9 точек (28px порог сетки, отступ 12px), чтобы край и угол сетки не спорили: snap к краю ставит плашку
+// ---------- п.16: snap к краям/углам workArea ---------- Порог и отступ совпадают с …
 // ровно туда же, куда поставил бы угол сетки.
 const SNAP_THRESHOLD = 16;
 const SNAP_MARGIN = 12;
@@ -114,7 +113,6 @@ function snapToWorkAreaEdges(pos, size, wa, threshold) {
     snappedY: snappedY && (ry === top || ry === bottom),
   };
 }
-
 // ---------- ПЧ: приглушение убрано ---------- Приказ 12 Dec 08:44: приглушение плашки с ползунком яркости
 // удалено. Яркость всегда полная, сохранённые старые значения игнорируются. Функции оставлены как честный
 // no-op для старых вызовов/импортов: opacity всегда 1.
@@ -135,7 +133,6 @@ function clampHoverDimLevel(v) {
 function hoverDimOpacity() {
   return 1;
 }
-
 // ---------- п.18: прогресс дневной цели ---------- Только реальные цифры dailyProgress(). Нет цели — null
 // (виджет ничего не показывает и места не занимает). Цель по боям главнее: у неё есть честный прогресс X/Y;
 // цель только по винрейту — текущий винрейт дня против цели, без боёв сегодня — честное «—».
@@ -341,7 +338,13 @@ function dailyGoalView(progress, goals) {
     const pct =
       wr == null
         ? null
-        : Math.min(exactWrMet(targetWinrate) ? 100 : 99, Math.round((100 * wr) / targetWinrate));
+        : Math.max(
+            wr > 0 && !exactWrMet(targetWinrate) ? 0.1 : 0,
+            Math.min(
+              exactWrMet(targetWinrate) ? 100 : 99.9,
+              Math.round((1000 * wr) / targetWinrate) / 10,
+            ),
+          ); // П23WR234 десятые+граница, как попап
     return {
       kind: 'winrate',
       winrate: wr,
@@ -368,7 +371,6 @@ function dailyGoalView(progress, goals) {
   }
   return null;
 }
-
 // ---------- п.19: спарклайн винрейта сессии ---------- Точки — накопленный винрейт сессии после каждого
 // реального боя из журнала (sessionBattles, win:boolean). ПГ: точка с первого боя, линия со второго (раньше
 // до 5 боёв спарклайн молча отсутствовал — «нету графиков»); 0 боёв — null, выдуманной точки нет.
@@ -825,7 +827,6 @@ function sparklineSvg(battles, width, height) {
       '</title></circle></svg>',
   };
 }
-
 // ---------- п.20: клик по цифре → вид ---------- Карта: винрейт/бои/серия → «Сессия», урон → «Сессия по
 // танкам», выживаемость → «Карьера». Цель выключена — запасной вид; уже в целевом виде — следующий
 // осмысленный (сессия ↔ танки), а не мёртвый клик.
@@ -907,7 +908,6 @@ function isClickGesture(down, up) {
   if (dt < 0 || dt > 600) return false;
   return true;
 }
-
 // п.21: текст статистики — widget-stats-text.js (ratchet).
 const { buildStatsText, fmtPctNum } = require('./widget-stats-text.js').createWidgetStatsText({
   strictCount,
@@ -916,7 +916,6 @@ const { buildStatsText, fmtPctNum } = require('./widget-stats-text.js').createWi
   pluralRu,
   pick,
 });
-
 module.exports = {
   SNAP_THRESHOLD: SNAP_THRESHOLD,
   SNAP_MARGIN: SNAP_MARGIN,

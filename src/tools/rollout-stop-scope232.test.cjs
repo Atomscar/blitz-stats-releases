@@ -32,8 +32,8 @@ test('истёкший стоп и протухшее сохранённое с�
     null,
   );
   assert.equal(
-    A.rolloutDecisionForTarget({ currentPct: 0, fetchedAt: '2026-12-01T00:00:00Z' }, '2.3.2', NOW),
-    null,
+    A.rolloutDecisionForTarget({ currentPct: 0, fetchedAt: '2026-12-01T00:00:00Z' }, '2.3.2', NOW).action,
+    'ignored',
   );
   assert.equal(
     A.rolloutDecisionForTarget(
@@ -75,9 +75,9 @@ test('P3 QC 15:17: несуществующие даты flags не сдвига
   assert.equal(A.rolloutDecisionForTarget(STOP231, '2.3.1', NOW).action, 'stop');
 });
 
-test('свежий legacy-стоп без версии ещё гейтит (сброс — публикацией)', () => {
+test('П23ST234 свежий legacy-стоп без версии не гейтит (QC 16:34)', () => {
   const legacy = { currentPct: 0, fetchedAt: '2026-12-22T00:00:00Z' };
-  assert.equal(A.rolloutDecisionForTarget(legacy, '2.3.2', NOW).action, 'stop');
+  assert.equal(A.rolloutDecisionForTarget(legacy, '2.3.2', NOW).action, 'ignored');
 });
 
 const FlagsChannel = require('./flags-channel230.cjs');
@@ -177,4 +177,21 @@ test('страж папки: том за буквой диска, subst до з�
   assert.throws(() => assertDriveGuard(installer.replace('GetDriveTypeW', 'GetDriveTypeX')));
   // Seeded: убрать раскрытие subst — красный.
   assert.throws(() => assertDriveGuard(installer.replace('QueryDosDeviceW', 'QueryDosDeviceX')));
+});
+
+test('П23ST234 непривязанная остановка не гейтит ни одну версию поименно', () => {
+  for (const state of [
+    { currentPct: 0 },
+    { currentPct: 0, version: 'latest', expiresAt: '2027-01-21T00:00:00Z' },
+    { currentPct: 0, expiresAt: '2027-01-21T00:00:00Z' },
+  ]) {
+    const d = A.rolloutDecisionForTarget(state, '2.3.4', NOW);
+    assert.notEqual(d && d.action, 'stop', JSON.stringify(state));
+    assert.ok(d.reasons[0].includes('без валидной привязки'), 'причина названа поименно');
+  }
+  assert.equal(
+    A.rolloutDecisionForTarget({ currentPct: 0, version: '2.3.4' }, '2.3.4', NOW),
+    null,
+    'своя версия без срока не гейтит',
+  );
 });

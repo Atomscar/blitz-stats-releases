@@ -272,6 +272,25 @@ function rolloutDecisionForTarget(state, targetVersion, nowMs) {
   const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
   const ver = safeProp(state, 'version');
   const target = typeof targetVersion === 'string' ? targetVersion.trim() : '';
+  // П23ST234 остановка без валидной версии и срока не гейтит ни одну
+  // версию: непривязанный ноль из ручной правки flags.json не должен
+  // останавливать все будущие версии бессрочно.
+  if (safeProp(state, 'currentPct') === 0) {
+    const verOk = typeof ver === 'string' && /^\d+\.\d+\.\d+$/.test(ver.trim());
+    const expRaw = safeProp(state, 'expiresAt');
+    const expMs = expRaw != null ? (strictChannelDateMs(expRaw) ?? NaN) : NaN;
+    if (verOk && target && ver.trim() !== target) return null;
+    if (verOk && (!Number.isFinite(expMs) || now > expMs)) return null;
+    if (!verOk || !target)
+      return {
+        action: 'ignored',
+        currentPct: 0,
+        nextPct: 0,
+        reasons: [
+          'остановка развёртывания без валидной привязки (версия и срок обязательны) не применена поименно',
+        ],
+      };
+  }
   if (
     typeof ver === 'string' &&
     /^\d+\.\d+\.\d+$/.test(ver.trim()) &&

@@ -1212,3 +1212,22 @@ test('12:34 CET: кнопок отката канала не осталось, �
     [],
   );
 });
+
+test('П23MS234 известные ID заявок 2.3.3 не зеленеют гейт за 2.3.4 и перестановку', () => {
+  const oldSetup = '1d414b18-2a8b-45e1-ae12-61561cf0ba38';
+  const oldPortable = 'bc769b43-faec-4a40-b929-867444c0a7de';
+  const reused = submissionVerdict(oldSetup, oldPortable, 'clean', 'clean', '2.3.4');
+  assert.equal(reused.ok, false, 'старые ID за новую версию красные');
+  assert.ok(
+    reused.problems.some((p) => p.includes('2.3.3')),
+    'версия названа поименно',
+  );
+  const swapped = submissionVerdict(oldPortable, oldSetup, 'clean', 'clean', '2.3.3');
+  assert.equal(swapped.ok, false, 'перестановка известных ID красная');
+  assert.ok(
+    swapped.problems.some((p) => p.includes('переставлены')),
+    'перестановка названа',
+  );
+  const own = submissionVerdict(oldSetup, oldPortable, 'clean', 'clean', '2.3.3');
+  assert.equal(own.ok, true, 'свои ID за свою версию не ломаются');
+});

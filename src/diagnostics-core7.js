@@ -398,7 +398,7 @@ function updateChannelBodyVerdict(text) {
   const verLines = [...ymlText.matchAll(/^(?:\?[ \t]+)?['"]?version['"]?[ \t]*:/gm)];
   const verRaw =
     verLines.length === 1
-      ? /^version:[ \t]*(['\"]?)v?((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?)\1[ \t]*(?:#.*)?$/m.exec(
+      ? /^version:[ \t]*(['"]?)v?((0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?)\1[ \t]*(?:#.*)?$/m.exec(
           /* DH1726D16-ZFS03 */
           ymlText,
         )

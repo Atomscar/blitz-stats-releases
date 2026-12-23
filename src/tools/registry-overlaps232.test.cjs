@@ -763,9 +763,27 @@ test('причины «неприменимо» поименно у всех с�
   );
 });
 
+// П23RG234 поименное содержание доказательства/остатка: вид без
+// названного теста/экрана/проверки и одинаковый текст у разных
+// строк вне честного шаблона фазы 31 — ложная зелень, сторож краснит.
+function checkNamedContent(text, key, seen, label) {
+  if (!text || text.startsWith('фаза-31:')) return;
+  const body = text.slice(text.indexOf(':') + 1).trim();
+  assert.ok(
+    body.length >= 12 && !/^(зелёный|зеленый|ok|пройдено|готово|работает)$/i.test(body),
+    `${label} без поименного содержания: ${key} «${text}»`,
+  );
+  assert.ok(
+    !seen.has(text) || seen.get(text) === key,
+    `${label} одинаковым текстом у разных строк: ${seen.get(text)} и ${key}`,
+  );
+  seen.set(text, key);
+}
+
 function checkFullProof(titlesText) {
   const fullRows = [];
   const proofs = new Map();
+  const proofTexts = new Map();
   for (const line of titlesText.split('\n')) {
     const cells = line.split('|').map((c) => c.trim());
     if (
@@ -782,6 +800,7 @@ function checkFullProof(titlesText) {
         `доказательство «полностью» без вида поименно: ${line}`,
       );
       assert.ok(!proofs.has(key), `доказательство «полностью» продублировано поименно: ${key}`);
+      checkNamedContent(proof, key, proofTexts, 'доказательство «полностью»');
       proofs.set(key, proof);
     }
   }
@@ -806,11 +825,26 @@ test('каждая строка «полностью» имеет поименн
     () => checkFullProof(titles.replace('FULL|REQ|1|фаза-31:', 'FULL|REQ|1|просто так:')),
     /без вида/,
   );
+  const fullLine = titles.split('\n').find((l) => l.startsWith('FULL|REQ|1|'));
+  assert.throws(
+    () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|тест:')),
+    /без поименного содержания/,
+  );
+  assert.throws(
+    () => checkFullProof(titles.replace(fullLine, 'FULL|REQ|1|тест: зелёный')),
+    /без поименного содержания/,
+  );
+  const dupProof = titles.replace(fullLine, 'FULL|REQ|1|тест: один названный тест реестра').replace(
+    titles.split('\n').find((l) => l.startsWith('FULL|') && !l.startsWith('FULL|REQ|1|')),
+    (l) => l.split('|').slice(0, -1).join('|') + '|тест: один названный тест реестра',
+  );
+  assert.throws(() => checkFullProof(dupProof), /одинаковым текстом/);
 });
 
 function checkPartRemainder(titlesText) {
   const partRows = [];
   const rests = new Map();
+  const restTexts = new Map();
   const kinds =
     /^(проверка на Windows и аудит покупателя|нет данных с честным прочерком|прочее|обновление 2\.0 и уровень XI|остаток классов|сайт и деплой|проводка в упакованной программе|фаза-31):/;
   for (const line of titlesText.split('\n')) {
@@ -826,6 +860,7 @@ function checkPartRemainder(titlesText) {
       const rest = cells[1] === 'SYS' ? cells[4] : cells[3];
       assert.ok(rest && kinds.test(rest), `остаток «частично» без вида поименно: ${line}`);
       assert.ok(!rests.has(key), `остаток «частично» продублирован поименно: ${key}`);
+      checkNamedContent(rest, key, restTexts, 'остаток «частично»');
       rests.set(key, rest);
     }
   }
