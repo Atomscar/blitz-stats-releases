@@ -1,0 +1,49 @@
+name: Release rebuild 2.3.4 (QC fixes before channel)
+# Релиз v2.3.4 опубликован prerelease сборкой с головы b08b3f6, но
+# канал НЕ открыт (latest.yml 2.3.3), пользователям 2.3.4 не
+# раздавалась. После сборки контроль качества нашёл продуктовые
+# ремонты до канала: QC 19:49 (кэш советов ИИ без очистки при смене
+# аккаунта) и QC 19:54 (сырые коды и цена без валюты в истории ТТХ).
+# Поэтому prerelease и тег удаляются, тег ставится на исправленную
+# голову, Build & release запускается заново. Если канал уже 2.3.4 —
+# workflow падает и ничего не трогает.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-rebuild-234.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: release-rebuild-234
+  cancel-in-progress: false
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Delete prerelease 2.3.4 (channel not opened), retag head, dispatch Build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CH="$(gh api "repos/${GITHUB_REPOSITORY}/contents/latest.yml" --jq '.content' | base64 -d | grep -m1 '^version:' | awk '{print $2}')"
+          echo "Канал сейчас: $CH"
+          if [ "$CH" = "2.3.4" ]; then
+            echo "::error::канал уже 2.3.4 — пересборка запрещена"
+            exit 1
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/v2.3.4" >/dev/null 2>&1; then
+            echo "Удаляю prerelease v2.3.4 (канал не открывался)"
+            gh release delete v2.3.4 --repo "${GITHUB_REPOSITORY}" --yes
+          fi
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/v2.3.4" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/v2.3.4"
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/v2.3.4" -f sha="${GITHUB_SHA}"
+          echo "Тег v2.3.4 на исправленной голове ${GITHUB_SHA}"
+          gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
+            --ref main -f tag=v2.3.4

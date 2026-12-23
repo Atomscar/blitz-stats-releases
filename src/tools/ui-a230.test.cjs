@@ -55,7 +55,15 @@ test('ADD-H2: дифф ТТХ между снимками с датами, чу�
   assert.equal(d.toVersion, '2.0');
   assert.deepEqual(d.added, ['2']);
   assert.deepEqual(d.changed, [
-    { tankId: '1', field: 'hp', label: 'Здоровье', from: 100, to: 120 },
+    {
+      tankId: '1',
+      field: 'hp',
+      label: 'Здоровье',
+      from: 100,
+      to: 120,
+      fromText: '100',
+      toText: '120',
+    },
   ]);
   assert.equal(diff(null, b).ok, false);
   assert.equal(snapshot({ tanks: {} }, '2026-12-01'), null);

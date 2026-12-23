@@ -214,6 +214,26 @@
     /* ПDH0144D16-TE10 строгий токен, как tankSpec */
     return typeof v === 'string' && /^[\w.-]{1,32}$/.test(v.trim()) ? v.trim() : null;
   }
+  // П23SD234 (QC 19:54): кодовые поля печатаются словами словаря,
+  // цена — с валютой своего снимка и группировкой разрядов, а не
+  // сырыми кодами «Тип цены 0 → 1» и «Цена 100000 → 5000».
+  var CODE_WORDS = {
+    priceType: ['кредиты', 'золото'],
+    gunType: ['обычное', 'барабан', 'дозарядка'],
+    tankType: ['исследуемый', 'премиум', 'коллекционный'],
+  };
+  function groupInt(n) {
+    return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00A0');
+  }
+  function formatValue(field, value, row) {
+    if (value == null) return null;
+    if (CODE_WORDS[field]) return CODE_WORDS[field][value] || String(value);
+    if (field === 'price') {
+      var currency = row && row[7] === 1 ? 'золота' : 'кредитов';
+      return groupInt(value) + ' ' + currency;
+    }
+    return String(value);
+  }
   function diff(prev, next) {
     const prevTanks = isObj(prev) ? safeGet(prev, 'tanks') : null;
     const nextTanks = isObj(next) ? safeGet(next, 'tanks') : null;
@@ -278,6 +298,8 @@
             label: f[1],
             from: a[i] == null ? null : a[i],
             to: b[i] == null ? null : b[i],
+            fromText: formatValue(f[0], a[i], a),
+            toText: formatValue(f[0], b[i], b),
           });
       });
     });
@@ -301,5 +323,10 @@
   FIELDS.forEach((f) => {
     Object.freeze(f);
   });
-  return Object.freeze({ snapshot: snapshot, diff: diff, FIELDS: Object.freeze(FIELDS) });
+  return Object.freeze({
+    snapshot: snapshot,
+    diff: diff,
+    formatValue: formatValue,
+    FIELDS: Object.freeze(FIELDS),
+  });
 });
