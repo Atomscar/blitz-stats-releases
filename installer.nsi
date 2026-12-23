@@ -2563,6 +2563,15 @@ Var InstallerMutexTrusted
       ${If} $3 != 0
         System::Call 'kernel32::LocalFree(p $3)'
       ${EndIf}
+      ; П23MX234 (QC 22:44): владелец не прочитан — не чужой захват и
+      ; не запасное имя: честный отказ, параллельность не открываем.
+      ${If} $4 != 0
+      ${OrIf} $2 == 0
+        !insertmacro InstallerLogLine fv_mutex_owner_unread "Отказ установщика: владелец мьютекса $InstallerMutexName не прочитан (код $4), exit 2"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgSetupRunning)" /SD IDOK
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
       ${If} $InstallerMutexTrusted == 1
         !insertmacro InstallerLogLine fv_mutex_running "Отказ установщика: другой установщик/деинсталлятор уже работает (mutex $InstallerMutexName, владелец доверенный), exit 2"
         MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgSetupRunning)" /SD IDOK
@@ -5516,6 +5525,13 @@ Section "Uninstall"
   Call un.CheckAppRunning
   ${If} $AppRunning == 1
     !insertmacro InstallerLogLine fv_un_running "Blitz Stats запущен из $INSTDIR: деинсталляция ждёт закрытия, в тихом режиме отказ exit 2"
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY un_check_running
+    Abort
+  ${EndIf}
+  ; П23MX234 (QC 22:44): недоказанный запуск — лог поименно и тот же
+  ; отказ, что при доказанном: удаление поверх залоченных файлов нет.
+  ${If} $AppRunning == 2
+    !insertmacro InstallerLogLine fv_un_running_unproven "Запуск Blitz Stats не доказан и не опровергнут (процесс есть, путь недоступен): деинсталляция ждёт, в тихом режиме отказ exit 2"
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY un_check_running
     Abort
   ${EndIf}
