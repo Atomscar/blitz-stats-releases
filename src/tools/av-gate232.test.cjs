@@ -1339,3 +1339,28 @@ test('П23DT234: workflow передаёт даты определения Micro
     /дата Setup|дата Portable/,
   );
 });
+
+test('П23MS234: проводка ID и результатов Microsoft точна в обоих шагах (QC 20:49)', () => {
+  const wfPath = path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml');
+  if (!fs.existsSync(wfPath)) return;
+  const wf = fs.readFileSync(wfPath, 'utf8');
+  const pairs = [
+    'SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}',
+    'SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}',
+    'MICROSOFT_RESULT_SETUP: ${{ inputs.microsoft_result_setup }}',
+    'MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}',
+  ];
+  const check = (text) => {
+    for (const line of pairs) {
+      assert.equal(text.split(line).length - 1, 2, 'проводка не в двух шагах поименно: ' + line);
+    }
+  };
+  check(wf);
+  const swapped = wf
+    .replaceAll('inputs.submission_id_setup', 'inputs.SWAP234')
+    .replaceAll('inputs.submission_id_portable', 'inputs.submission_id_setup')
+    .replaceAll('inputs.SWAP234', 'inputs.submission_id_portable');
+  assert.throws(() => check(swapped), /проводка не в двух шагах/);
+  const stripped = wf.replace(/^\s+(SUBMISSION_ID|MICROSOFT_RESULT)_(SETUP|PORTABLE):.*$/gm, '');
+  assert.throws(() => check(stripped), /проводка не в двух шагах/);
+});
