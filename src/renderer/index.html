@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-HCsOHHfYjbdADbf1Q7ZAO6GzXYaRAE2/8AJAxdojrok='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-z1jgsNPvWyUgdCoVwpwzB5lBs1UtEf7QgzA8JWB4a9s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -2332,6 +2332,7 @@ let lastBattleId = +soundSeenGet('battle') || 0;
 // настройки не дублируют звук, открытая модалка не задерживает cue,
 // скрытое в трей главное окно получает лёгкий soundCue-payload из main.
 let pendingBattleCueId = 0, pendingUpdateCueVersion = null; // EC03-230
+let soundOwnerGen234 = 0; // П23SG234 поколение владельца звука (QC 23:34)
 function soundGateClosedED(st){
   /* П26ED-UE04: тишина именно по настройкам пользователя, а не сбой. */
   const settings = (st && st.settings) || (S && S.settings) || {};
@@ -2341,6 +2342,7 @@ function soundGateClosedED(st){
   return !!(muted || theme === 'off' || vol <= 0 || soundQuietHoursActive(settings));
 }
 async function maybePlaySoundCues(st){
+  const gen234 = soundOwnerGen234; // П23SG234 летящий сигнал прежнего аккаунта отбрасывается
   const soundOwner = !IS_WIDGET && !IS_WIDGET_SETTINGS;
   const notifyBattleOffZAO = !!(((st && st.settings) || (S && S.settings) || {}).notifyAfterBattle === false); /* DH1006D16-ZAO08 звук боя уважает выключенные уведомления боя */
   const notifyUpdateOffZAO = !!(((st && st.settings) || (S && S.settings) || {}).notifyUpdate === false); /* DH1006D16-ZAO08 звук обновления уважает выключенные уведомления обновления */
@@ -2367,7 +2369,8 @@ async function maybePlaySoundCues(st){
       // EC03-230: сбой устройства/resume событие не съедает — seen
       // пишется только после успешного звука, повтор возможен.
       pendingBattleCueId = st.lastBattle.id;
-      try { played = await playSound(kind, null, st); } finally { pendingBattleCueId = 0; }
+      try { played = await playSound(kind, null, st); } finally { if (pendingBattleCueId === st.lastBattle.id) pendingBattleCueId = 0; }
+      if (gen234 !== soundOwnerGen234) return { battle: 'defer', update: null }; // П23SG234 метка прежнего аккаунта не воскресает
       battlePlayed = played === true;
       if (played) { lastBattleId = st.lastBattle.id; soundSeenSet('battle', lastBattleId); }
     }
@@ -2382,7 +2385,8 @@ async function maybePlaySoundCues(st){
     } else {
       pendingUpdateCueVersion = st.updateAvailable.version;
       let updPlayed = false;
-      try { updPlayed = await playSound('update', null, st); } finally { pendingUpdateCueVersion = null; }
+      try { updPlayed = await playSound('update', null, st); } finally { if (pendingUpdateCueVersion === st.updateAvailable.version) pendingUpdateCueVersion = null; }
+      if (gen234 !== soundOwnerGen234) return { battle: battlePlayed, update: 'defer' }; // П23SG234
       updatePlayed = updPlayed === true;
       if (updPlayed) { lastSoundUpdateVersion = st.updateAvailable.version; soundSeenSet('update', lastSoundUpdateVersion); }
     }
@@ -3601,7 +3605,7 @@ function vehResetForAccount(state){
   vehAccountId = id;
   clearSearchSurfaces232(); vehHighlightTankId = null; /* П22SRCH232 broadcast-смена гасит все поисковые поверхности каноном */
   clearFieldDirtyTZ(); /* ПDH0826D16-ZI01 карты грязных полей прежнего аккаунта чистятся */
-  try { quizState = null; localStorage.removeItem('blitz-quiz-state-v1'); localStorage.removeItem('blitz-mixer-today-v1'); localStorage.removeItem('blitzCoachNotify229'); localStorage.removeItem('blitzSoundSeen:battle'); lastBattleId = 0; pendingBattleCueId = 0; } catch (e) { noteSwallowedError(e); } // П29RC29-RC04+П23LS234 викторина/миксер/антиспам тренера/метка звука прежнего аккаунта гасятся
+  try { quizState = null; localStorage.removeItem('blitz-quiz-state-v1'); localStorage.removeItem('blitz-mixer-today-v1'); localStorage.removeItem('blitzCoachNotify229'); localStorage.removeItem('blitzSoundSeen:battle'); lastBattleId = 0; pendingBattleCueId = 0; soundOwnerGen234++; if (typeof pendingCue !== 'undefined' && pendingCue) { pendingCue.resolve(false); pendingCue = null; } } catch (e) { noteSwallowedError(e); } // П29RC29-RC04+П23LS234 викторина/миксер/антиспам тренера/метка звука прежнего аккаунта гасятся
   // П29PG29-PG09/PG07 паритет web: модалки/раздел прежнего аккаунта закрыты/сброшены.
   if (typeof closeTankCard === 'function') closeTankCard();
   if (typeof closeTank3d === 'function') closeTank3d();

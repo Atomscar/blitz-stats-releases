@@ -101,7 +101,15 @@ test('JD05/JD06: AddSize 5% и PE только version-resource', () => {
       'AddSize 106000\n$0 < 100000\nMsgPortableNoSpace 100 MB\n',
     );
     assert.throws(() => makensis.checkAddSize(dir), /вторая копия/);
-    fs.writeFileSync(path.join(dir, 'installer.nsi'), 'AddSize 1024\n');
+    fs.writeFileSync(
+      path.join(dir, 'installer.nsi'),
+      'AddSize 1024\nMsgDirTop 100 MB\nMsgDirTop 100 MB\nMsgDirTop 100 MB\n',
+    );
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'src/update-plan.js'),
+      'const UNPACKED_RESERVE_BYTES = 100000 * 1024;\n',
+    );
     fs.writeFileSync(
       path.join(dir, 'portable.nsi'),
       'AddSize 1024\n$0 < 100000\nMsgPortableNoSpace 100 MB\n',
