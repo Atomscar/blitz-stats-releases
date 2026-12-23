@@ -284,7 +284,15 @@ function yamlKeys(text) {
 }
 function duplicateYamlKeys(text, label) {
   const { top, inner } = yamlKeys(text);
-  for (const key of ['version', 'files', 'path', 'releaseDate', 'stagingPercentage', 'archived']) {
+  for (const key of [
+    'version',
+    'files',
+    'path',
+    'releaseDate',
+    'stagingPercentage',
+    'archived',
+    'releaseNotes',
+  ]) {
     const n = top.filter((k) => k === key).length;
     if (n > 1) fail(`${label}: duplicate ключ ${key} (${n} раз)`);
   }
@@ -300,7 +308,15 @@ duplicateYamlKeys(yml, 'latest.yml'); /* ПDH0529D16-VV07 */
 // --- 1) Разбор latest.yml (минимальный парсер именно этого формата) ---
 // ПКАНАЛ230: дубли ключей YAML запрещены — regex берёт первое вхождение,
 // парсер клиента последнее; расхождение = подмена канала при зелёной проверке.
-for (const key of ['version', 'files', 'path', 'sha512', 'releaseDate', 'stagingPercentage']) {
+for (const key of [
+  'version',
+  'files',
+  'path',
+  'sha512',
+  'releaseDate',
+  'stagingPercentage',
+  'releaseNotes',
+]) {
   // HE20-230: ключ в кавычках ("version":) — тот же ключ YAML.
   const n = [...yml.matchAll(new RegExp('^[\\s{,-]*[\'"]?' + key + '[\'"]?\\s*:', 'gm'))].length;
   const top = [...yml.matchAll(new RegExp('^[\'"]?' + key + '[\'"]?\\s*:', 'gm'))].length;
@@ -381,6 +397,39 @@ if (stagingMatch) {
   if (!Number.isInteger(pct) || pct < 0 || pct > 100)
     fail('latest.yml: stagingPercentage=' + stagingMatch[1] + ' — нужно целое 0..100');
   else ok('stagingPercentage=' + pct + ' (поэтапный rollout)');
+}
+// П23RN234 (QC 17:19): заметки о выпуске обязаны доходить до баннера:
+// манифест без releaseNotes при непустой записи журнала своей версии — FAIL.
+{
+  const notesMatch = yml.match(/^releaseNotes:\s*("(?:[^"\\]|\\.)*")\s*$/m);
+  let notes = '';
+  if (notesMatch) {
+    try {
+      notes = JSON.parse(notesMatch[1]);
+    } catch {
+      notes = '';
+    }
+  }
+  let items = [];
+  try {
+    const changelog = JSON.parse(
+      require('node:fs').readFileSync(
+        require('node:path').join(__dirname, '..', 'changelog.json'),
+        'utf8',
+      ),
+    );
+    const entry = Array.isArray(changelog)
+      ? changelog.find((e) => e && e.version === version)
+      : null;
+    if (entry && Array.isArray(entry.items)) items = entry.items.filter((x) => x && x.trim());
+  } catch {
+    items = [];
+  }
+  if (items.length && !notes)
+    fail('latest.yml: нет releaseNotes при непустой записи журнала версии ' + version);
+  else if (items.length && !items.every((x) => notes.includes(x.trim())))
+    fail('latest.yml: releaseNotes не несёт все пункты журнала версии ' + version);
+  else if (notes) ok('releaseNotes: ' + notes.length + ' знаков, пункты журнала на месте');
 }
 const blockMapSizeMatch = yml.match(/^\s+blockMapSize:\s*(\d+)\s*$/m);
 if (!blockMapSizeMatch) fail('latest.yml: нет files[].blockMapSize (дельта-обновления)');

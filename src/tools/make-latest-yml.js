@@ -42,14 +42,21 @@ const { appBuilderPath } = require('app-builder-bin');
 
 // CW15-230: неизвестные/дублирующиеся аргументы и флаг без значения —
 // ошибка, а не молчаливый exit 0 с каналом не той формы.
-const KNOWN_ARGS = ['--installer', '--url', '--out', '--version', '--staging-percentage'];
+const KNOWN_ARGS = [
+  '--installer',
+  '--url',
+  '--out',
+  '--version',
+  '--staging-percentage',
+  '--changelog',
+];
 const argValues = new Map();
 {
   const argv = process.argv.slice(2);
   // HE25-230: --help только сам по себе; '--bogus --help' — ошибка.
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
     console.log(
-      'usage: node tools/make-latest-yml.js --installer <BlitzStats-Setup-X.Y.Z[-beta.N].exe> --url <full release asset https URL> --out <latest.yml> [--version X.Y.Z] [--staging-percentage 0..100]',
+      'usage: node tools/make-latest-yml.js --installer <BlitzStats-Setup-X.Y.Z[-beta.N].exe> --url <full release asset https URL> --out <latest.yml> [--version X.Y.Z] [--staging-percentage 0..100] [--changelog changelog.json]',
     );
     process.exit(0);
   }
@@ -291,6 +298,31 @@ try {
   }
   const size = buf.length;
   const releaseDate = new Date().toISOString();
+  // П23RN234 (QC 17:19): заметки о выпуске из журнала изменений своей
+  // версии — иначе баннер обновления у покупателя пустой. Кап тот же,
+  // что клиентский (4000). Нет записи/пунктов — падение, не пустой канал.
+  const changelogPath = arg('--changelog')
+    ? path.resolve(arg('--changelog'))
+    : path.join(__dirname, '..', 'changelog.json');
+  let releaseNotes = '';
+  {
+    const changelog = JSON.parse(fs.readFileSync(changelogPath, 'utf8'));
+    const entry = Array.isArray(changelog)
+      ? changelog.find((e) => e && e.version === version)
+      : null;
+    const items =
+      entry && Array.isArray(entry.items)
+        ? entry.items.filter((x) => typeof x === 'string' && x.trim())
+        : [];
+    if (!items.length)
+      throw new Error(
+        'П23RN234: в журнале изменений нет пунктов версии ' + version + ': ' + changelogPath,
+      );
+    releaseNotes = items
+      .map((x) => '• ' + x.trim())
+      .join('\n')
+      .slice(0, 4000);
+  }
   const yml =
     'version: ' +
     version +
@@ -319,7 +351,10 @@ try {
     '\n' +
     "releaseDate: '" +
     releaseDate +
-    "'\n";
+    "'\n" +
+    'releaseNotes: ' +
+    JSON.stringify(releaseNotes) +
+    '\n';
   fs.mkdirSync(path.dirname(outResolved), { recursive: true });
   fs.writeFileSync(ymlTmp, yml, { flag: 'wx' });
   // Публикация пары: старый blockmap — в backup до успешного rename yml,
