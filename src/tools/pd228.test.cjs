@@ -33,6 +33,19 @@ const rendererAll =
     .map((f) => fs.readFileSync(path.join(root, 'renderer', f), 'utf8'))
     .join('\n');
 const dropImport = fs.readFileSync(path.join(root, 'renderer', 'drop-import230.js'), 'utf8');
+// ПД232: командная палитра живёт отдельным модулем — её ветка
+// сброса сессии сканируется поименно, а не главным файлом отрисовки.
+const palette = fs.readFileSync(path.join(root, 'renderer', 'cmdk-palette232.js'), 'utf8');
+// ПД232: интерфейс без реестра pd228.js — в его комментарии назван
+// убранный двухшаговый текст, это не живое подтверждение.
+const rendererUi =
+  html +
+  fs
+    .readdirSync(path.join(root, 'renderer'))
+    .filter((f) => f.endsWith('.js') && f !== 'pd228.js')
+    .sort()
+    .map((f) => fs.readFileSync(path.join(root, 'renderer', f), 'utf8'))
+    .join('\n');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const registry = JSON.parse(fs.readFileSync(path.join(__dirname, 'ipc-registry.json'), 'utf8'));
 
@@ -264,14 +277,35 @@ test('ПД фаза 2: сброс виджета не трогает чужие 
 });
 
 test('ПД UI: все пути сброса сессии через подтверждение (вкладка, меню виджета, Ctrl+K)', () => {
-  assert.ok(html.includes("askDestructive('reset-session')"), 'вкладка сессии');
-  assert.ok(html.includes('id="wMenuReset"'), 'меню виджета на месте');
-  assert.ok(!html.includes('wMenuResetArmed'), 'двухшаговое меню убрано');
-  assert.ok(!html.includes('resetSesArmed'), 'двухшаговая кнопка вкладки убрана');
-  assert.ok(!html.includes('Точно сбросить?'), 'подтверждение без текста потери убрано');
+  assert.ok(rendererUi.includes("askDestructive('reset-session')"), 'вкладка сессии');
+  assert.ok(rendererUi.includes('id="wMenuReset"'), 'меню виджета на месте');
+  // ПД232: отрицательные проверки — по всем модулям отрисовки, иначе
+  // двухшаговый остаток в отдельном модуле детектор не увидит.
+  assert.ok(!rendererUi.includes('wMenuResetArmed'), 'двухшаговое меню убрано');
+  assert.ok(!rendererUi.includes('resetSesArmed'), 'двухшаговая кнопка вкладки убрана');
+  assert.ok(!rendererUi.includes('Точно сбросить?'), 'подтверждение без текста потери убрано');
+  // ПД232: ветка палитры поименно в её модуле — нажимает ту же кнопку
+  // сброса, чей обработчик спрашивает, а без кнопки спрашивает сама.
+  // Снятие подтверждения из ветки краснит здесь, даже если на вкладке
+  // askDestructive('reset-session') остался.
+  const paletteStart = palette.indexOf("if(id==='new-session')");
+  const paletteEnd = palette.indexOf("if(id==='go-main')", paletteStart);
+  assert.ok(paletteStart >= 0 && paletteEnd > paletteStart, 'ветка Ctrl+K в модуле палитры');
+  const paletteBranch = palette.slice(paletteStart, paletteEnd);
   assert.ok(
-    html.includes("id==='new-session'") && html.includes("askDestructive('reset-session')"),
-    'Ctrl+K через подтверждение',
+    paletteBranch.includes("getElementById('btnResetSession')") &&
+      paletteBranch.includes('.click()'),
+    'Ctrl+K нажимает кнопку сброса сессии',
+  );
+  assert.ok(
+    paletteBranch.includes("askDestructive('reset-session')"),
+    'Ctrl+K без кнопки через подтверждение в модуле палитры',
+  );
+  const rssAt = html.indexOf("const rss=document.getElementById('btnResetSession')");
+  assert.ok(rssAt >= 0, 'обработчик кнопки сброса сессии на месте');
+  assert.ok(
+    html.slice(rssAt, rssAt + 400).includes("askDestructive('reset-session')"),
+    'кнопка сброса сессии спрашивает подтверждение',
   );
   // Трей сброса сессии не содержит — подтверждать там нечего.
   const tray = main.slice(
@@ -345,8 +379,8 @@ test('ПД UI: каждое действие из реестра подключ�
       id + ': подтверждение перед действием',
     );
   }
-  assert.ok(!html.includes('deleteArmedId'), 'двухшаговое удаление профиля убрано');
-  assert.ok(!html.includes('Точно удалить?'), 'удаление без текста потери убрано');
+  assert.ok(!rendererUi.includes('deleteArmedId'), 'двухшаговое удаление профиля убрано');
+  assert.ok(!rendererUi.includes('Точно удалить?'), 'удаление без текста потери убрано');
 });
 
 test('ПД UI: диалог — фокус на «Отмена», Esc и клик мимо = отмена, без «запомнить»', () => {
