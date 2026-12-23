@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6TMc84Q4KttjXI5vVXWjXxEPH06BV4nSnOscCbt73Bs='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-dOuLgt4OX+eraohib4J208KYYvuYIQLt6ytVsc6H7v8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -3454,7 +3454,7 @@ function coach229Html(){
   // сырой винрейт сессии: иначе train/serve skew и инверсия прогноза.
   const cur=C.currentScore(trainSeries);
   const pct=fit.ok?fit.predictPct(cur):null;
-  const forecast=fit.ok?`<div class="p1-kv"><span>Прогноз следующего боя (оценка)</span><b>${pct==null?'—':String(pct).replace('.', uiLocale() === 'en-US' ? '.' : ',')+'%'}</b></div><div class="p1-mut">Platt по ${fmt(fit.n)} ${plural(fit.n, 'своему бою', 'своим боям', 'своим боям')} · Brier out-of-sample ${fit.brier==null?'—':String(fit.brier).replace('.', uiLocale() === 'en-US' ? '.' : ',')} против базового ${fit.brierBase==null?'—':String(fit.brierBase).replace('.', uiLocale() === 'en-US' ? '.' : ',')}. ${escHtml(fit.note)}</div>`:`<div class="hint">${escHtml(fit.reason)}</div>`;
+  const forecast=fit.ok?`<div class="p1-kv"><span>Прогноз следующего боя (оценка)</span><b>${pct==null?'—':String(pct).replace('.', uiLocale() === 'en-US' ? '.' : ',')+'%'}</b></div><div class="p1-mut">Platt по ${fmt(fit.n)} ${plural(fit.n, 'своему бою', 'своим боям', 'своим боям')}${fit.oos?` · Brier out-of-sample ${String(fit.brier).replace('.', uiLocale() === 'en-US' ? '.' : ',')} против базового ${String(fit.brierBase).replace('.', uiLocale() === 'en-US' ? '.' : ',')}`:''}. ${escHtml(fit.note)}</div>`:`<div class="hint">${escHtml(fit.reason)}</div>`;
   // Антиспам тренера: бейдж «новое» только если shouldNotify разрешил
   // (один показ на эпизод + cooldown); список событий не прячем.
   let freshKey=null;
