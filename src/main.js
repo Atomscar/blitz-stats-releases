@@ -174,13 +174,10 @@ if (SectionA4.argvFlagBeforeDashDash(process.argv, '--unregister-protocol')) { /
   try { console.log('[BOOT] unregister-protocol removed=' + removed); } catch (e) { noteSwallowedError(e); }
   process.exit(removed ? 0 : 1);
 }
-// DH22: причина второго запуска передаётся первому экземпляру.
 const gotSingleInstanceLock = BLITZ_E2E_MODE ? true : app.requestSingleInstanceLock({ reason: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') ? 'hidden' : 'launch', hidden: SectionA4.argvFlagBeforeDashDash(process.argv, '--hidden') }); // П25CI-PE08; Ф45-B: в e2e лок не запрашиваем — профиль одноразовый (--user-data-dir аудита), зависший держатель лока прошлого прогона не должен съедать окно второго экземпляра (process.exit(0) без окна = firstWindow timeout #32); покупательский лок не тронут
-// 2.2.7 (строка меню): стандартное меню Electron «Файл Правка Вид Окно Справка» не нужно — всё управление уже в интерфейсе. null убирает строку меню у всех окон. Меню трея это не трогает — оно задаётся отдельно и продолжает работать.
 try {
   Menu.setApplicationMenu(null);
 } catch (e) { noteSwallowedError(e);}
-// 2.2.7 (баг 2): AppUserModelID — иначе Windows считает запущенное приложение и закреплённый ярлык разными приложениями: клик по закреплённому значку открывает ВТОРОЙ значок на панели задач вместо фокуса на работающем окне. ID совпадает с build.appId. Если ярлык был закреплён до этого фикса — открепить и закрепить заново уже запущенное приложение (у старого ярлыка ID нет).
 if (process.platform === 'win32') {
   try {
     app.setAppUserModelId('com.blitzstats.app');
