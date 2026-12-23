@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-J0vdbRR+nm7IRPhLemAWX3/tH8LTz6OmeeTOn7i+FmY='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-GeGdab1tVGi3aukdM761tlfTU5VG+8yMtQdpurhpYMA='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -2152,11 +2152,7 @@ function winrateColor(w){
   if (w>=th[3]) return scaleInk('#e8edf3');
   return scaleInk('#ff6b6b');
 }
-// Value colours (2.1.8): the same scale idea as winrate, per metric.
-// Damage: 2500+ purple, 2000+ blue, 1500+ green, 1000+ white, below red.
-// Battles (magnitude, never red for a small count): 30000+ purple,
-// 10000+ blue, 3000+ green, 100+ white, 1+ grey-blue, 0 muted.
-// Value colours (2.2.0, как на сайте): урон 2200/1800/1400/1000,
+// Цвета по значению (как на сайте, П23CS234): урон 2200/1800/1400/1000,
 // бои 50000/30000/10000/1000 (меньше 1000 — красный).
 function damageColor(d){
   const th = widgetColorThresholds('damage', [2200, 1800, 1400, 1000]);

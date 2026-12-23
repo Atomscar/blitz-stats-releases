@@ -89,7 +89,7 @@ const ACCOUNT_SCOPED_FIELDS = Object.freeze({
   refreshRetryAttempt: 0,
   lastGoodDataAt: null,
   lastFetchAt: null,
-  career: null, dailyProgress: null, diagExplainCache: {}, aiLastAt: null, aiGatewayRetryUntil: 0, aiLocalFallbackUntil: 0, lastRefreshSkipped: false, // П23AI232+П23LF232 остаток ИИ/диагностики прежнего аккаунта новому не переезжает
+  career: null, dailyProgress: null, diagExplainCache: {}, aiLastAt: null, aiGatewayRetryUntil: 0, aiLocalFallbackUntil: 0, aiPollinationsLastAt: 0, lastRefreshSkipped: false, // П23AI232+П23LF232 остаток ИИ/диагностики прежнего аккаунта новому не переезжает
 });
 // ПDO12-230: значения-шаблоны ([]/{}) тоже заморожены — push в экспорт
 // не отравляет emptyScoped следующих сбросов.

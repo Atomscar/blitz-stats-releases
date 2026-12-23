@@ -515,7 +515,7 @@ test('П23DP232 обратный паритет: разделы слияния �
     fs.readFileSync(path.join(WEB, 'blitz-store-backup.js'), 'utf8'),
     'ACCOUNT_BOUND_SECTIONS',
   );
-  // web: те же исключения + метка троттла ИИ (в exe каноне её аналог aiLastAt)
+  // web: те же исключения; aiPollinationsLastAt с П23AB234 в каноне exe
   assert.deepStrictEqual(
     webMerge.filter((f) => !canon.includes(f)),
     [
@@ -525,7 +525,6 @@ test('П23DP232 обратный паритет: разделы слияния �
       'careerFloorByAccount',
       'recentNicks',
       'recentNicknames',
-      'aiPollinationsLastAt',
     ],
     'web слияние: раздел вне канона без причины',
   );
