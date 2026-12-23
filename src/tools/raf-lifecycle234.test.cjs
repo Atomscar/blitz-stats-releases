@@ -24,17 +24,23 @@ function scan(root) {
   const found = {};
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.name === 'node_modules' || e.name === 'dist' || e.name === '.tools') continue;
+      if (['node_modules', 'dist', '.tools', 'tools'].includes(e.name)) continue; // П23RF234 остаток 23:54: только упакованные файлы
       const p = path.join(dir, e.name);
       if (e.isDirectory()) walk(p);
       else if (
-        /\.(js|html)$/.test(e.name) &&
+        /\.(js|mjs|cjs|html)$/.test(e.name) &&
         !e.name.includes('.min.') &&
-        !e.name.includes('test')
+        !/\.test\./.test(e.name)
       ) {
         const text = fs.readFileSync(p, 'utf8');
-        const n = (text.match(/requestAnimationFrame\s*\(/g) || []).length;
-        if (n) found[path.relative(root, p)] = [n, text.includes('cancelAnimationFrame')];
+        // П23RF234 остаток 23:54: алиас, скобочная и опциональная формы;
+        // отмена только вне комментариев.
+        const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+        const n =
+          (code.match(/requestAnimationFrame\s*\(/g) || []).length +
+          (code.match(/\[\s*['"]requestAnimationFrame['"]\s*\]\s*\??\.?\s*\(/g) || []).length +
+          (code.match(/=\s*(?:window\.)?requestAnimationFrame\s*;/g) || []).length;
+        if (n) found[path.relative(root, p)] = [n, code.includes('cancelAnimationFrame')];
       }
     }
   };

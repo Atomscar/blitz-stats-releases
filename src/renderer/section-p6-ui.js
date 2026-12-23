@@ -1,3 +1,4 @@
+// biome-ignore-all format: уплотнённый модуль (ratchet С4)
 ((root) => {
   function esc(ctx, v) {
     const raw = v == null ? '' : String(v);
@@ -38,7 +39,6 @@
       else if (e.key === 'End') next = cells.length - 1;
       else if (idx < 0) next = (step != null ? step : weekStep) > 0 ? 0 : cells.length - 1;
       else if (weekStep != null) {
-        // П29SB29-SB05: цель — дата ±7 дней (та же колонка); нет такой ячейки при разрыве — ближайшая в той же колонке дальше по направлению, нет и её — честная остановка на месте.
         var ord = (c) => {
           var s = c.getAttribute?.('data-cal-date');
           return s && /^\d{4}-\d{2}-\d{2}$/.test(s)

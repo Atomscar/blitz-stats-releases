@@ -105,7 +105,7 @@ function check(c, readme, flagsChannel) {
   // привязано к версии канала, а не дерева. Где рядом лежит
   // flags.json канала (зеркало), версия канала сверяется с ним.
   const status = readme.split('\n').find((l) => l.startsWith('Статус на ')) ?? '';
-  const channelMatch = status.match(/канал обновлений раздаёт (\d+\.\d+\.\d+) со 100%/);
+  const channelMatch = status.match(/канал обновлений раздаёт (\d+\.\d+\.\d+) с(?:о)? (\d{1,3})%/); // П23VH234 доля числом, staged честен
   assert.ok(channelMatch, `README статусная строка не называет канал поименно: ${status}`);
   const channel = channelMatch[1];
   assert.ok(
@@ -125,10 +125,11 @@ function check(c, readme, flagsChannel) {
       `README статусная строка не называет честно подготовку дерева ${want} при канале ${channel}: ${status}`,
     );
   }
+  // П23VH234 (QC 23:49): закрытый список состояний Microsoft, не буква.
   assert.ok(
     status.includes(`результат Microsoft по Setup и Portable ${channel}`) &&
-      status.includes('в ожидании'),
-    `README статусная строка не называет ожидание Microsoft по файлам ${channel}: ${status}`,
+      /(в ожидании|чистый|без детекта|Pending|Malware)/.test(status),
+    `README статусная строка не называет состояние Microsoft по файлам ${channel}: ${status}`,
   );
   return want;
 }
@@ -187,5 +188,5 @@ test('seeded-мутация: дрейф одного носителя красн
     'результат Microsoft по Setup и Portable 0.0.0',
   );
   assert.notEqual(staleMs, readme, 'seeded: статусная строка Microsoft не найдена');
-  assert.throws(() => check(carriers(ROOT, SRC), staleMs), /ожидание Microsoft/);
+  assert.throws(() => check(carriers(ROOT, SRC), staleMs), /состояние Microsoft/);
 });
