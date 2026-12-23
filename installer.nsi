@@ -3570,13 +3570,18 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     !insertmacro RestorePrevCapabilities ; П23CAP232 Capabilities прежней копии снимком целиком
     SetShellVarContext all
     SetOutPath "$PrevInstallLocation"
-    ${If} $PrevDesktopShortcut == 1
-      CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$PrevInstallLocation\icon.ico" 0
-    ${Else}
-      Delete "$DESKTOP\${APPNAME}.lnk"
+    ; П23SC234 остаток QC 21:59: откат чужой ярлык не трогает.
+    ${If} $ForeignDesktopAll != 1
+      ${If} $PrevDesktopShortcut == 1
+        CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$PrevInstallLocation\icon.ico" 0
+      ${Else}
+        Delete "$DESKTOP\${APPNAME}.lnk"
+      ${EndIf}
     ${EndIf}
     CreateDirectory "$SMPROGRAMS\${APPNAME}"
-    CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevStartShortcutArgs" "$PrevInstallLocation\icon.ico" 0
+    ${If} $ForeignStartAll != 1
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevStartShortcutArgs" "$PrevInstallLocation\icon.ico" 0
+    ${EndIf}
     CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$PrevInstallLocation\Uninstall.exe" "" "$PrevInstallLocation\icon.ico" 0
     ; П28LE28-LE04: per-user «Пуск» прежней копии при откате переезда.
     ${If} $PrevStartShortcutPerUser == 1
@@ -3650,10 +3655,12 @@ Function RollbackSwap
     ; снятая в упавшей установке галочка ярлык прежней не хоронит.
     SetShellVarContext all
     SetOutPath "$INSTDIR"
-    ${If} $PrevDesktopShortcut == 1
-      CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\icon.ico" 0
-    ${Else}
-      Delete "$DESKTOP\${APPNAME}.lnk"
+    ${If} $ForeignDesktopAll != 1 ; П23SC234 остаток QC 21:59
+      ${If} $PrevDesktopShortcut == 1
+        CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\icon.ico" 0
+      ${Else}
+        Delete "$DESKTOP\${APPNAME}.lnk"
+      ${EndIf}
     ${EndIf}
     ; П28LE28-LE04: per-user ярлык «Пуск», удалённый секцией,
     ; восстанавливается при откате с прежними аргументами.
@@ -3745,8 +3752,12 @@ Function RollbackSwap
       ${If} $R2 == 1
         DeleteRegKey HKLM "Software\Classes\BlitzStats.Protocol"
       ${EndIf}
-      Delete "$DESKTOP\${APPNAME}.lnk"
-      Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+      ${If} $ForeignDesktopAll != 1 ; П23SC234 остаток QC 21:59
+        Delete "$DESKTOP\${APPNAME}.lnk"
+      ${EndIf}
+      ${If} $ForeignStartAll != 1
+        Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+      ${EndIf}
       Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
       Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6: известные имена, не wildcard
       Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
@@ -5315,6 +5326,29 @@ SectionEnd
 ; именно на этот INSTDIR (префикс после снятия кавычки) — вторая
 ; установка/portable не теряет свой автозапуск при чужой деинсталляции.
 ; OUTVAR вызывающий сбрасывает в 0; макрос только ставит 1.
+; П23SC234 остаток QC 21:59: деинсталлятор сносит главный ярлык только
+; если цель — exe удаляемой папки; ручной ярлык на переносную копию цел.
+!macro UnDeleteOwnShortcut LABEL LNKPATH
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_LNK_PATH", w "${LNKPATH}")'
+  System::Call 'kernel32::SetEnvironmentVariableW(w "BLITZ_UNINST_EXE", w "$INSTDIR\${APPNAME}.exe")'
+  InitPluginsDir
+  ClearErrors
+  FileOpen $PsProbeHandle "$PLUGINSDIR\blitz-un-lnk.ps1" w
+  IfErrors ${LABEL}_done
+  FileWrite $PsProbeHandle "$$ErrorActionPreference='Stop'$\r$\n"
+  FileWrite $PsProbeHandle "try { $$s=(New-Object -ComObject WScript.Shell).CreateShortcut($$env:BLITZ_LNK_PATH); if (([string]$$s.TargetPath) -eq $$env:BLITZ_UNINST_EXE) { exit 0 } else { exit 2 } } catch { exit 2 }$\r$\n"
+  FileClose $PsProbeHandle
+  IfErrors ${LABEL}_done
+  ClearErrors
+  nsExec::ExecToStack /TIMEOUT=10000 '"$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\blitz-un-lnk.ps1"'
+  Pop $0
+  Pop $1
+  ${If} $0 == 0
+    Delete "${LNKPATH}"
+  ${EndIf}
+  ${LABEL}_done:
+  Delete "$PLUGINSDIR\blitz-un-lnk.ps1"
+!macroend
 !macro UnCheckValueOurs ROOTKEY REGKEY VALUENAME OUTVAR
   ReadRegStr $R3 ${ROOTKEY} "${REGKEY}" "${VALUENAME}"
   StrCpy $R4 $R3 1
@@ -5650,8 +5684,8 @@ Section "Uninstall"
       RMDir /r /REBOOTOK "$IncompleteDir"
     ${EndIf}
   un_incomplete_done:
-  Delete "$DESKTOP\${APPNAME}.lnk"
-  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  !insertmacro UnDeleteOwnShortcut un_lnk_desktop_all "$DESKTOP\${APPNAME}.lnk"
+  !insertmacro UnDeleteOwnShortcut un_lnk_start_all "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6: известные имена, не wildcard
   Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
@@ -5717,8 +5751,8 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ; молча — спрашиваем. Тихая деинсталляция (/S) данные сохраняет (/SD IDNO).
   SetShellVarContext current
   ; ПDIFFA4-230: per-user ярлыки старых версий при удалении тоже уходят.
-  Delete "$DESKTOP\${APPNAME}.lnk"
-  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  !insertmacro UnDeleteOwnShortcut un_lnk_desktop_user "$DESKTOP\${APPNAME}.lnk"
+  !insertmacro UnDeleteOwnShortcut un_lnk_start_user "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6
   Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
 Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
@@ -5796,8 +5830,9 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   FileWrite $PsProbeHandle "    & $$rmTree (Join-Path $$localappdata 'blitz-stats')$\r$\n"
   FileWrite $PsProbeHandle "    if ($$env:BLITZ_WIPE_DATA -eq '1') { & $$rmTree (Join-Path $$appdata 'Blitz Stats') }$\r$\n"
   FileWrite $PsProbeHandle "    if ($$env:BLITZ_WIPE_DATA -eq '1') { foreach ($$pat in @('CustomDestinations\*.customDestinations-ms','AutomaticDestinations\*.automaticDestinations-ms')) { Get-ChildItem (Join-Path $$appdata ('Microsoft\Windows\Recent\' + $$pat)) -ErrorAction SilentlyContinue | ForEach-Object { try { $$t=[Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($$_.FullName)); if ($$t.Contains($$env:BLITZ_UNINST_EXE)) { Remove-Item -LiteralPath $$_.FullName -Force -ErrorAction SilentlyContinue } } catch { } } } } }$\r$\n"
-  FileWrite $PsProbeHandle "    foreach ($$n in $$names) { Remove-Item (Join-Path $$desktop $$n) -Force -ErrorAction SilentlyContinue }$\r$\n"
-  FileWrite $PsProbeHandle "    foreach ($$n in $$unNames) { Remove-Item (Join-Path (Join-Path $$programs 'Blitz Stats') $$n) -Force -ErrorAction SilentlyContinue }$\r$\n"
+  FileWrite $PsProbeHandle "    $$ownLnk={ param($$p) try { $$s=(New-Object -ComObject WScript.Shell).CreateShortcut($$p); ([string]$$s.TargetPath) -eq $$env:BLITZ_UNINST_EXE } catch { $$false } }$\r$\n"
+  FileWrite $PsProbeHandle "    foreach ($$n in $$names) { $$lp=Join-Path $$desktop $$n; if (& $$ownLnk $$lp) { Remove-Item $$lp -Force -ErrorAction SilentlyContinue } }$\r$\n"
+  FileWrite $PsProbeHandle "    foreach ($$n in $$unNames) { $$lp=Join-Path (Join-Path $$programs 'Blitz Stats') $$n; if ($$n -ne 'Blitz Stats.lnk' -or (& $$ownLnk $$lp)) { Remove-Item $$lp -Force -ErrorAction SilentlyContinue } }$\r$\n"
   FileWrite $PsProbeHandle "    Remove-Item (Join-Path $$programs 'Blitz Stats') -Force -ErrorAction SilentlyContinue$\r$\n"
   FileWrite $PsProbeHandle "    foreach ($$pin in @('Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Blitz Stats.lnk','Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu\Blitz Stats.lnk')) { Remove-Item (Join-Path $$appdata $$pin) -Force -ErrorAction SilentlyContinue }$\r$\n"
   FileWrite $PsProbeHandle "    if ($$loaded) { [gc]::Collect(); & $$env:BLITZ_REG_EXE unload ('HKU\BlitzUninst-' + $$sid) | Out-Null }$\r$\n"

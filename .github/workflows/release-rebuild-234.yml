@@ -69,3 +69,5 @@ jobs:
           echo "Тег v2.3.4 на исправленной голове ${GITHUB_SHA}"
           gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
             --ref main -f tag=v2.3.4
+
+# третья пересборка QC 21:59
