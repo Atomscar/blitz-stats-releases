@@ -4497,9 +4497,15 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ; рабочем столе и битые ярлыки после переезда папки. Чужие профили
   ; не трогаем (admin не обязан иметь к ним доступ).
   SetShellVarContext current
-  ; П25CH-OY02: per-user ярлык удаляется только когда создан
-  ; all-users (DesktopShortcut=1); без замены он остаётся.
+  ; П25CH-OY02 + П23SC232: per-user ярлык удаляется, когда создан
+  ; all-users (DesktopShortcut=1, дубля нет) или когда прежний
+  ; ярлык был в снимке, а галочка снята (PrevDesktopShortcut=1,
+  ; DesktopShortcut=0): явный отказ применяется к обеим копиям,
+  ; иначе личная копия оставалась и следующее тихое обновление
+  ; возвращало ярлык вопреки отказу. Ярлык, появившийся после
+  ; снимка при прежнем отсутствии, не трогаем.
   ${If} $DesktopShortcut == 1
+  ${OrIf} $PrevDesktopShortcut == 1
     Delete "$DESKTOP\${APPNAME}.lnk"
   ${EndIf}
   ; П28LE28-LE04: per-user «Пуск» удаляется только когда его
