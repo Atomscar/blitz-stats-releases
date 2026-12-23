@@ -1952,7 +1952,9 @@ Function ReadShortcutArgs
   FileWrite $PsProbeHandle "  if ($$m.Success) {$\r$\n"
   FileWrite $PsProbeHandle "    $$p=$$m.Groups[1].Value$\r$\n"
   FileWrite $PsProbeHandle "    if (-not $$p) { $$p=$$m.Groups[2].Value }$\r$\n"
-  FileWrite $PsProbeHandle "    if ($$p -match '^[A-Za-z]:\\[^<>|*?%\x22]+\.exe$$') { $$keep+=('--portable-exe=' + [char]34 + $$p + [char]34) }$\r$\n"
+  ; П23PCT232: одинокий % в папке разрешён как в приложении
+  ; (cleanExePath): отклоняются только %VAR% и незакрытая %VAR.
+  FileWrite $PsProbeHandle "    if ($$p -match '^[A-Za-z]:\\[^<>|*?\x22]+\.exe$$' -and $$p -notmatch '%[^%\\/]+%' -and $$p -notmatch '%[A-Za-z_][A-Za-z0-9_]*(?=[\\/]|$$)') { $$keep+=('--portable-exe=' + [char]34 + $$p + [char]34) }$\r$\n"
   FileWrite $PsProbeHandle "  }$\r$\n"
   FileWrite $PsProbeHandle "  [Console]::Out.Write(($$keep -join ' '))$\r$\n"
   FileWrite $PsProbeHandle "  exit 0$\r$\n"
@@ -2955,7 +2957,7 @@ LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось провер
 ; П28LE28-LE05: аргументы существующего значения Run сохраняются при
 ; перезаписи exe (как argsForWrite приложения: --hidden гарантирован,
 ; остальные аргументы пользователя не сбрасываются). Вход $0 — исходное
-; значение, выход $RunArgsPreserved с ведущим пробелом. Портит $R3-$R9.
+; значение, выход $RunArgsPreserved с ведущим пробелом. Портит $R1-$R9.
 !macro ExtractRunArgs LABEL
   StrCpy $RunArgsPreserved " --hidden" ; DH0744D16-WY03 белый список как safeRunArgs приложения: только --hidden и --portable-exe=, флаги вида --remote-debugging-port=/--inspect/--proxy-server= не сохраняются
   StrCpy $RunExePreserved ""
@@ -3071,9 +3073,59 @@ LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось провер
     ${OrIf} $R6 == "|"
     ${OrIf} $R6 == "*"
     ${OrIf} $R6 == "?"
-    ${OrIf} $R6 == "%"
       Goto ${LABEL}_done
     ${EndIf}
+    ${If} $R6 == "%"
+      ; П23PCT232: одинокий % в папке разрешён как в приложении
+      ; (cleanExePath); отклоняются только пара %VAR% и
+      ; незакрытая %VAR перед разделителем или концом строки.
+      IntOp $R3 $R9 + 1
+      StrCpy $R4 1
+      ${LABEL}_pctscan:
+        ${If} $R3 >= $R8
+          Goto ${LABEL}_pctend
+        ${EndIf}
+        StrCpy $R6 $R5 1 $R3
+        ${If} $R6 == "%"
+          IntOp $R7 $R9 + 1
+          ${If} $R3 > $R7
+            Goto ${LABEL}_done
+          ${EndIf}
+          StrCpy $R9 $R3
+          Goto ${LABEL}_vnext
+        ${EndIf}
+        ${If} $R6 == "\"
+        ${OrIf} $R6 == "/"
+          Goto ${LABEL}_pctend
+        ${EndIf}
+        IntOp $R7 $R9 + 1
+        ${If} $R3 == $R7
+          StrCpy $R1 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
+        ${Else}
+          StrCpy $R1 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
+        ${EndIf}
+        StrCpy $R2 0
+        ${LABEL}_pctalpha:
+          StrCpy $R7 $R1 1 $R2
+          StrCmp $R7 "" ${LABEL}_pctbad
+          StrCmp $R6 $R7 ${LABEL}_pctok
+          IntOp $R2 $R2 + 1
+          Goto ${LABEL}_pctalpha
+        ${LABEL}_pctbad:
+        StrCpy $R4 0
+        ${LABEL}_pctok:
+        IntOp $R3 $R3 + 1
+        Goto ${LABEL}_pctscan
+      ${LABEL}_pctend:
+      IntOp $R7 $R9 + 1
+      ${If} $R4 == 1
+      ${AndIf} $R3 > $R7
+        Goto ${LABEL}_done
+      ${EndIf}
+      StrCpy $R9 $R3
+      Goto ${LABEL}_vscan
+    ${EndIf}
+    ${LABEL}_vnext:
     IntOp $R9 $R9 + 1
     Goto ${LABEL}_vscan
   ${LABEL}_pkeep:

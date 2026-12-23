@@ -48,7 +48,12 @@ function keepArgs(hiddenSource, portableSource, args) {
   const m = new RegExp(portableSource).exec(args);
   if (m) {
     const p = m[1] || m[2];
-    if (/^[A-Za-z]:\\[^<>|*?%"]+\.exe$/.test(p)) keep.push('--portable-exe="' + p + '"');
+    if (
+      /^[A-Za-z]:\\[^<>|*?"]+\.exe$/.test(p) &&
+      !/%[^%\\/]+%/.test(p) &&
+      !/%[A-Za-z_][A-Za-z0-9_]*(?=[\\/]|$)/.test(p)
+    )
+      keep.push('--portable-exe="' + p + '"'); // П23PCT232 одинокий % разрешён
   }
   return keep;
 }
@@ -71,6 +76,16 @@ const CASES = [
   ['--hiddenx', [], 'флаг без границы токена справа'],
   ['x--hidden', [], 'флаг без границы токена слева'],
   ['--hidden --portable-exe="relative.exe"', ['--hidden'], 'невалидный относительный путь'],
+  [
+    '--hidden --portable-exe="E:\\100% Blitz\\Blitz Portable.exe"',
+    ['--hidden', '--portable-exe="E:\\100% Blitz\\Blitz Portable.exe"'],
+    'одинокий процент в папке (П23PCT232)',
+  ],
+  [
+    '--hidden --portable-exe="E:\\%TEMP%\\Blitz Portable.exe"',
+    ['--hidden'],
+    'подстановка переменной среды (П23PCT232)',
+  ],
   ['--hidden --portable-exe="E:\\a.exe"junk', ['--hidden'], 'мусор вплотную после кавычек пути'],
 ];
 
