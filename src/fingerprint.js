@@ -199,7 +199,9 @@ function placeholderCandidates230() {
     for (let c = 65; c <= 90; c += 1) {
       out.add(p + String.fromCharCode(c));
       for (let d = 65; d <= 90; d += 1)
-        out.add(p + String.fromCharCode(c) + String.fromCharCode(d)); /* П23FP234 двухбуквенный хвост */
+        out.add(
+          p + String.fromCharCode(c) + String.fromCharCode(d),
+        ); /* П23FP234 двухбуквенный хвост */
     }
   }
   const vmPrefixes = [...PLACEHOLDER_PREFIXES230.vm, ...PLACEHOLDER_PREFIXES230.keyboard];
@@ -247,7 +249,9 @@ function placeholderCandidates230() {
     for (let b = 65; b <= 90; b += 1) {
       out.add((String.fromCharCode(a) + String.fromCharCode(b)).repeat(4));
       for (let c = 65; c <= 90; c += 1)
-        out.add((String.fromCharCode(a) + String.fromCharCode(b) + String.fromCharCode(c)).repeat(3));
+        out.add(
+          (String.fromCharCode(a) + String.fromCharCode(b) + String.fromCharCode(c)).repeat(3),
+        );
     }
   for (const alphabet of ['0123456789ABCDEF', '0123456789']) {
     const mod = alphabet.length;
@@ -268,7 +272,10 @@ function placeholderCandidates230() {
             let ok = true;
             for (let r = 0; r < runs; r += 1) {
               const idx = start + step * r;
-              if (idx < 0 || idx >= alphabet.length) { ok = false; break; }
+              if (idx < 0 || idx >= alphabet.length) {
+                ok = false;
+                break;
+              }
               v += alphabet[idx].repeat(run);
             }
             if (ok) out.add(v);
@@ -586,8 +593,6 @@ async function getFingerprint(depsArg) {
 
   const available = ['board', 'disk', 'uuid', 'fallback'].filter((n) => components[n]).length;
   if (available === 0) source = 'unavailable';
-  // fallback — weak (контракт шапки), активация по нему запрещена,
-  // иначе здоровый 3-ядерный отпечаток потом не пройдёт match.
   const weak = availableCore < 2;
   return {
     version: SCHEMA_VERSION,
@@ -650,8 +655,6 @@ function diskSetsIntersect(ca, cb) {
  * Возвращает { match, matchedCount, reason }.
  */
 function matchFingerprints(a, b) {
-  // JY06-230: снимок полей через safe-геттеры: бросающий components/
-  // board/diskAlt — отсутствующий компонент, не throw наружу.
   const snap = (fp) => {
     const c = safeFpField(fp, 'components');
     const o = c && typeof c === 'object' ? c : {};
@@ -675,12 +678,10 @@ function matchFingerprints(a, b) {
   )
     return { match: false, matchedCount: 0, reason: 'version-mismatch' };
   // ПХВИД230: fallback (MachineGuid) НЕ голосует как ядро. Порог 2-of-3
-  // считается только по board/disk/uuid: board+fallback при чужих
   // disk+uuid — другой ПК, а не совпадение.
   let matched = 0;
   let comparable = 0;
   // П23BN-FT03: один хэш в двух слотах (board=uuid) голосует один раз:
-  // при доменном разделении hashComponent это порча записи, не два компонента.
   const matchedHashes = new Set();
   let mismatched = 0; // П23BN-FT03: сравнимые слоты с противоречием
   const countMatch = (hash) => {
@@ -709,7 +710,6 @@ function matchFingerprints(a, b) {
     }
   }
   // ПРЕЗ-230: диск — пересечение множеств {primary} ∪ diskAlt с обеих
-  // сторон. Добавление/удаление НЕсистемного диска и смена правила
   // выбора primary (старый max-serial в сохранённой привязке) не
   // ломают компонент, пока хоть один прежний диск на месте. Голос
   // по-прежнему один из трёх: нужен ещё board или uuid.
