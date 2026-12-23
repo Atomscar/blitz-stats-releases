@@ -20,14 +20,15 @@ test('ПSKILL2: installer.nsi — CreateMutexW, аборт только по 183
   const buf = fs.readFileSync(path.join(ROOT, 'installer.nsi'));
   assert.deepEqual([...buf.subarray(0, 3)], [0xef, 0xbb, 0xbf], 'BOM installer.nsi сохранён');
   const nsi = buf.toString('utf8');
-  assert.ok(
-    nsi.includes(
-      'kernel32::CreateMutexW(p 0, i 0, w "Global\\BlitzStats-Setup-SingleInstance") p .r1 ?e',
-    ),
-  );
+  assert.ok(nsi.includes('kernel32::CreateMutexW(p 0, i 0, w "$InstallerMutexName") p .r1 ?e'));
   assert.ok(!nsi.includes('CreateMutexA'), 'Unicode-сборка: не CreateMutexA');
-  assert.match(nsi, /\$\{If\} \$0 == 183[\s\S]{0,400}SetErrorLevel 2\s*\n\s*Abort/);
-  assert.ok(!/\$0 == 5/.test(nsi), 'ERROR_ACCESS_DENIED не абортит (ложный already-running)');
+  assert.match(
+    nsi,
+    /\$\{If\} \$InstallerMutexTrusted == 1[\s\S]{0,400}SetErrorLevel 2\s*\n\s*Abort/,
+  );
+  // П22MX232: ERROR_ACCESS_DENIED — чужой DACL захваченного имени,
+  // ведёт к запасному имени, а не к аборту already-running.
+  assert.match(nsi, /\$\{ElseIf\} \$0 == 5[\s\S]{0,300}fv_mutex_squatted/);
   const onInit = nsi.indexOf('Function .onInit');
   const macroCall = nsi.indexOf('!insertmacro AcquireInstallerMutex', onInit);
   assert.ok(

@@ -2415,6 +2415,10 @@ Page custom DesktopShortcutPageCreate DesktopShortcutPageLeave
 ; ручной Setup из другой сессии тоже не пересекутся. Имя общее у
 ; установщика и деинсталлятора: uninstall во время install запрещён.
 Var InstallerMutexHandle
+Var InstallerMutexTry
+Var InstallerMutexName
+Var InstallerMutexOwner
+Var InstallerMutexTrusted
 !macro AcquireInstallerMutex
   ; Ф56V: диагностика (PSModulePath/лог) — внутри mutex-макроса до
   ; CreateMutexW: mutex остаётся первым в .onInit/un.onInit
@@ -2425,22 +2429,94 @@ Var InstallerMutexHandle
   ${Else}
     !insertmacro InstallerLogLine fv_start_gui "Старт установщика/деинсталлятора ${VERSION}: обычный режим, INSTDIR=$INSTDIR, admin=$InstallerAdmin, TEMP=$TEMP, PROGRAMFILES64=$PROGRAMFILES64, лог=$InstallerLogPath"
   ${EndIf}
-  System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Global\BlitzStats-Setup-SingleInstance") p .r1 ?e'
-  Pop $0
-  StrCpy $InstallerMutexHandle $1
-  ${If} $0 == 183
-    !insertmacro InstallerLogLine fv_mutex_running "Отказ установщика: другой установщик/деинсталлятор уже работает (mutex 183), exit 2"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgSetupRunning)" /SD IDOK
-    SetErrorLevel 2
-    Abort
-  ${EndIf}
-  ${If} $1 == 0
-  ${OrIf} $0 != 0
-    !insertmacro InstallerLogLine fv_mutex_fail "Отказ установщика: mutex не создан, код $0, handle $1, exit 2"
-    MessageBox MB_OK|MB_ICONSTOP "$(MsgSetupMutexFail)" /SD IDOK
-    SetErrorLevel 2
-    Abort
-  ${EndIf}
+  ; П22MX232: имя предсказуемо, поэтому существующий мьютекс — ещё не
+  ; доказательство идущей установки: любой локальный процесс мог
+  ; занять имя заранее. Владелец существующего объекта проверяется
+  ; поименно: честный установщик идёт с повышением, владелец его
+  ; мьютекса — Administrators, SYSTEM или текущий пользователь.
+  ; Чужой держатель (или ERROR_ACCESS_DENIED от чужого DACL) не
+  ; абортит навсегда, а ведёт к запасному имени; честный второй
+  ; установщик найдёт доверенного держателя на том же имени, что и
+  ; первый, и остановится как прежде.
+  StrCpy $InstallerMutexTry 0
+  ${Do}
+    ${If} $InstallerMutexTry == 0
+      StrCpy $InstallerMutexName "Global\BlitzStats-Setup-SingleInstance"
+    ${Else}
+      StrCpy $InstallerMutexName "Global\BlitzStats-Setup-SingleInstance-$InstallerMutexTry"
+    ${EndIf}
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "$InstallerMutexName") p .r1 ?e'
+    Pop $0
+    StrCpy $InstallerMutexHandle $1
+    ${If} $0 == 0
+    ${AndIf} $1 != 0
+      ${ExitDo}
+    ${EndIf}
+    ${If} $0 == 183
+    ${AndIf} $1 != 0
+      StrCpy $InstallerMutexTrusted 0
+      StrCpy $InstallerMutexOwner 0
+      StrCpy $2 0
+      StrCpy $3 0
+      System::Call 'advapi32::GetSecurityInfo(p $1, i 6, i 1, *p .r2, p 0, p 0, p 0, *p .r3) i.r4'
+      ${If} $4 == 0
+      ${AndIf} $2 != 0
+        StrCpy $InstallerMutexOwner $2
+        System::Call 'advapi32::IsWellKnownSid(p $InstallerMutexOwner, i 26) i.r5'
+        ${If} $5 != 0
+          StrCpy $InstallerMutexTrusted 1
+        ${EndIf}
+        System::Call 'advapi32::IsWellKnownSid(p $InstallerMutexOwner, i 22) i.r5'
+        ${If} $5 != 0
+          StrCpy $InstallerMutexTrusted 1
+        ${EndIf}
+        ${If} $InstallerMutexTrusted == 0
+          System::Call 'kernel32::GetCurrentProcess() p.r6'
+          System::Call 'advapi32::OpenProcessToken(p $6, i 8, *p .r7) i.r8'
+          ${If} $8 != 0
+            System::Alloc 256
+            Pop $9
+            System::Call 'advapi32::GetTokenInformation(p $7, i 1, p $9, i 256, *i .r5) i.r8'
+            ${If} $8 != 0
+              System::Call '*$9(p .r5)'
+              System::Call 'advapi32::EqualSid(p $InstallerMutexOwner, p $5) i.r5'
+              ${If} $5 != 0
+                StrCpy $InstallerMutexTrusted 1
+              ${EndIf}
+            ${EndIf}
+            System::Free $9
+            System::Call 'kernel32::CloseHandle(p $7)'
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+      ${If} $3 != 0
+        System::Call 'kernel32::LocalFree(p $3)'
+      ${EndIf}
+      ${If} $InstallerMutexTrusted == 1
+        !insertmacro InstallerLogLine fv_mutex_running "Отказ установщика: другой установщик/деинсталлятор уже работает (mutex $InstallerMutexName, владелец доверенный), exit 2"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(MsgSetupRunning)" /SD IDOK
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+      !insertmacro InstallerLogLine fv_mutex_squatted "Имя мьютекса $InstallerMutexName занято чужим процессом (владелец не Administrators/SYSTEM/текущий пользователь), пробуем запасное имя"
+      System::Call 'kernel32::CloseHandle(p $1)'
+      StrCpy $InstallerMutexHandle 0
+    ${ElseIf} $0 == 5
+      !insertmacro InstallerLogLine fv_mutex_squatted "Имя мьютекса $InstallerMutexName недоступно (ERROR_ACCESS_DENIED, чужой DACL), пробуем запасное имя"
+    ${Else}
+      !insertmacro InstallerLogLine fv_mutex_fail "Отказ установщика: mutex не создан, код $0, handle $1, exit 2"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgSetupMutexFail)" /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+    IntOp $InstallerMutexTry $InstallerMutexTry + 1
+    ${If} $InstallerMutexTry > 7
+      !insertmacro InstallerLogLine fv_mutex_squatted_all "Отказ установщика: все имена мьютекса заняты чужими процессами, exit 2"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgSetupMutexSquatted)" /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  ${Loop}
 !macroend
 
 Function .onInit
@@ -2897,6 +2973,9 @@ LangString MsgSetupRunning ${LANG_UKRAINIAN} "Blitz Stats уже устанав�
 LangString MsgSetupMutexFail ${LANG_RUSSIAN} "Не удалось проверить, что Blitz Stats не устанавливается в другой сессии (код $0). Установка остановлена, чтобы не повредить файлы. Запустите установщик ещё раз. / Could not verify that Blitz Stats setup is not running in another session (code $0). Setup was stopped to avoid corrupting files. Run setup again. / Не вдалося перевірити, що Blitz Stats не встановлюється в іншій сесії (код $0). Встановлення зупинено, щоб не пошкодити файли. Запустіть встановлювач ще раз."
 LangString MsgSetupMutexFail ${LANG_ENGLISH} "Не удалось проверить, что Blitz Stats не устанавливается в другой сессии (код $0). Установка остановлена, чтобы не повредить файлы. Запустите установщик ещё раз. / Could not verify that Blitz Stats setup is not running in another session (code $0). Setup was stopped to avoid corrupting files. Run setup again. / Не вдалося перевірити, що Blitz Stats не встановлюється в іншій сесії (код $0). Встановлення зупинено, щоб не пошкодити файли. Запустіть встановлювач ще раз."
 LangString MsgSetupMutexFail ${LANG_UKRAINIAN} "Не удалось проверить, что Blitz Stats не устанавливается в другой сессии (код $0). Установка остановлена, чтобы не повредить файлы. Запустите установщик ещё раз. / Could not verify that Blitz Stats setup is not running in another session (code $0). Setup was stopped to avoid corrupting files. Run setup again. / Не вдалося перевірити, що Blitz Stats не встановлюється в іншій сесії (код $0). Встановлення зупинено, щоб не пошкодити файли. Запустіть встановлювач ще раз."
+LangString MsgSetupMutexSquatted ${LANG_RUSSIAN} "Установка остановлена: имя защиты от параллельной установки занято чужим процессом, а не установщиком Blitz Stats, и запасные имена тоже заняты. Закройте программу, которая держит это имя, или перезагрузите компьютер, затем запустите установщик снова. / Setup stopped: the single-instance guard name is held by a foreign process, not by Blitz Stats setup, and the fallback names are taken too. Close the program holding the name or restart the computer, then run setup again. / Встановлення зупинено: ім'я захисту від паралельного встановлення зайняте чужим процесом, а не встановлювачем Blitz Stats, і запасні імена теж зайняті. Закрийте програму, яка тримає це ім'я, або перезавантажте комп'ютер, потім запустіть встановлювач знову."
+LangString MsgSetupMutexSquatted ${LANG_ENGLISH} "Установка остановлена: имя защиты от параллельной установки занято чужим процессом, а не установщиком Blitz Stats, и запасные имена тоже заняты. Закройте программу, которая держит это имя, или перезагрузите компьютер, затем запустите установщик снова. / Setup stopped: the single-instance guard name is held by a foreign process, not by Blitz Stats setup, and the fallback names are taken too. Close the program holding the name or restart the computer, then run setup again. / Встановлення зупинено: ім'я захисту від паралельного встановлення зайняте чужим процесом, а не встановлювачем Blitz Stats, і запасні імена теж зайняті. Закрийте програму, яка тримає це ім'я, або перезавантажте комп'ютер, потім запустіть встановлювач знову."
+LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка остановлена: имя защиты от параллельной установки занято чужим процессом, а не установщиком Blitz Stats, и запасные имена тоже заняты. Закройте программу, которая держит это имя, или перезагрузите компьютер, затем запустите установщик снова. / Setup stopped: the single-instance guard name is held by a foreign process, not by Blitz Stats setup, and the fallback names are taken too. Close the program holding the name or restart the computer, then run setup again. / Встановлення зупинено: ім'я захисту від паралельного встановлення зайняте чужим процесом, а не встановлювачем Blitz Stats, і запасні імена теж зайняті. Закрийте програму, яка тримає це ім'я, або перезавантажте комп'ютер, потім запустіть встановлювач знову."
 
 ; CW04-230: откат swap'а: новая папка уезжает в staging и удаляется,
 ; backup прежней версии возвращается на место INSTDIR.

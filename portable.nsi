@@ -346,10 +346,13 @@ Function .onInit
     System::Call 'kernel32::CloseHandle(p $ExtractMutexZHH)'
     IntOp $ExtractMutexTryZHH $ExtractMutexTryZHH + 1
     ${If} $ExtractMutexTryZHH > 600
-      ; DH2146D16-ZJF06: честная причина — распаковка ещё идёт, а не
-      ; ложная ошибка проверки запущенного экземпляра.
-      MessageBox MB_OK|MB_ICONSTOP "$(MsgPortableExtractBusy)"
-      Abort
+      ; П22MX232: имя мьютекса предсказуемо, чужой процесс мог занять
+      ; его заранее — вечный Abort врал про распаковку и блокировал
+      ; каждый запуск. Папка распаковки свежая и непредсказуемая на
+      ; каждый запуск, поэтому после ожидания запуск продолжается без
+      ; замка с честной записью в лог, а не останавливается навсегда.
+      !insertmacro InstallerLogLine fv_portable_mutex_timeout "Portable: мьютекс распаковки занят дольше 600 секунд (возможно, чужим процессом), запуск продолжается без замка в свежую папку распаковки"
+      Goto extract_mutex_done
     ${EndIf}
     Sleep 1000
     Goto extract_mutex_wait
@@ -359,6 +362,7 @@ Function .onInit
     MessageBox MB_OK|MB_ICONSTOP "$(MsgPortableCheckError)"
     Abort
   ${EndIf}
+  extract_mutex_done:
   ; Запущенный экземпляр — по процессу, не заголовку окна. Без
   ; параметров показываем открытое приложение и выходим; с параметрами
   ; (deep-link blitz-stats://) распаковываемся и запускаемся: single-
