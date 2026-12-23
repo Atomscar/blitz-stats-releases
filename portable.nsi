@@ -254,6 +254,9 @@ LangString MsgPortableCheckError 1058 "Не вдалося перевірити,
 LangString MsgPortableExtractBusy 1033 "Blitz Stats is still being extracted by the previous launch (slow disk). This launch is waiting and will continue automatically when extraction finishes - you do not need to run it again. Click OK to keep waiting." ; П23PW232
 LangString MsgPortableExtractBusy 1049 "Blitz Stats всё ещё распаковывается предыдущим запуском (медленный диск). Этот запуск ждёт и продолжится автоматически, когда распаковка закончится, - запускать ещё раз не нужно. Нажмите ОК, чтобы продолжить ожидание." ; П23PW232
 LangString MsgPortableExtractBusy 1058 "Blitz Stats усе ще розпаковується попереднім запуском (повільний диск). Цей запуск чекає і продовжиться автоматично, коли розпакування завершиться, - запускати ще раз не потрібно. Натисніть ОК, щоб продовжити очікування." ; П23PW232 
+LangString MsgPortableLongPath 1033 "The temporary folder path is too long for Blitz Stats without Windows long paths enabled. Enable long paths in Windows or set TEMP to a shorter folder, then run it again." ; П23PB232
+LangString MsgPortableLongPath 1049 "Путь временной папки слишком длинный для Blitz Stats без включённых длинных путей Windows. Включите длинные пути в Windows или задайте TEMP более короткой папкой и запустите ещё раз." ; П23PB232
+LangString MsgPortableLongPath 1058 "Шлях тимчасової папки задовгий для Blitz Stats без увімкнених довгих шляхів Windows. Увімкніть довгі шляхи у Windows або задайте TEMP коротшою папкою і запустіть ще раз." ; П23PB232
 
 Var CmdParams
 Var ExtractTry
@@ -476,6 +479,23 @@ Section "Run"
     ${If} $1 <= 6
     ${AndIf} $0 < 362351
       MessageBox MB_OK|MB_ICONSTOP "$(MsgPortableNoSpace)"
+      RMDir /r "$INSTDIR"
+      Abort
+    ${EndIf}
+  ${EndIf}
+  ; П23PB232: бюджет длины папки распаковки честно: самая глубокая
+  ; вложенность полезной нагрузки — 100 символов, классический
+  ; предел Windows — 259: папка до 158 символов (158+1+100=259)
+  ; влезает всегда, глубже — только при включённой политике
+  ; длинных путей Windows, иначе поименный отказ до распаковки, а
+  ; не падение посреди неё на глубоком TEMP.
+  StrLen $1 $INSTDIR
+  ${If} $1 > 158
+    ClearErrors
+    ReadRegDWORD $2 HKLM "SYSTEM\CurrentControlSet\Control\FileSystem" "LongPathsEnabled"
+    ${If} ${Errors}
+    ${OrIf} $2 != 1
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgPortableLongPath)"
       RMDir /r "$INSTDIR"
       Abort
     ${EndIf}
