@@ -1,6 +1,5 @@
 // Blitz Stats — Electron main.
 'use strict';
-// ПКАТЧ230: пустой catch запрещён — каждая проглоченная ошибка считается здесь и видна в диагностике (diagCounters.swallowedErrors), лог — первая и каждая сотая, только имя ошибки: message может нести URL с ключом, его не логируем. Счётчик пустых catch в main/index держит tools/catch-ratchet.test.cjs (только вниз).
 let swallowedErrorCount = 0;
 let swallowedLogging = false;
 function noteSwallowedError(err) {
@@ -14,7 +13,6 @@ function noteSwallowedError(err) {
     try { console.log('[swallowed] count=' + swallowedErrorCount + ' last=' + (name || 'unknown')); } catch (e) { swallowedErrorCount += 1; /* лог не роняет */ }
   } catch (e) { swallowedErrorCount += 1; } finally { swallowedLogging = false; }
 }
-// ПBF16-230: модули main-процесса отмечают проглоченные ошибки сюда.
 globalThis.__blitzNoteSwallowed = noteSwallowedError;
 // П23CO-HR02: buyer-audit — один слушатель ошибок на окно (guard __errsInstalled), между сценариями только сброс массива: одна ошибка записывается один раз, а не по числу прошедших сценариев.
 const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = true; window.__errs=[]; window.addEventListener('error', function(e){ window.__errs.push(String(e.message||e.error||e) + ' @@ ' + ((e.error && e.error.stack) || '').split(String.fromCharCode(10)).slice(0,3).join(' | ')); }); } else { window.__errs = []; } 'ok'";
