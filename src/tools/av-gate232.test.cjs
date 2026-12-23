@@ -1305,12 +1305,37 @@ test('П23DT234: workflow передаёт даты определения Micro
   const file = candidates.find((p) => fs.existsSync(p));
   if (!file) return;
   const wf = fs.readFileSync(file, 'utf8');
-  for (const name of [
-    'microsoft_determined_at_setup',
-    'microsoft_determined_at_portable',
-    'MS_SETUP_DETERMINED_AT',
-    'MS_PORTABLE_DETERMINED_AT',
-  ]) {
-    assert.ok(wf.includes(name), 'workflow не передаёт ' + name);
-  }
+  // П23DT234 остаток (QC 20:04): точные строки соответствия
+  // вход—переменная по обоим файлам, не наличие имён где угодно:
+  // перестановка дат Setup/Portable и имена только в комментарии
+  // обязаны краснеть поименно.
+  const checkWiring = (text) => {
+    assert.ok(
+      text.includes('MS_SETUP_DETERMINED_AT: ${{ inputs.microsoft_determined_at_setup }}'),
+      'дата Setup не передаётся в MS_SETUP_DETERMINED_AT поименно',
+    );
+    assert.ok(
+      text.includes('MS_PORTABLE_DETERMINED_AT: ${{ inputs.microsoft_determined_at_portable }}'),
+      'дата Portable не передаётся в MS_PORTABLE_DETERMINED_AT поименно',
+    );
+  };
+  checkWiring(wf);
+  assert.throws(
+    () =>
+      checkWiring(
+        wf
+          .replace('inputs.microsoft_determined_at_setup', 'inputs.SWAP234')
+          .replace(
+            'inputs.microsoft_determined_at_portable',
+            'inputs.microsoft_determined_at_setup',
+          )
+          .replace('inputs.SWAP234', 'inputs.microsoft_determined_at_portable'),
+      ),
+    /дата Setup|дата Portable/,
+  );
+  assert.throws(
+    () =>
+      checkWiring(wf.replace(/MS_(SETUP|PORTABLE)_DETERMINED_AT:.*$/gm, '# имена в комментарии')),
+    /дата Setup|дата Portable/,
+  );
 });

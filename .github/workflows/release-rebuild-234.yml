@@ -7,6 +7,9 @@ name: Release rebuild 2.3.4 (QC fixes before channel)
 # Поэтому prerelease и тег удаляются, тег ставится на исправленную
 # голову, Build & release запускается заново. Если канал уже 2.3.4 —
 # workflow падает и ничего не трогает.
+# Повторный запуск 23 Dec 2026 вечером: первая пересборка упала на
+# gate (ratchet main/coach229 после QC 19:49, уже ужаты, caps снижены
+# до факта, unit/Test на голове зелёные), QC 20:04 включён поименно.
 on:
   push:
     branches: [main]

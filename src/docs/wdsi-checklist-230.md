@@ -24,7 +24,11 @@ WDSI (Windows Defender Security Intelligence) процесс в чеклист �
    Инструмент гейта берётся из главной ветки с ремонтами, не из
    тега выпущенной версии; файлы релиза — из релиза тега с SHA-256
    поименно, SBOM — из исходников тега отдельным checkout.
-5. Evidence гейта несёт результат Microsoft рядом с ID и привязкой к
+5. Даты определения Microsoft обязательны рядом с ID заявок: вход
+   `microsoft_determined_at_setup` для Setup и
+   `microsoft_determined_at_portable` для Portable (ISO-дата финального
+   определения по каждому файлу поименно, не перепутать файлы).
+   Evidence гейта несёт результат Microsoft рядом с ID и привязкой к
    SHA-256 файла; publish-channel и beta-channel без зелёного evidence
    той же версии и тех же хэшей канал не переключают.
 6. Не советовать пользователям отключать Defender или добавлять
