@@ -263,6 +263,40 @@ jobs:
           $v = "${{ steps.ver.outputs.version }}"
           node tools\win-smoke-test\channel-check.js --mode=release --expect $v --setup "BlitzStats-Setup-$v.exe" --out "win-smoke-results\channel-check.json"
 
+      # П23CY234 (QC 21:14): папка с кириллицей и пробелами поименно —
+      # установка, реестр, ярлык, деинсталляция, затем восстановление
+      # обычной установки для последующих шагов.
+      - name: Cyrillic folder install (QC 21:14)
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $dir = Join-Path $env:RUNNER_TEMP "Игры Blitz Stats"
+          $proc = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S", "/D=$dir" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "cyrillic install failed: $($proc.ExitCode)" }
+          Start-Sleep -Seconds 5
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+          $exe = Join-Path $dir "Blitz Stats.exe"
+          if (-not (Test-Path $exe)) { throw "cyrillic exe missing: $exe" }
+          $reg = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Blitz Stats" -ErrorAction SilentlyContinue
+          if (-not $reg) { $reg = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Blitz Stats" -ErrorAction SilentlyContinue }
+          if ($reg -and $reg.InstallLocation -and ($reg.InstallLocation -notlike "*Игры*")) { throw "registry InstallLocation lost cyrillic: $($reg.InstallLocation)" }
+          $lnk = Join-Path $env:PUBLIC "Desktop\Blitz Stats.lnk"
+          if (Test-Path $lnk) {
+            $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+            if ($target -ne $exe) { throw "shortcut target mismatch: $target != $exe" }
+          }
+          $un = Join-Path $dir "Uninstall.exe"
+          if (-not (Test-Path $un)) { throw "cyrillic uninstaller missing: $un" }
+          $up = Start-Process -FilePath $un -ArgumentList "/S" -Wait -PassThru
+          if ($up.ExitCode -ne 0) { throw "cyrillic uninstall failed: $($up.ExitCode)" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $exe) { throw "exe remains after cyrillic uninstall: $exe" }
+          $proc2 = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S" -Wait -PassThru
+          if ($proc2.ExitCode -ne 0) { throw "restore install failed: $($proc2.ExitCode)" }
+          Start-Sleep -Seconds 5
+          Stop-Process -Name "Blitz Stats" -Force -ErrorAction SilentlyContinue
+          Write-Host "cyrillic folder install OK: $dir"
+
       - name: Main-window screenshots (visual, no verdict)
         if: always()
         shell: pwsh
