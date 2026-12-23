@@ -44,4 +44,13 @@ test('П23RN234: заметки канала из журнала, верифик
   check(make, verify, changelog);
   assert.throws(() => check(make.replace("'releaseNotes: '", "'notes: '"), verify, changelog));
   assert.throws(() => check(make, verify.replace(/П23RN234/g, 'ПXX'), changelog));
+  // П23OU234 (QC 23:19): защита --out поименно.
+  for (const needle of [
+    'changelogInput',
+    "'changelog.json'",
+    "'package.json'",
+    "endsWith('.sig')",
+  ]) {
+    assert.ok(make.includes(needle), 'защита --out снята поименно: ' + needle);
+  }
 });

@@ -258,8 +258,25 @@ if (
   }
 }
 const outResolved = path.resolve(outPath);
-if (outResolved === installer || outResolved === installer + '.blockmap') {
-  console.error('ERROR: --out не должен перезаписывать установщик/blockmap');
+// П23OU234 (QC 23:19): --out не перезаписывает ни один вход генерации:
+// установщик, blockmap, журнал изменений, подпись, package.json.
+const changelogInput = arg('--changelog')
+  ? path.resolve(arg('--changelog'))
+  : path.join(__dirname, '..', 'changelog.json');
+const outBase = path.basename(outResolved);
+if (
+  outResolved === installer ||
+  outResolved === installer + '.blockmap' ||
+  outResolved === changelogInput ||
+  outBase === 'changelog.json' ||
+  outBase === 'package.json' ||
+  outBase === 'package-lock.json' ||
+  outBase.endsWith('.sig')
+) {
+  console.error(
+    'ERROR: --out не должен перезаписывать установщик/blockmap/журнал/подпись/package.json: ' +
+      outResolved,
+  );
   process.exit(1);
 }
 // 1) Differential-update blockmap во временный файл рядом с финальным:
