@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5bDGR9/gHV2LbKaB0ApBgTY2SPhKEMvBBEwmY9syI3U='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-g4rTMQ4t9sdq5WnQfK+tnq+MYRrHl06xP8iN6rGnsL8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -9253,7 +9253,7 @@ function vehBreakdownHtml(rows){
       m.set(k, g);
     }
     // П27GK-XJ04: процент точным целочисленным half-up (3/4000 = 0,08).
-    return [...m.entries()].map(([k, g])=>({k, ...g, winrate: g.battles?Math.floor((2*g.wins*10000 + g.battles) / (2*g.battles))/100:null, avgDamage: g.dmgBattles?Math.round(g.damage/g.dmgBattles):null})).sort((a,b)=>b.battles-a.battles || b.n-a.n || String(a.k).localeCompare(String(b.k),'ru',{numeric:true}));
+    return [...m.entries()].map(([k, g])=>({k, ...g, winrate: g.battles?(g.wins/g.battles)*100:null, avgDamage: g.dmgBattles?g.damage/g.dmgBattles:null /* П23BD234 без предварительного округления: краевые гарды pct/fmt видят истинное значение */})).sort((a,b)=>b.battles-a.battles || b.n-a.n || String(a.k).localeCompare(String(b.k),'ru',{numeric:true}));
   };
   const row = (g, labelFn) => `<tr><td>${escBd(labelFn(g.k))}</td><td>${g.n}</td><td>${fmt(g.battles)}</td><td style="color:${winrateColor(g.winrate)};font-weight:700">${g.winrate==null?'—':pct(g.winrate)}</td><td>${g.avgDamage==null?'—':fmt(g.avgDamage)}</td></tr>`; // CY04-230
   const tbl = (title, groups, labelFn, scrollKey) => groups.length ? `<div style="flex:1;min-width:min(230px,100%)"><b>${title}</b><div class="table-wrap" tabindex="0" role="region" data-scroll-key="${scrollKey}" aria-label="Разбивка: ${title}"><table class="trk" style="margin-top:6px"><thead><tr><th scope="col"></th><th scope="col">Танков</th><th scope="col">Бои</th><th scope="col">Винрейт</th><th scope="col">Ср. урон</th></tr></thead><tbody>${groups.map(g=>row(g,labelFn)).join('')}</tbody></table></div></div>` : '';
