@@ -212,7 +212,7 @@ function stagedRolloutMessage(version, pct) {
 function clampProgressPercent(pct) {
   if (typeof pct !== 'number' || !Number.isFinite(pct)) return null;
   // KZ12: 99.6 — ещё не 100: floor ниже 100, 100 только при >=100.
-  return pct >= 100 ? 100 : Math.max(pct > 0 ? 1 : 0, Math.floor(pct)); // П23UP234 ненулевой ход не ноль
+  return pct >= 100 ? 100 : Math.max(pct > 0 ? 1 : 0, Math.floor(pct));
 }
 
 // ---------- Fallback дельты: явное уведомление ----------

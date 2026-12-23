@@ -190,7 +190,6 @@ const initialLicensePathsZBB = SectionA4.licensePathsFromArgv(process.argv, proc
 function pendingPathKeyZBB(p) { return String(p).replace(/\//g, '\\').split('\\').map((seg) => seg.replace(/[. ]+$/, '')).join('\\').toLowerCase(); }
 function queuePendingReplayPaths(paths) { const excess = []; for (const p of paths || []) { if (pendingReplayPaths.some((x) => pendingPathKeyZBB(x) === pendingPathKeyZBB(p))) continue; if (pendingReplayPaths.length < 200) pendingReplayPaths.push(p); else excess.push(p); } return excess; }
 function queuePendingLicensePaths(paths) { const excess = []; for (const p of paths || []) { if (pendingLicensePaths.some((x) => pendingPathKeyZBB(x) === pendingPathKeyZBB(p))) continue; if (pendingLicensePaths.length < 20) pendingLicensePaths.push(p); else excess.push(p); } return excess; }
-// П25BX-NY06: подтверждения лицензий строго последовательно (кап 20), не десятки конкурентных диалогов из одного ярлыка.
 function notifyLicenseExcess(deferredCount, droppedCount) { // П22LIC232 избыток назван числом, не молчит
   try { dialog.showMessageBox(mainWin && !mainWin.isDestroyed() ? mainWin : null, { type: 'info', title: 'Blitz Stats', message: trU('notify.licenseExcess').replace('{deferred}', String(deferredCount)).replace('{dropped}', String(droppedCount)), buttons: [trU('common.ok')] }).catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); }
 }
@@ -211,7 +210,6 @@ function deferPendingDeepLinks(links, opts) { // DH1609-KB06: ссылка во 
     for (const link of links || []) {
       if (!link || typeof link !== 'object') continue;
       const clean = SectionA4.cleanPendingDeepLink(link); // П25CI-PE06: одна форма записи и чтения
-      // DH0926D16-ZAA03: метка времени и silent хранятся с ссылкой — TTL и скрытый старт следующего запуска не воскрешают её как свежую.
       const entryZAA = { link: clean, at: Date.now(), silent: !!(opts?.silent) };
       const sameZAA = (x) => JSON.stringify(x?.link ? x.link : x) === JSON.stringify(clean);
       if (clean && deferred.length < 20 && !deferred.some(sameZAA)) deferred.push(entryZAA);
@@ -223,7 +221,6 @@ function deferPendingDeepLinks(links, opts) { // DH1609-KB06: ссылка во 
 function deferPendingLaunch() { /* П26EC-UC06 намерение показать приложение при выходе не теряется */
   try { setStoreField('pendingLaunchShow', { at: Date.now() }); flushSaveStoreSync(); } catch (e) { noteSwallowedError(e); }
 }
-// П27ET-VM04: отложенная очередь снимается из store только после исполнения (at-least-once): падение в окне задержки намерение не теряет, повтор после успеха-до-снятия безопаснее потери.
 function removeDeferredFileImports(done) {
   try { const cur = Array.isArray(store.pendingFileImports) ? store.pendingFileImports : []; const left = cur.filter((x) => !(done || []).some((d) => d && x && d.kind === x.kind && d.path === x.path)); if (left.length !== cur.length) { setStoreField('pendingFileImports', left); saveStore(); } } catch (e) { noteSwallowedError(e); }
 }
@@ -233,7 +230,6 @@ function removeDeferredDeepLink(done) {
 let pendingShowOnReady = false, pendingWidgetOnReady = false; // DH0909-DF01: показ/виджет до ready откладываются в whenReady
 let startHiddenPending = BLITZ_E2E_MODE ? false : startHidden; let trayRescueArmed = BLITZ_E2E_MODE ? false : startHidden; /* Ф45-B: --hidden в e2e не прячет главное окно */ // П24BC-MH09: спасение окна при мёртвом трее — только пока окно ни разу не показывалось // П23BR-GF02: скрытый старт одноразовый — потребляется первым ready-to-show, пересоздание окна по действию пользователя показывается
 if (!gotSingleInstanceLock) {
-  // 2.2.6 smoke #11 (11 Dec 2026): второй экземпляр обязан выйти МГНОВЕННО и детерминированно. app.quit() до 'ready' ненадёжен: выход может отложиться до ready, а зависший второй экземпляр выглядит в дыме ровно как зависший первый: процесс жив, inspector подключён, окна нет, DevTools молчит. process.exit(0) — сразу. Проверка на Linux/xvfb: второй экземпляр и так выходит за ~3 с, но на Windows-раннере это надо гарантировать, а не надеяться.
   try { console.log('[BOOT] second instance, exiting (lock held by another instance)'); } catch (e) { noteSwallowedError(e);}
   process.exit(0);
 } else {
@@ -247,25 +243,21 @@ if (!gotSingleInstanceLock) {
       const hasRawLink = Array.isArray(argv) && argv.some((a) => typeof a === 'string' && /^blitz-stats:/i.test(a.trim()));
       if (hasRawLink && links.length === 0 && !replayPaths.length && !licensePaths.length) return;
       if (quitting) { const hiddenQuit = Array.isArray(argv) && SectionA4.argvFlagBeforeDashDash(argv, '--hidden'); if (!hiddenQuit) { deferPendingDeepLinks(links); deferPendingLaunch(); } return deferPendingFileImports(replayPaths, licensePaths); } // П28MA28-MD05 тихая --hidden ссылка при выходе не откладывается в показ следующего запуска // DH07 окно не пересоздаём; DH1449-IU03 файл не теряем; DH1609-KB06 ссылка не теряется; П26EC-UC06 показ отложен
-      // --hidden подавляет показ/deep-link (фокус не крадём), но DH0909-DF05: файл реплея импортируется, как при первом запуске.
       if (Array.isArray(argv) && SectionA4.argvFlagBeforeDashDash(argv, '--hidden')) { // П25CI-PE08
         const hiddenLinks = SectionA4.deepLinksFromArgv(argv); hiddenLinks.forEach((link) => { handleDeepLink(link, { silent: true }); }); // П24BH-MW05: ссылка при --hidden выполняется тихо в этой сессии (без показа/фокуса), не после рестарта
         if (replayPaths.length) { if (!app.isReady()) queuePendingReplayPaths(replayPaths); else setTimeout(() => { importReplayPathsList(replayPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })); }, 350); }
         if (licensePaths.length) { if (!app.isReady()) deferPendingFileImports([], queuePendingLicensePaths(licensePaths)); else importLicensePathsSequential(licensePaths); /* П25BX-NY06 */ } // П23AV-EB03
         return;
       }
-      // DH0909-DF01: до ready клик/ссылка/файл откладываются, не теряются в try/catch createMainWindow.
       if (!app.isReady()) {
         deferPendingFileImports(queuePendingReplayPaths(replayPaths), queuePendingLicensePaths(licensePaths)); // П23AV-EB03 + П22LIC232
         for (const link of links) if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: false }); // ПDH0009D16-SD02
         if (links.some((link) => link.action === 'widget')) { pendingWidgetOnReady = true; pendingShowOnReady = false; } else { pendingShowOnReady = true; pendingWidgetOnReady = false; } /* ПDH0509D16-VQ03 позднее явное намерение побеждает */
         return;
       }
-      // DH15: cwd/ключи в лог только санитизированными — перевод строки не подделывает строки [BOOT] (log injection).
       const sanitizeLog = (v) => String(v == null ? '' : v).replace(/[\p{Cf}\u2065]/gu, '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').slice(0, 300).replace(/[\ud800-\udbff]$/, ''); // П25CL-PP06 все разделители и ESC; DH1859D16-ZGZ01/ZGZ06 невидимки до капа, пара не режется
       try { console.log('[BOOT] second-instance cwd=' + sanitizeLog(workingDirectory) + ' additionalData=' + sanitizeLog(additionalData && typeof additionalData === 'object' ? Object.keys(additionalData).join(',') + ' reason=' + (additionalData.reason || '') : typeof additionalData)); } catch (e) { noteSwallowedError(e);}
       if (links.length) {
-        // widget-ссылка не проходит через полное окно (вспышка+фокус): обработчик ссылки для widget сразу включает виджет.
         links.forEach((link, i) => { setTimeout(() => handleDeepLink(link), 300 + i * 150); }); // ПDH0009D16-SD05: задержка монотонна по индексу — порядок argv не обращается таймерами
         if (links.every((link) => link.action === 'widget')) { // П23BS-GD10: только widget-ссылки + файл реплея/лицензии — импорт без показа главного окна; ссылка+лицензия без реплея лицензию не теряет.
           if (replayPaths.length) setTimeout(() => { importReplayPathsList(replayPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })); }, 350);
@@ -278,7 +270,6 @@ if (!gotSingleInstanceLock) {
       if (replayPaths.length) setTimeout(() => { importReplayPathsList(replayPaths).then((res) => notifyReplayImportResult(res)).catch((e) => notifyReplayImportResult({ ok: false, message: 'Не удалось импортировать реплей: ' + scrubErrorText(e) })); }, 350);
       if (licensePaths.length) importLicensePathsSequential(licensePaths); /* П25BX-NY06 */ // П23AV-EB03
       cancelPendingTrayClickPJ(); /* П29PJ29-PJ04 второй экземпляр — явный показ */ if (widgetMode) setWidgetMode(false);
-      // 2.2.6 (S1): если главное окно уничтожено, а виджет жив (или виджета нет вовсе), — пересоздать главное окно вместо того, чтобы молча завершить второй экземпляр, ничего не показав.
       if (!mainWin || mainWin.isDestroyed()) createMainWindow();
       if (mainWin && !mainWin.isDestroyed()) {
         if (mainWin.isMinimized()) mainWin.restore();
@@ -289,7 +280,6 @@ if (!gotSingleInstanceLock) {
     } catch (e) { noteSwallowedError(e); /* ignore */ }
   });
 }
-// Версия — из package.json (app.getVersion()), а не захардкоженный литерал: иначе проверки обновлений и «Что нового» расходятся с тегом релиза.
 const APP_VERSION = app.getVersion();
 // ПНЕИЗВ1-230: системный стек (Electron net/Chromium) для всех main-сетей определён рано: лицензия/trial/отчёты зовут его из функций выше по файлу. Политика двух стеков — system-net230.js; fetchJson/postForm (WG, нужен __netFetch+rateGate) собираются ниже у wgRateGate.
 const __systemNetDeps = { systemFetch: (u, init) => electronNet.fetch(u, init), resolveProxy: (u) => session.defaultSession.resolveProxy(u), userAgent: 'BlitzStats/' + APP_VERSION };

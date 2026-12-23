@@ -117,7 +117,7 @@ async function downloadDeltaInner(opts) {
     let percent =
       phase === 'done'
         ? 100
-        : phase === 'copy' && plan.copyBytes > 0
+        : phase === 'copy' && plan.copyBytes > 0 && plan.downloadBytes > 0
           ? Math.max(
               copiedBytes > 0 ? 1 : 0,
               Math.min(99, Math.floor((copiedBytes / plan.copyBytes) * 100)),
