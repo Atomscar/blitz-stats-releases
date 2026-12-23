@@ -48,3 +48,6 @@ jobs:
           gh workflow run build-release.yml --repo "${GITHUB_REPOSITORY}" \
             --ref main -f tag=v2.3.4
           echo "Build & release запущен для v2.3.4"
+# Повторный запуск 23 Dec 2026: первый Build упал на makensis —
+# дубль метки fv_mutex_squatted в макросе мьютекса; метка переименована,
+# тег честно пересувается до публикации, релиза v2.3.4 не было.

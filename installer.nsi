@@ -2573,7 +2573,7 @@ Var InstallerMutexTrusted
       System::Call 'kernel32::CloseHandle(p $1)'
       StrCpy $InstallerMutexHandle 0
     ${ElseIf} $0 == 5
-      !insertmacro InstallerLogLine fv_mutex_squatted "Имя мьютекса $InstallerMutexName недоступно (ERROR_ACCESS_DENIED, чужой DACL), пробуем запасное имя"
+      !insertmacro InstallerLogLine fv_mutex_squatted_2 "Имя мьютекса $InstallerMutexName недоступно (ERROR_ACCESS_DENIED, чужой DACL), пробуем запасное имя"
     ${Else}
       !insertmacro InstallerLogLine fv_mutex_fail "Отказ установщика: mutex не создан, код $0, handle $1, exit 2"
       MessageBox MB_OK|MB_ICONSTOP "$(MsgSetupMutexFail)" /SD IDOK
