@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KFh0EABd231tAPNmpZ2z1gVvdFCPLjzMxZCfs7HkOw4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-5ZC+rVoydqf3iwvRGHt5uybGgHEmnoOpV0l+i9lZ6s4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -13279,23 +13279,6 @@ load();
   } catch(e){ noteSwallowedError(e); /* огонь — украшение, никогда не роняет кнопку */ }
 })();
 
-// ---- Premium Look 1.0.0: командная палитра (Ctrl+K) + семантические звуки ----
-// Палитра — только обёртка над существующими действиями; новых действий нет.
-function runPremiumCommand(id){
-  if(id==='refresh'){ var b=document.getElementById('btnRefresh'); if(b){ b.click(); } return; }
-  if(id==='new-session'){ var n=document.getElementById('btnResetSession'); if(n){ n.click(); } else if(typeof askDestructive==='function'){ askDestructive('reset-session').then(function(ok){ if(ok && window.blitz) window.blitz.resetSession().then(function(){ load(); }).catch(function(e){ noteSwallowedError(e); }); }).catch(function(e){ noteSwallowedError(e); }); } return; } // ПД: Ctrl+K тоже через подтверждение
-  if(id==='go-main'){ var t=document.getElementById('tabMain'); if(t){ t.click(); } return; }
-  if(id==='go-vehicles'){ var v=document.getElementById('tabVehicles'); if(v){ v.click(); } return; }
-  if(id==='go-session'){ var s=document.getElementById('tabSession'); if(s){ s.click(); } return; }
-  if(id==='go-progress'){ var pr=document.getElementById('tabProgress'); if(pr){ pr.click(); } return; } // П27GE-WN01: паритет web, команда палитры не мертва
-  if(id==='go-games'){ var gm=document.getElementById('tabGames'); if(gm){ gm.click(); } return; } // П27GE-WN01
-  if(id==='settings'){ var st=document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome'); if(st){ st.click(); } return; }
-  if(id==='colorblind'){ if(window.blitz && S){ saveSettingsCaught({colorblind: !(S.settings && S.settings.colorblind)}).then(()=>load()); } return; } /* DH2126D16-ZIV01 быстрый тогл той же дорогой с видимым отказом */
-  if(id==='scheme'){ if(window.blitz && S){ const ut=(S.settings && S.settings.uiTheme)||'premium'; const csZCI=(S.settings && S.settings.colorScheme)||'dark'; const eff=ut==='light'?'light':ut==='premium'?(csZCI==='system'?(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):csZCI==='light'?'light':'dark'):'dark'; saveSettingsCaught(schemeSettingsFor(eff==='light' ? 'dark' : 'light')).then(()=>load()); } return; } /* DH2126D16-ZIV01 */ /* DH1206D16-ZCI02 фактическая схема system, не сырой colorScheme */ // ПК2-230: toggle в обе стороны, тема сохраняется
-  if(id==='copy-nick'){ if(S && S.account){ if(typeof copyNickToClipboard==='function') copyNickToClipboard(S.account.nickname, null); else if(typeof copyNick==='function') copyNick(S.account.nickname, null); } return; }
-  if(id==='export-png'){ var e=document.getElementById('btnExportPng'); if(e){ e.click(); } else if(typeof exportPngCard==='function'){ exportPngCard(); } return; }
-  if(id==='whats-new'){ var w=document.getElementById('btnWhatsNewMain') || document.getElementById('btnWhatsNewWelcome'); if(w){ w.click(); } return; }
-  if(id==='search'){ var f=document.getElementById('inNickMain') || document.getElementById('inNick'); if(f){ f.focus(); f.scrollIntoView({block:'center'}); } return; }
-}
+// П23CMDK232: runPremiumCommand живёт в renderer/cmdk-palette232.js (inline только вниз).
 
 </script><script src="widget-menu232.js"></script><script src="cmdk-palette232.js"></script><script src="drop-import230.js"></script></body></html>

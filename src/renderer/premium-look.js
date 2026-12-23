@@ -519,6 +519,7 @@
       }
       return w;
     };
+    if (query && !tokens.length) return []; /* П23CMDK232 запрос только из пунктуации честно пуст, а не все команды */
     return COMMANDS.filter((c) => {
       if (c.needs === 'account' && hasAccount !== true) return false; // ПCU-230
       if (!tokens.length) return true;

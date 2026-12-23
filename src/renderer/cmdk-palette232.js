@@ -255,3 +255,22 @@ if (document.readyState === 'loading') {
     noteSwallowedError(e);
   }
 }
+
+// ---- Premium Look 1.0.0: командная палитра (Ctrl+K) + семантические звуки ----
+// Палитра — только обёртка над существующими действиями; новых действий нет.
+function runPremiumCommand(id){
+  if(id==='refresh'){ var b=document.getElementById('btnRefresh'); if(b){ b.click(); } return; }
+  if(id==='new-session'){ var n=document.getElementById('btnResetSession'); if(n){ n.click(); } else if(typeof askDestructive==='function'){ askDestructive('reset-session').then(function(ok){ if(ok && window.blitz) window.blitz.resetSession().then(function(){ load(); }).catch(function(e){ noteSwallowedError(e); }); }).catch(function(e){ noteSwallowedError(e); }); } return; } // ПД: Ctrl+K тоже через подтверждение
+  if(id==='go-main'){ var t=document.getElementById('tabMain'); if(t){ t.click(); } return; }
+  if(id==='go-vehicles'){ var v=document.getElementById('tabVehicles'); if(v){ v.click(); } return; }
+  if(id==='go-session'){ var s=document.getElementById('tabSession'); if(s){ s.click(); } return; }
+  if(id==='go-progress'){ var pr=document.getElementById('tabProgress'); if(pr){ pr.click(); } return; } // П27GE-WN01: паритет web, команда палитры не мертва
+  if(id==='go-games'){ var gm=document.getElementById('tabGames'); if(gm){ gm.click(); } return; } // П27GE-WN01
+  if(id==='settings'){ var st=document.getElementById('btnSettings') || document.getElementById('btnSettingsWelcome'); if(st){ st.click(); } return; }
+  if(id==='colorblind'){ if(window.blitz && S){ saveSettingsCaught({colorblind: !(S.settings && S.settings.colorblind)}).then(()=>load()); } return; } /* DH2126D16-ZIV01 быстрый тогл той же дорогой с видимым отказом */
+  if(id==='scheme'){ if(window.blitz && S){ const ut=(S.settings && S.settings.uiTheme)||'premium'; const csZCI=(S.settings && S.settings.colorScheme)||'dark'; const eff=ut==='light'?'light':ut==='premium'?(csZCI==='system'?(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):csZCI==='light'?'light':'dark'):'dark'; saveSettingsCaught(schemeSettingsFor(eff==='light' ? 'dark' : 'light')).then(()=>load()); } return; } /* DH2126D16-ZIV01 */ /* DH1206D16-ZCI02 фактическая схема system, не сырой colorScheme */ // ПК2-230: toggle в обе стороны, тема сохраняется
+  if(id==='copy-nick'){ if(S && S.account){ if(typeof copyNickToClipboard==='function') copyNickToClipboard(S.account.nickname, null); else if(typeof copyNick==='function') copyNick(S.account.nickname, null); } return; }
+  if(id==='export-png'){ var e=document.getElementById('btnExportPng'); if(e){ e.click(); } else if(typeof exportPngCard==='function'){ var sayPng232=function(t){ if(typeof showGenericToast==='function') showGenericToast(t,5000); else if(typeof announceLive==='function') announceLive(t); }; sayPng232('Готовлю картинку…'); Promise.resolve().then(function(){ return exportPngCard(); }).then(function(r){ sayPng232(r && r.ok ? ('Картинка сохранена: '+(r.path||'PNG')+(r.warning?' Внимание: '+r.warning+'.':'')) : (r && r.reason==='cancelled' ? 'Отменено.' : ((r && r.message) || 'Не удалось сохранить.'))); }).catch(function(err){ sayPng232('Не удалось сохранить: '+((err && err.message) || 'ошибка')); }); /* П23CMDK232 экспорт с чужих вкладок называет исход тостом, как кнопка строкой состояния */ } else if(typeof showGenericToast==='function'){ showGenericToast('Экспорт PNG сейчас недоступен.',4000); } return; }
+  if(id==='whats-new'){ var w=document.getElementById('btnWhatsNewMain') || document.getElementById('btnWhatsNewWelcome'); if(w){ w.click(); } return; }
+  if(id==='search'){ var focusSearch232=function(){ var f=document.getElementById('inNickMain') || document.getElementById('inNick'); if(f){ f.focus(); f.scrollIntoView({block:'center'}); return true; } return false; }; if(focusSearch232()) return; var tab232=document.getElementById('tabMain'); if(tab232) tab232.click(); /* П23CMDK232 поле поиска только на вкладке «Статистика»: с чужих вкладок команда переходит туда и ждёт поле, а не умирает молча */ var tries232=0; var iv232=setInterval(function(){ if(focusSearch232()){ clearInterval(iv232); } else if(++tries232>40){ clearInterval(iv232); if(typeof showGenericToast==='function') showGenericToast('Поле поиска игрока не появилось — откройте вкладку «Статистика».',4000); } },50); return; }
+}
