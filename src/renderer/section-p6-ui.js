@@ -1,7 +1,4 @@
-// biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
-// Blitz Stats 2.2.8, пакет П6: UI календаря/recap/медалей/экономики/ сравнения. Чистые HTML-строки…
 ((root) => {
-  // GD06-230: ctx без esc/fmt/pct/plural не роняет секцию (как FXR04 в a12).
   function esc(ctx, v) {
     const raw = v == null ? '' : String(v);
     if (ctx && typeof ctx.esc === 'function') {
@@ -21,7 +18,6 @@
       .replace(/'/g, '&#39;') // П28JF-ZP05
       .replace(/`/g, '&#96;');
   }
-  // П26EA-TT08: календарь стрелками по ячейкам дней (roving focus, одна остановка Tab на регионе сохранена): сетка 7 колонок — ArrowRight/ArrowLeft соседний день, ArrowDown/ArrowUp неделя.
   if (typeof document !== 'undefined' && document.addEventListener && !document.__blitzCalKeysEA) {
     document.__blitzCalKeysEA = true;
     document.addEventListener('keydown', (e) => {
