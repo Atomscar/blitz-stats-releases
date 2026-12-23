@@ -376,6 +376,9 @@ jobs:
       # icon.ico и refresh-taskbar-icon.ps1 NSIS докладывает в каталог
       # установки не из win-unpacked — инструмент кладёт их копии в
       # win-unpacked и включает в манифест/zip.
+      - name: Changelog strict (П23CL234)
+        run: node src/tools/changelog-validate234.cjs --release src/changelog.json
+
       - name: Integrity manifest + repair zip (пакет 6в)
         env:
           BLITZ_CHANNEL_SIGNING_KEY: ${{ secrets.BLITZ_CHANNEL_SIGNING_KEY }}
