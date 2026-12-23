@@ -1398,3 +1398,20 @@ test('П23MS234: проводка ID и результатов Microsoft точ�
   const stripped = wf.replace(/^\s+(SUBMISSION_ID|MICROSOFT_RESULT)_(SETUP|PORTABLE):.*$/gm, '');
   assert.throws(() => check(stripped), /проводка не в двух шагах/);
 });
+
+test('П23CH234 хронология и строгий ISO дат evidence поименно', () => {
+  const early = evidence();
+  early.builtAt = new Date(Date.now() - 9 * 86400e3).toISOString();
+  const earlyV = channelVerdict(early, '2.3.2', HASHES);
+  assert.equal(earlyV.ok, false);
+  assert.match(earlyV.problems.join(' '), /evidence собрано раньше вердикта Microsoft setup/);
+  assert.match(earlyV.problems.join(' '), /evidence собрано раньше вердикта VirusTotal repair/);
+  for (const bad of ['12/23/2026', '2026-12-23T10:00:00', '2026-02-30T10:00:00Z']) {
+    const ev = evidence();
+    ev.files.setup.microsoft.determinedAt = bad;
+    const v = channelVerdict(ev, '2.3.2', HASHES);
+    assert.equal(v.ok, false, bad);
+    assert.match(v.problems.join(' '), /Microsoft setup: дата вердикта не строгий ISO/, bad);
+  }
+  assert.equal(channelVerdict(evidence(), '2.3.2', HASHES).ok, true, 'честное evidence зелёное');
+});

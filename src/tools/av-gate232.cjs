@@ -477,14 +477,57 @@ function distinctHashProblems(hashes) {
 
 // П23DT234 (QC 18:34): каждый вердикт датирован поименно, свежесть
 // тем же сроком 30 суток, что VirusTotal; недатированный красный.
+// П23CH234 (QC 00:34): дата evidence — только строгий ISO с зоной и
+// существующим календарным днём; 12/23/2026, дата без зоны и
+// 2026-02-30 отказом поименно, а не перекатом парсера.
+function strictIsoEpoch(value) {
+  if (typeof value !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.exec(
+    value.trim(),
+  );
+  if (!m) return null;
+  const probe = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+  if (
+    probe.getUTCFullYear() !== +m[1] ||
+    probe.getUTCMonth() !== +m[2] - 1 ||
+    probe.getUTCDate() !== +m[3] ||
+    probe.getUTCHours() !== +m[4] ||
+    probe.getUTCMinutes() !== +m[5] ||
+    probe.getUTCSeconds() !== +m[6]
+  )
+    return null;
+  const t = Date.parse(value.trim()) / 1000;
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
 function verdictDateProblem(label, value, nowEpoch) {
   const now = nowEpoch == null ? Math.floor(Date.now() / 1000) : nowEpoch;
-  const t = typeof value === 'string' ? Date.parse(value) / 1000 : value;
-  if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0)
-    return `${label}: нет даты вердикта поименно`;
+  if (value == null || value === '') return `${label}: нет даты вердикта поименно`;
+  const t = strictIsoEpoch(value);
+  if (t == null) return `${label}: дата вердикта не строгий ISO с зоной и существующим днём`;
   if (t > now + VT_CLOCK_SKEW_SEC) return `${label}: дата вердикта в будущем`;
   if (now - t > VT_MAX_AGE_SEC) return `${label}: вердикт старше 30 суток`;
   return null;
+}
+// П23CH234 хронология: evidence собрано не раньше каждого вердикта
+// поименно (тот же допуск перекоса часов), иначе переписанное задним
+// числом доказательство неотличимо от честного.
+function chronologyProblems(evidence) {
+  const built = strictIsoEpoch(evidence?.builtAt);
+  if (built == null) return [];
+  const verdicts = [
+    ['Microsoft setup', strictIsoEpoch(evidence.files?.setup?.microsoft?.determinedAt)],
+    ['Microsoft portable', strictIsoEpoch(evidence.files?.portable?.microsoft?.determinedAt)],
+    ['Defender', strictIsoEpoch(evidence.defender?.scannedAt)],
+    ...['setup', 'portable', 'repair'].map((n) => [
+      `VirusTotal ${n}`,
+      typeof evidence.files?.[n]?.virustotal?.lastAnalysisDate === 'number'
+        ? evidence.files[n].virustotal.lastAnalysisDate
+        : null,
+    ]),
+  ];
+  return verdicts
+    .filter(([, t]) => t != null && built + VT_CLOCK_SKEW_SEC < t)
+    .map(([label]) => `evidence собрано раньше вердикта ${label} поименно — хронология нарушена`);
 }
 
 function channelVerdict(evidence, version, hashes, nowEpoch) {
@@ -534,6 +577,7 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
   ]) {
     if (problem) problems.push(problem);
   }
+  problems.push(...chronologyProblems(evidence));
   for (const name of ['setup', 'portable', 'repair']) {
     problems.push(...evidenceVtProblems(name, evidence.files?.[name], hashes[name], nowEpoch));
   }
