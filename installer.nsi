@@ -239,6 +239,7 @@ SetCompressor lzma
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!insertmacro DriveSpace ; П23FS234 проверка места до копирования
 !include "x64.nsh"
 !include "WordFunc.nsh"
 !insertmacro VersionCompare
@@ -2940,6 +2941,9 @@ Function un.onInit
   !insertmacro MUI_UNGETLANGUAGE
 FunctionEnd
 LangString MsgFinishRun ${LANG_RUSSIAN} "Запустить Blitz Stats"
+LangString MsgNoSpace ${LANG_RUSSIAN} "Не хватает свободного места на диске установки: нужно около 363 МБ под промежуточную копию. Освободите место и запустите установщик снова."
+LangString MsgNoSpace ${LANG_ENGLISH} "Not enough free space on the install drive: about 363 MB is needed for the staging copy. Free up space and run setup again."
+LangString MsgNoSpace ${LANG_UKRAINIAN} "Не вистачає вільного місця на диску встановлення: потрібно близько 363 МБ під проміжну копію. Звільніть місце і запустіть встановлювач знову."
 LangString MsgFinishRun ${LANG_ENGLISH} "Run Blitz Stats"
 LangString MsgFinishRun ${LANG_UKRAINIAN} "Запустити Blitz Stats" ; П29PS29-PS07
 LangString MsgReplayDesc ${LANG_RUSSIAN} "Реплей боя World of Tanks Blitz"
@@ -4221,6 +4225,20 @@ Section "Install"
   ; умолчанию (QC 21 Dec 2026 14:02 CET).
   Call GuardSilentMove
   Call GuardPendingDeletes ; П22PD232 до копирования: отложенные удаления прежней копии не снесут новую
+  ; П23FS234 (QC 23:29): место проверяется до копирования и в тихом
+  ; режиме: AddSize работает только на странице папки, тихая установка
+  ; поверх несистемного диска падала посреди копирования общим текстом.
+  ${DriveSpace} "$INSTDIR" "/D=F /S=K" $0
+  ${If} $0 != ""
+    StrLen $1 $0
+    ${If} $1 <= 6
+    ${AndIf} $0 < 363375
+      !insertmacro InstallerLogLine fv_no_space "Не хватает свободного места: свободно $0 КБ, нужно 363375 КБ (INSTDIR=$INSTDIR)"
+      MessageBox MB_OK|MB_ICONSTOP "$(MsgNoSpace)"
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  ${EndIf}
   ; ПDT3-230: прежняя версия для отката реестра + место под staging:
   ; пик = старая папка + staging (2 копии), NSIS считает одну File-копию.
   ReadRegStr $PrevDisplayVersion HKLM "${UNINST_KEY}" "DisplayVersion"

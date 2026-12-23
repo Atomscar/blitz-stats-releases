@@ -71,6 +71,18 @@ function checkTree(root, label) {
     );
     assert.ok(line.includes('363'), label + ': MsgDirTop ' + lang + ' не называет объём ~363 МБ');
   }
+  // П23FS234 (QC 23:29): тихая проверка места до копирования поименно.
+  assert.ok(
+    installer.includes('${DriveSpace} "$INSTDIR" "/D=F /S=K" $0'),
+    label + ': нет DriveSpace проверки места установщика',
+  );
+  assert.ok(installer.includes('$0 < 363375'), label + ': порог места установщика не назван');
+  for (const lang of ['RUSSIAN', 'ENGLISH', 'UKRAINIAN']) {
+    assert.ok(
+      installer.includes('LangString MsgNoSpace ${LANG_' + lang + '}'),
+      label + ': MsgNoSpace ' + lang + ' нет',
+    );
+  }
   return unpackedKb;
 }
 

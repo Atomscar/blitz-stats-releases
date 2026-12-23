@@ -407,6 +407,26 @@ function checkAddSize(rootDir) {
         );
     }
   }
+  // П23FS234 (QC 23:29): резерв приложения и подпись страницы папки
+  // сверяются с измеренным dist так же, как порог portable (>5% — стоп).
+  const planPath = ['src/update-plan.js', 'src-build/update-plan.js']
+    .map((rel) => path.join(rootDir, rel))
+    .find((f) => fs.existsSync(f));
+  if (!planPath) throw new Error('update-plan.js не найден рядом с installer.nsi');
+  const plan = fs.readFileSync(planPath, 'utf8');
+  const reserve = /UNPACKED_RESERVE_BYTES = (\d+) \* 1024/.exec(plan);
+  if (!reserve) throw new Error('в update-plan.js нет UNPACKED_RESERVE_BYTES');
+  if (Math.abs(Number(reserve[1]) - distKB) > distKB * 0.05)
+    throw new Error(
+      'резерв update-plan.js ' + reserve[1] + ' KB расходится с dist ' + distKB + ' KB (>5%)',
+    );
+  const installerNsi = fs.readFileSync(path.join(rootDir, 'installer.nsi'), 'utf8');
+  const dirMb = Math.round(distKB / 1000);
+  const dirTexts = [...installerNsi.matchAll(/MsgDirTop[^\n]*?(\d+)\s*(?:MB|МБ)/g)].map((x) =>
+    Number(x[1]),
+  );
+  if (dirTexts.length !== 3 || dirTexts.some((v) => Math.abs(v - dirMb) > dirMb * 0.05))
+    throw new Error('подпись MsgDirTop installer.nsi не равна ' + dirMb + ' МБ по dist');
   return { addSize, distKB, unpackedKB };
 }
 
