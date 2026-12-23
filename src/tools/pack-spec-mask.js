@@ -294,7 +294,12 @@ function maskNonSpec(src) {
 function decodeLit(raw) {
   return raw.replace(/\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|.)/g, (_m, e) => {
     if (e[0] === 'x') return String.fromCharCode(parseInt(e.slice(1), 16));
-    if (e[0] === 'u') return String.fromCodePoint(parseInt(e.replace(/[u{}]/g, ''), 16));
+    if (e[0] === 'u') {
+      const cpL = parseInt(e.replace(/[u{}]/g, ''), 16);
+      return cpL <= 0x10ffff && !(cpL >= 0xd800 && cpL <= 0xdfff)
+        ? String.fromCodePoint(cpL)
+        : '\uFFFD';
+    } /* П23EC232 */
     return { n: '\n', t: '\t', r: '\r', 0: '\0' }[e] ?? e;
   });
 }

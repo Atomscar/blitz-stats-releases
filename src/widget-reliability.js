@@ -337,7 +337,10 @@ function safeField(o, k) {
 function normalizeReasonEncoding(text) {
   let out = text
     .replace(/&#(\d+);/g, (_m, d) => String.fromCodePoint(Math.min(0x10ffff, +d)))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(
+      /&#x([0-9a-f]+);/gi,
+      (_m, h) => String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16))) /* П23EC232 */,
+    )
     .replace(/&equals;/gi, '=');
   for (let pass = 0; pass < 2; pass++) {
     out = out.replace(/%([0-9a-f]{2})/gi, (m, h) => {

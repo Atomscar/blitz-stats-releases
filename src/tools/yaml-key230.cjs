@@ -21,7 +21,11 @@ function decodeYamlKey(token) {
       out += String.fromCharCode(parseInt(body.slice(i + 1, i + 5), 16) || 0);
       i += 4;
     } else if (e === 'U') {
-      out += String.fromCodePoint(parseInt(body.slice(i + 1, i + 9), 16) || 0);
+      const cpU = parseInt(body.slice(i + 1, i + 9), 16) || 0;
+      out +=
+        cpU <= 0x10ffff && !(cpU >= 0xd800 && cpU <= 0xdfff)
+          ? String.fromCodePoint(cpU)
+          : '\uFFFD'; /* П23EC232 */
       i += 8;
     } else if (e === 'x') {
       out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16) || 0);
