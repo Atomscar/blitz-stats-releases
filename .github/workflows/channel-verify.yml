@@ -17,10 +17,10 @@ name: Channel verify (OTA latest.yml)
 on:
   push:
     branches: [main]
-    paths: ['latest.yml', 'beta.yml']
+    paths: ['latest.yml', 'beta.yml', 'flags.json']
   pull_request:
     branches: [main]
-    paths: ['latest.yml', 'beta.yml']
+    paths: ['latest.yml', 'beta.yml', 'flags.json']
   schedule:
     - cron: '0 4 * * *' # nightly: канал проверяется и без релиза
   workflow_dispatch:
@@ -53,6 +53,11 @@ jobs:
           cat channel.yml
         id: fetch
 
+      - name: Pair check latest.yml + flags.json (П23CP234 --flags)
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/flags.json" -o flags.json
+          cp channel.yml latest.yml
+          node -e "const fs=require('fs');const y=fs.readFileSync('latest.yml','utf8');const v=(y.match(/^version:\s*'?([0-9.]+)'?/m)||[])[1];const pct=Number((y.match(/^stagingPercentage:\s*(\d+)/m)||[])[1]||100);const f=JSON.parse(fs.readFileSync('flags.json','utf8'));if(!f.rollout||f.rollout.version!==v||f.rollout.currentPct!==pct){console.error('::error::пара канала рассинхронена: flags '+(f.rollout&&f.rollout.version)+'/'+(f.rollout&&f.rollout.currentPct)+' != манифест '+v+'/'+pct+' (П23CP234)');process.exit(1)}console.log('пара канала согласована: '+v+'/'+pct+' (П23CP234 --flags)')" 
       - name: Verify channel (absolute URLs, 200, sha512, size)
         run: |
           node -e "

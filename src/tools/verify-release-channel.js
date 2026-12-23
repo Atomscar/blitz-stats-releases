@@ -60,7 +60,7 @@ const argValues = new Map();
       argv[i + 1] === undefined ||
       argv[i + 1].startsWith('--')
     ) {
-      console.error('ERROR: неизвестный/дублирующийся аргумент или флаг без значения: ' + argv[i]);
+      console.error('ERROR: неизвестный/дублирующийся аргумент или флаг без значения: ' + argv[i] + '; использование: --latest-yml <файл> --flags <flags.json> (пара канала обязательна перед публикацией, П23CP234)');
       process.exit(2);
     }
     argValues.set(argv[i], argv[i + 1]);
