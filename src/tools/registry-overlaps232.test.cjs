@@ -13,6 +13,10 @@
 // статусов файла названий, а число работ в служебном файле сверяется
 // с пересчётом; жёсткая строка чисел и непроверяемое число в
 // служебном файле давали зелёный детектор при ложном учёте.
+// 23 Dec 2026 07:17 CET: числа служебного файла сверялись подстрокой
+// без границ — 3380, 3060 и устаревшее число рядом проходили;
+// теперь целый токен, противоречащее число и заголовок названий
+// с обоими проходами краснеют поименно.
 // Запуск: node --test tools/registry-overlaps232.test.cjs
 'use strict';
 const test = require('node:test');
@@ -36,13 +40,23 @@ function checkLink(agents, rowTotal, workTotal) {
     'ссылка на детектор пересечений из AGENTS.md потеряна',
   );
   if (rowTotal !== undefined) {
+    // Числа целым токеном с границами, а не подстрокой (QC 07:17 CET):
+    // «строк 3380» не содержит верного «строк 338», а устаревшее
+    // противоречащее число рядом краснеет поименно, даже если верное
+    // число в файле тоже есть.
+    const rowNums = [...agents.matchAll(/строк ([0-9]+(?:[.,][0-9]+)?[A-Za-zА-Яа-яЁё]*)/g)].map(
+      (m) => m[1],
+    );
+    const workNums = [
+      ...agents.matchAll(/работ не более ([0-9]+(?:[.,][0-9]+)?[A-Za-zА-Яа-яЁё]*)/g),
+    ].map((m) => m[1]);
     assert.ok(
-      agents.includes(`строк ${rowTotal}`),
-      `число строк реестра в AGENTS.md не ${rowTotal} поименно по пересчёту статусов`,
+      rowNums.length > 0 && rowNums.every((n) => n === String(rowTotal)),
+      `число строк реестра в AGENTS.md не ${rowTotal} поименно по пересчёту статусов: найдено ${rowNums.join(', ') || 'ничего'}`,
     );
     assert.ok(
-      agents.includes(`работ не более ${workTotal}`),
-      `число работ в AGENTS.md не ${workTotal} поименно по пересчёту объединений`,
+      workNums.length > 0 && workNums.every((n) => n === String(workTotal)),
+      `число работ в AGENTS.md не ${workTotal} поименно по пересчёту объединений: найдено ${workNums.join(', ') || 'ничего'}`,
     );
   }
 }
@@ -276,19 +290,31 @@ function checkDoc(doc, titlesText) {
     rowCounts[r.status] += 1;
   }
   const rowTotal = rowCounts.полностью + rowCounts.частично + rowCounts.неприменимо;
-  assert.ok(
-    doc.includes(
+  // Итоговые строки ровно по одной и целиком: устаревшая вторая
+  // строка рядом с верной — противоречащее число, красный (QC 07:17).
+  const rowLines = doc.split('\n').filter((l) => l.startsWith('| Строки реестра |'));
+  assert.deepEqual(
+    rowLines,
+    [
       `| Строки реестра | ${rowCounts.полностью} | ${rowCounts.частично} | 0 | ${rowCounts.неприменимо} | ${rowTotal} |`,
-    ),
+    ],
     `таблица строк реестра ложна поименно по пересчёту статусов: ` +
-      `${rowCounts.полностью}/${rowCounts.частично}/${rowCounts.неприменимо} из ${rowTotal}`,
+      `${rowCounts.полностью}/${rowCounts.частично}/${rowCounts.неприменимо} из ${rowTotal}; найдено: ${rowLines.join(' // ') || 'ничего'}`,
   );
-  assert.ok(
-    doc.includes(
+  const workLines = doc.split('\n').filter((l) => l.startsWith('| Работы, не более |'));
+  assert.deepEqual(
+    workLines,
+    [
       `| Работы, не более | ${counts.полностью} | ${counts.частично} | 0 | ${counts.неприменимо} | ${total} |`,
-    ),
+    ],
     `работ не более ${total} поименно по пересчёту объединений: ` +
-      `${counts.полностью}/${counts.частично}/${counts.неприменимо}`,
+      `${counts.полностью}/${counts.частично}/${counts.неприменимо}; найдено: ${workLines.join(' // ') || 'ничего'}`,
+  );
+  // Заголовок файла названий называет оба прохода поименно (QC 07:17).
+  const titlesHeader = titlesText.split(/^(?:SYS|REQ)\|/m)[0];
+  assert.ok(
+    titlesHeader.includes('между разделами') && titlesHeader.includes('внутри разделов'),
+    'заголовок файла названий не называет оба прохода: между разделами и внутри разделов',
   );
   assert.ok(
     !doc.includes('Дельта/rollout/kill-switch в коде есть; авто-откат и докачку доказать'),
@@ -389,6 +415,39 @@ test('seeded: новая непомеченная пара и двойной с�
   assert.throws(
     () => checkLink(agents.replace('строк 338', 'строк 999'), 338, total),
     /число строк реестра в AGENTS\.md не 338 поименно/,
+  );
+  // Префикс ложного числа не проходит целым токеном (QC 07:17 CET).
+  assert.throws(
+    () => checkLink(agents.replace('строк 338', 'строк 3380'), 338, total),
+    /число строк реестра в AGENTS\.md не 338 поименно.*3380/,
+  );
+  assert.throws(
+    () =>
+      checkLink(agents.replace(`работ не более ${total}`, `работ не более ${total}0`), 338, total),
+    new RegExp(`число работ в AGENTS\\.md не ${total} поименно.*${total}0`),
+  );
+  // Устаревшее противоречащее число рядом с верным — красный поименно.
+  assert.throws(
+    () => checkLink(`${agents}\nстрок 999, работ не более 999\n`, 338, total),
+    /число строк реестра в AGENTS\.md не 338 поименно.*999/,
+  );
+  assert.throws(
+    () => checkLink(`${agents}\nработ не более 999\n`, 338, total),
+    new RegExp(`число работ в AGENTS\\.md не ${total} поименно.*999`),
+  );
+  // Устаревшая вторая итоговая строка в документе — красный поименно.
+  assert.throws(
+    () => checkDoc(`${doc}\n| Строки реестра | 1 | 1 | 0 | 1 | 999 |\n`, titles),
+    /таблица строк реестра ложна поименно/,
+  );
+  assert.throws(
+    () => checkDoc(`${doc}\n| Работы, не более | 1 | 1 | 0 | 1 | 999 |\n`, titles),
+    new RegExp(`работ не более ${total} поименно`),
+  );
+  // Заголовок названий без прохода внутри разделов — красный поименно.
+  assert.throws(
+    () => checkDoc(doc, titles.replace('внутри разделов', 'внутри')),
+    /заголовок файла названий не называет оба прохода/,
   );
   assert.throws(
     () => checkLink(agents.replace('docs/registry-338-overlaps-232.md', 'docs/___')),
