@@ -640,7 +640,10 @@
           winrateDelta: wrNow != null && wrBefore != null ? round(wrNow - wrBefore, 2) : null,
           _deltaExactVZ: wrDeltaExactVZ /* ПDH0544D16-VZ05 */,
           avgDamageDelta:
-            (prev.b || 0) > 0 ? mRound(dd / db - (prev.d || 0) / (prev.b || 0)) : null,
+            (prev.b || 0) > 0
+              ? Math.sign(dd / db - (prev.d || 0) / (prev.b || 0)) *
+                mRound(Math.abs(dd / db - (prev.d || 0) / (prev.b || 0)))
+              : null /* половина от нуля */,
         });
       });
       var deltaOr = (r) =>

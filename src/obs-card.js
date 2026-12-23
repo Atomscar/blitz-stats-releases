@@ -858,7 +858,7 @@ function vsAveragePills(battle, exp) {
     expDmg > 0 &&
     expDmg <= 30000
   )
-    out.damage = Math.round(dmg - expDmg) || 0; // DA09-230: не -0
+    out.damage = Math.sign(dmg - expDmg) * Math.round(Math.abs(dmg - expDmg)) || 0; // DA09-230: не -0, половина от нуля
   const frags = countInt(b.frags);
   const expFrags = strictNumLoose(e.frags);
   // П27HK-YH05: кап фрагов боя 14 (режимы с возрождением), как парсер;
@@ -876,7 +876,7 @@ function vsAveragePills(battle, exp) {
     expXp > 0 &&
     expXp <= 100000
   )
-    out.xp = Math.round(xp - expXp) || 0; // DA09-230: не -0
+    out.xp = Math.sign(xp - expXp) * Math.round(Math.abs(xp - expXp)) || 0; // DA09-230: не -0, половина от нуля
   return out;
 }
 

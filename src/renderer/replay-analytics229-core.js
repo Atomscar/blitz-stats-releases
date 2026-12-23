@@ -457,7 +457,7 @@
           days: days || null,
           label: days ? days + ' дн.' : 'Все реплеи',
           winrateDelta: s.winrate != null && careerWr != null ? round1(s.winrate - careerWr) : null,
-          avgDamageDelta: s.avgDamage != null && careerDmg != null ? Math.round(s.avgDamage - careerDmg) : null, // П27GR-XO11 целое
+          avgDamageDelta: s.avgDamage != null && careerDmg != null ? Math.sign(s.avgDamage - careerDmg) * Math.round(Math.abs(s.avgDamage - careerDmg)) : null, // П27GR-XO11 целое, половина от нуля
           enough: s.knownResults >= 20, // CP16
         },
         s,

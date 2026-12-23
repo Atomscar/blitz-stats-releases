@@ -162,8 +162,17 @@ function sessionVsCareer(session, career) {
       : null; // ПDH0759D16-YB01 винрейт BigInt сотыми одним округлением
   const exactDmgDelta =
     pairOk && sDmgTotal != null && cDmgTotal != null
-      ? Math.round(sDmgTotal / battles - cDmgTotal / careerBattles) || 0
-      : null; // ПDH0759D16-YB01 дельта урона из точных итогов целым
+      ? Number(
+          (() => {
+            const n = BigInt(sDmgTotal) * BigInt(careerBattles) - BigInt(cDmgTotal) * BigInt(battles);
+            const d = BigInt(battles) * BigInt(careerBattles);
+            const q = n / d;
+            const r = n % d;
+            const absR = r < 0n ? -r : r;
+            return absR * 2n >= d ? q + (n < 0n ? -1n : 1n) : q;
+          })(),
+        )
+      : null; // ПDH0759D16-YB01 дельта урона из точных итогов целым; половина от нуля: -0,5 даёт -1, как +0,5 даёт +1
   return {
     battles,
     winrate: sWr,
@@ -185,7 +194,8 @@ function sessionVsCareer(session, career) {
         : exactDmgDelta != null
           ? exactDmgDelta
           : pairOk && sDmg != null && cDmg != null
-            ? +(sDmg - cDmg).toFixed(3) || 0
+            ? Math.sign(Number((sDmg - cDmg).toFixed(10))) *
+                Math.round(Math.abs(Number((sDmg - cDmg).toFixed(10)))) || 0 /* половина от нуля и на запасном пути, не -0,5 в подпись */
             : null,
   };
 }

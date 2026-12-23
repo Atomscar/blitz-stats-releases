@@ -138,9 +138,9 @@ function memoryTrend(history, sample) {
   const first = all[0];
   const spanMs = cur.at - first.at;
   if (spanMs < TREND_MIN_SPAN_MS) return { kind: 'insufficient', samples: all.length };
-  const growthMB = Math.round(cur.totalMB - first.totalMB);
-  const growthPct = Math.round((100 * growthMB) / first.totalMB);
-  const slopeMBPerHour = Math.round(growthMB / (spanMs / 3600000));
+  const growthMB = Math.sign(cur.totalMB - first.totalMB) * Math.round(Math.abs(cur.totalMB - first.totalMB)); /* половина от нуля */
+  const growthPct = Math.sign(growthMB) * Math.round(Math.abs((100 * growthMB) / first.totalMB));
+  const slopeMBPerHour = Math.sign(growthMB) * Math.round(Math.abs(growthMB / (spanMs / 3600000)));
   let maxMB = 0;
   for (const s of all) if (s.totalMB > maxMB) maxMB = s.totalMB; // KZ09-230
   const atMax = cur.totalMB >= maxMB * 0.95;

@@ -246,7 +246,9 @@
         kind: r[2],
         me: va,
         opp: vb,
-        delta: both ? Math.round((ea - eb) * 100) / 100 : null,
+        delta: both
+          ? (Math.sign(ea - eb) * Math.round(Math.abs(ea - eb) * 100)) / 100
+          : null /* половина от нуля */,
         // DH2304-AP10: победы при разном числе боёв — справочная строка.
         // DH0929-DR01: winner только при достаточной выборке обеих сторон
         // (как сравнение танков): 1 бой 100% не бьёт 39071 бой.
@@ -255,7 +257,7 @@
           ea === eb ||
           // П29RK29-RK06 (остаток WU06): равные печатаемые целые и дельта,
           // округляющаяся в ничто, — видимая ничья без ✓ по невидимой дроби.
-          (r[2] === 'int' && Math.round(va) === Math.round(vb) && Math.round(ea - eb) === 0) ||
+          (r[2] === 'int' && Math.round(va) === Math.round(vb) && Math.sign(ea - eb) * Math.round(Math.abs(ea - eb)) === 0) ||
           r[0] === 'battles' ||
           (r[0] === 'wins' && a.battles !== b.battles) ||
           // П23BF-FB01: точность — winner только при >=300 выстрелов с обеих
