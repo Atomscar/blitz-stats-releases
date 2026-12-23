@@ -1,4 +1,6 @@
 'use strict';
+process.env.MS_SETUP_DETERMINED_AT = new Date().toISOString();
+process.env.MS_PORTABLE_DETERMINED_AT = new Date().toISOString();
 // Детектор класса «гейт обещает шаг, который сам не проверяет»
 // (контроль качества 21 Dec 2026 23:13 CET + остатки вечера:
 // подтверждённые тайм-ауты, дата скана в будущем, пустой скан,
@@ -182,6 +184,7 @@ function boundDefender(extra) {
   return {
     verdict: 'clean',
     version: '2.3.2',
+    scannedAt: new Date().toISOString(),
     files: {
       setup: { sha256: HASHES.setup },
       portable: { sha256: HASHES.portable },
@@ -193,15 +196,26 @@ function boundDefender(extra) {
 function evidence() {
   return {
     version: '2.3.2',
+    builtAt: new Date().toISOString(),
     files: {
       setup: {
         sha256: HASHES.setup,
-        microsoft: { submissionId: MS_SETUP_ID, result: 'clean', sha256: HASHES.setup },
+        microsoft: {
+          submissionId: MS_SETUP_ID,
+          result: 'clean',
+          sha256: HASHES.setup,
+          determinedAt: new Date().toISOString(),
+        },
         virustotal: vtEvidence(HASHES.setup),
       },
       portable: {
         sha256: HASHES.portable,
-        microsoft: { submissionId: MS_PORTABLE_ID, result: 'clean', sha256: HASHES.portable },
+        microsoft: {
+          submissionId: MS_PORTABLE_ID,
+          result: 'clean',
+          sha256: HASHES.portable,
+          determinedAt: new Date().toISOString(),
+        },
         virustotal: vtEvidence(HASHES.portable),
       },
       repair: { sha256: HASHES.repair, virustotal: vtEvidence(HASHES.repair) },
@@ -411,7 +425,9 @@ test('П22AV232: симуляция полного пути гейта — сб�
     setupId: MS_SETUP_ID,
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
+    setupDeterminedAt: new Date().toISOString(),
     portableResult: 'clean',
+    portableDeterminedAt: new Date().toISOString(),
   };
   const built = buildEvidence(input, now);
   assert.equal(built.ok, true, built.problems.join('; '));
@@ -636,7 +652,9 @@ test('12:15 CET: одинаковые хэши трёх файлов и отве
     setupId: MS_SETUP_ID,
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
+    setupDeterminedAt: new Date().toISOString(),
     portableResult: 'clean',
+    portableDeterminedAt: new Date().toISOString(),
   };
   assert.equal(buildEvidence(input, now).ok, true);
   // Seeded 1: проба контроля — один хэш на три файла, ответы без
@@ -892,7 +910,9 @@ test('15:59 CET: заглушки ID Microsoft красные поименно, 
     setupId: MS_SETUP_ID,
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
+    setupDeterminedAt: new Date().toISOString(),
     portableResult: 'clean',
+    portableDeterminedAt: new Date().toISOString(),
   };
   assert.equal(buildEvidence(input, now).ok, true);
   for (const [field, bad, label] of [
@@ -1032,7 +1052,9 @@ test('16:49 CET: канонические примеры, версия/вари�
     setupId: MS_SETUP_ID,
     portableId: neighbour,
     setupResult: 'clean',
+    setupDeterminedAt: new Date().toISOString(),
     portableResult: 'clean',
+    portableDeterminedAt: new Date().toISOString(),
   };
   const seeded = buildEvidence(input, now);
   assert.equal(seeded.ok, false);
@@ -1106,7 +1128,9 @@ test('05:38 CET: регистр хэшей гейта не меняет верд
       setupId: MS_SETUP_ID,
       portableId: MS_PORTABLE_ID,
       setupResult: 'clean',
+      setupDeterminedAt: new Date().toISOString(),
       portableResult: 'clean',
+      portableDeterminedAt: new Date().toISOString(),
     },
     now,
   );

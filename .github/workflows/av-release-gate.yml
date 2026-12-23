@@ -359,7 +359,7 @@ jobs:
               Write-Host "::error::Причина пропуска Defender не из allowlist поименно — канал не переключать."
               exit 1
             }
-            @{ verdict = 'skip'; skipReason = $env:DEFENDER_SKIP_REASON.Trim(); version = $env:VERSION; files = $boundFiles } | ConvertTo-Json -Depth 4 | Set-Content defender.json
+            @{ verdict = 'skip'; skipReason = $env:DEFENDER_SKIP_REASON.Trim(); version = $env:VERSION; scannedAt = (Get-Date).ToUniversalTime().ToString('o'); files = $boundFiles } | ConvertTo-Json -Depth 4 | Set-Content defender.json
             "Defender: ПРОПУСК поименно — $($env:DEFENDER_SKIP_REASON.Trim())" | Out-File -Append $env:GITHUB_STEP_SUMMARY
             exit 0
           }
@@ -373,7 +373,7 @@ jobs:
             $code = $LASTEXITCODE
             Write-Host "Defender: $($f.Name) MpCmdRun exit=$code"
             if ($code -eq 2) {
-              @{ verdict = 'detect'; file = $f.Name; version = $env:VERSION; files = $boundFiles } | ConvertTo-Json -Depth 4 | Set-Content defender.json
+              @{ verdict = 'detect'; file = $f.Name; version = $env:VERSION; scannedAt = (Get-Date).ToUniversalTime().ToString('o'); files = $boundFiles } | ConvertTo-Json -Depth 4 | Set-Content defender.json
               Write-Host "::error::Defender нашёл угрозу в $($f.Name) — канал НЕ переключать, отправить false-positive в Microsoft submission."
               exit 1
             }
@@ -382,7 +382,7 @@ jobs:
               exit 1
             }
           }
-          @{ verdict = 'clean'; version = $env:VERSION; files = $boundFiles } | ConvertTo-Json -Depth 4 | Set-Content defender.json
+          @{ verdict = 'clean'; version = $env:VERSION; scannedAt = (Get-Date).ToUniversalTime().ToString('o'); files = $boundFiles } | ConvertTo-Json -Depth 4 | Set-Content defender.json
           "Defender: чисто по трём файлам релиза $env:VERSION (MpCmdRun, windows-2022)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
       - name: "Evidence Defender"
         if: always()

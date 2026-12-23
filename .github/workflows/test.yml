@@ -160,7 +160,7 @@ jobs:
           node-version: '22.19.0'
       - name: Dev-зависимости тестов (terser, fast-check)
         working-directory: src
-        run: npm install --no-save --ignore-scripts --no-audit --no-fund terser@5.51.4 fast-check@4.11.0 esbuild@0.28.2
+        run: npm install --no-save --ignore-scripts --no-audit --no-fund terser@5.51.4 fast-check@4.11.0 esbuild@0.28.2 @biomejs/biome@2.6.10
       - name: Unit tests (src/tools)
         run: node --test --test-timeout=120000 src/tools/*.test.cjs
       - name: Pack completeness

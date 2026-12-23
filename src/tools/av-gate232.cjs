@@ -475,6 +475,18 @@ function distinctHashProblems(hashes) {
   return problems;
 }
 
+// П23DT234 (QC 18:34): каждый вердикт датирован поименно, свежесть
+// тем же сроком 30 суток, что VirusTotal; недатированный красный.
+function verdictDateProblem(label, value, nowEpoch) {
+  const now = nowEpoch == null ? Math.floor(Date.now() / 1000) : nowEpoch;
+  const t = typeof value === 'string' ? Date.parse(value) / 1000 : value;
+  if (typeof t !== 'number' || !Number.isFinite(t) || t <= 0)
+    return `${label}: нет даты вердикта поименно`;
+  if (t > now + VT_CLOCK_SKEW_SEC) return `${label}: дата вердикта в будущем`;
+  if (now - t > VT_MAX_AGE_SEC) return `${label}: вердикт старше 30 суток`;
+  return null;
+}
+
 function channelVerdict(evidence, version, hashes, nowEpoch) {
   const problems = [...distinctHashProblems(hashes)];
   if (!evidence || typeof evidence !== 'object') {
@@ -510,6 +522,18 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
     ...defenderVerdict(evidence.defender?.verdict, evidence.defender?.skipReason).problems,
     ...defenderBindingProblems(evidence.defender, version, hashes),
   );
+  for (const problem of [
+    verdictDateProblem('evidence', evidence.builtAt, nowEpoch),
+    verdictDateProblem('Microsoft setup', evidence.files?.setup?.microsoft?.determinedAt, nowEpoch),
+    verdictDateProblem(
+      'Microsoft portable',
+      evidence.files?.portable?.microsoft?.determinedAt,
+      nowEpoch,
+    ),
+    verdictDateProblem('Defender', evidence.defender?.scannedAt, nowEpoch),
+  ]) {
+    if (problem) problems.push(problem);
+  }
   for (const name of ['setup', 'portable', 'repair']) {
     problems.push(...evidenceVtProblems(name, evidence.files?.[name], hashes[name], nowEpoch));
   }
@@ -610,13 +634,20 @@ function buildEvidence(input, nowEpoch) {
     submissionId: String(input.setupId).trim(),
     result: String(input.setupResult).trim().toLowerCase(),
     sha256: normHash(input.hashes.setup),
+    determinedAt: input.setupDeterminedAt || null,
   };
   files.portable.microsoft = {
     submissionId: String(input.portableId).trim(),
     result: String(input.portableResult).trim().toLowerCase(),
     sha256: normHash(input.hashes.portable),
+    determinedAt: input.portableDeterminedAt || null,
   };
-  const evidence = { version: input.version, files, defender: input.defender };
+  const evidence = {
+    version: input.version,
+    builtAt: new Date((nowEpoch || Math.floor(Date.now() / 1000)) * 1000).toISOString(),
+    files,
+    defender: input.defender,
+  };
   const check = channelVerdict(evidence, input.version, input.hashes, nowEpoch);
   if (!check.ok) return { ok: false, problems: check.problems, evidence: null };
   return { ok: true, problems: [], evidence };
@@ -719,7 +750,18 @@ function buildEvidenceFromDir(
   }
   if (problems.length) return { ok: false, problems, evidence: null };
   return buildEvidence(
-    { version, hashes, vtPayloads, defender, setupId, portableId, setupResult, portableResult },
+    {
+      version,
+      hashes,
+      vtPayloads,
+      defender,
+      setupId,
+      portableId,
+      setupResult,
+      portableResult,
+      setupDeterminedAt: process.env.MS_SETUP_DETERMINED_AT || null,
+      portableDeterminedAt: process.env.MS_PORTABLE_DETERMINED_AT || null,
+    },
     nowEpoch,
   );
 }
