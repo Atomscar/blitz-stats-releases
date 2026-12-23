@@ -1231,3 +1231,22 @@ test('П23MS234 известные ID заявок 2.3.3 не зеленеют �
   const own = submissionVerdict(oldSetup, oldPortable, 'clean', 'clean', '2.3.3');
   assert.equal(own.ok, true, 'свои ID за свою версию не ломаются');
 });
+
+test('П23MS234 проводка workflow: ранний шаг передаёт версию гейту (QC 17:04)', (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const candidates = [
+    path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+    path.join(__dirname, '..', '.github', 'workflows', 'av-release-gate.yml'),
+  ];
+  const file = candidates.find((f) => fs.existsSync(f));
+  if (!file) return t.skip('workflow гейта рядом не найден');
+  const text = fs.readFileSync(file, 'utf8');
+  const calls = text.split('\n').filter((l) => l.includes('av-gate232.cjs submission'));
+  assert.ok(calls.length >= 1, 'вызов проверки заявок в workflow есть');
+  for (const call of calls)
+    assert.ok(
+      call.includes('GATE_VERSION') || call.includes('inputs.version'),
+      'вызов проверки заявок без версии: ' + call.trim(),
+    );
+});
