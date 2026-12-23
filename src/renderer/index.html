@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-g4rTMQ4t9sdq5WnQfK+tnq+MYRrHl06xP8iN6rGnsL8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-r9Q6/cfYyqPWcjlO2yPq0w0L+LdcT7hCaylXu7j8eW0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -3601,7 +3601,7 @@ function vehResetForAccount(state){
   vehAccountId = id;
   clearSearchSurfaces232(); vehHighlightTankId = null; /* П22SRCH232 broadcast-смена гасит все поисковые поверхности каноном */
   clearFieldDirtyTZ(); /* ПDH0826D16-ZI01 карты грязных полей прежнего аккаунта чистятся */
-  try { quizState = null; localStorage.removeItem('blitz-quiz-state-v1'); localStorage.removeItem('blitz-mixer-today-v1'); } catch (e) { noteSwallowedError(e); } // П29RC29-RC04 викторина/миксер прежнего аккаунта гасятся
+  try { quizState = null; localStorage.removeItem('blitz-quiz-state-v1'); localStorage.removeItem('blitz-mixer-today-v1'); localStorage.removeItem('blitzCoachNotify229'); localStorage.removeItem('blitzSoundSeen:battle'); lastBattleId = 0; pendingBattleCueId = 0; } catch (e) { noteSwallowedError(e); } // П29RC29-RC04+П23LS234 викторина/миксер/антиспам тренера/метка звука прежнего аккаунта гасятся
   // П29PG29-PG09/PG07 паритет web: модалки/раздел прежнего аккаунта закрыты/сброшены.
   if (typeof closeTankCard === 'function') closeTankCard();
   if (typeof closeTank3d === 'function') closeTank3d();
