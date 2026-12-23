@@ -403,3 +403,123 @@ test('П22TOP232 выход гасит поколения топа и сесси
   }
   assert.ok(wReload.indexOf('accGen !== accountGen') < wReload.indexOf('store.topTanks = next'));
 });
+
+test('П23DP232 обратный паритет: разделы слияния вне канона — только намеренные исключения', (t) => {
+  const Pm = require(path.join(SRC, 'pm228.js'));
+  const canon = Object.keys(Pm.ACCOUNT_SCOPED_FIELDS);
+  const listOf = (src, name) => {
+    const m = src.match(new RegExp(name + '\\s*=\\s*\\[(.*?)\\];', 's'));
+    assert.ok(m, 'список не найден: ' + name);
+    return [...m[1].matchAll(/'([A-Za-z0-9_]+)'/g)].map((x) => x[1]);
+  };
+  // Намеренные исключения поименно: недавние ники — история выбора,
+  // карты ключуются парой «аккаунт и регион» и переживают смену.
+  const EXCEPTIONS = [
+    'recentNicks',
+    'recentNicknames',
+    'snapshotsByAccount',
+    'careerFloorByAccount',
+  ];
+  const extra = (list) => list.filter((f) => !canon.includes(f));
+  assert.deepStrictEqual(
+    extra(listOf(main, 'ACCOUNT_BOUND_SECTIONS')),
+    EXCEPTIONS,
+    'exe слияние: раздел вне канона без причины',
+  );
+  assert.deepStrictEqual(
+    extra(listOf(main, 'boundZDH')),
+    ['snapshotsByAccount', 'careerFloorByAccount'],
+    'exe пригодность: раздел вне канона без причины',
+  );
+  // seeded: новый раздел слияния без канона и без исключения краснит поименно
+  assert.deepStrictEqual(extra([...listOf(main, 'ACCOUNT_BOUND_SECTIONS'), 'seededSection232']), [
+    ...EXCEPTIONS,
+    'seededSection232',
+  ]);
+  // карьера и прогресс дня — в каноне поименно, не исключения
+  assert.strictEqual(Pm.ACCOUNT_SCOPED_FIELDS.career, null, 'карьера вне канона сброса');
+  assert.strictEqual(
+    Pm.ACCOUNT_SCOPED_FIELDS.dailyProgress,
+    null,
+    'прогресс дня вне канона сброса',
+  );
+  // проба: смена известного владельца гасит карьеру и прогресс дня
+  const s1 = {
+    accountScopedOwnerId: 111,
+    accountScopedOwnerRegion: 'eu',
+    career: { accountId: 111, regularBattles: 100 },
+    dailyProgress: { battles: 5, wins: 3 },
+    battleHistory: [{ accountId: 111 }],
+  };
+  Pm.resetAccountScoped(s1, 222, 'eu');
+  assert.strictEqual(s1.career, null, 'карьера прежнего пережила смену владельца');
+  assert.strictEqual(s1.dailyProgress, null, 'прогресс дня прежнего пережил смену владельца');
+  // проба: неизвестный владелец — карьера и прогресс дня в карантин, не новому
+  const s2 = {
+    career: { regularBattles: 100 },
+    dailyProgress: { battles: 5 },
+    battleHistory: [{ battles: 1 }],
+  };
+  const r2 = Pm.resetAccountScoped(s2, 222, 'eu');
+  assert.strictEqual(s2.career, null, 'карьера без метки не карантинирована');
+  assert.strictEqual(s2.dailyProgress, null, 'прогресс дня без метки не карантинирован');
+  assert.ok(
+    r2.quarantined.includes('career') && r2.quarantined.includes('dailyProgress'),
+    'карантин без карьеры/прогресса поименно',
+  );
+  // тот же владелец свою карьеру и прогресс не теряет
+  const s3 = {
+    accountScopedOwnerId: 111,
+    accountScopedOwnerRegion: 'eu',
+    career: { accountId: 111, regularBattles: 100 },
+    dailyProgress: { battles: 5 },
+  };
+  Pm.resetAccountScoped(s3, 111, 'eu');
+  assert.strictEqual(s3.career.regularBattles, 100, 'тот же владелец потерял карьеру');
+  assert.strictEqual(s3.dailyProgress.battles, 5, 'тот же владелец потерял прогресс дня');
+  // явные пути поименно гасят прогресс дня (карьера уже гасилась)
+  for (const [name, s] of [
+    ['clear', seg("ipcMain.handle('clear-account'", "ipcMain.handle('set-mode'")],
+    ['logout', seg('async function wgLogout()', 'function wgAuthState()')],
+    ['key', seg('keyChanged = true;', 'if (typeof s.gpuSafeMode')],
+  ]) {
+    assert.ok(
+      s.includes("setStoreField('dailyProgress', null)"),
+      name + ': прогресс дня не гасится',
+    );
+    assert.strictEqual(
+      s
+        .replace("setStoreField('dailyProgress', null)", '')
+        .includes("setStoreField('dailyProgress', null)"),
+      false,
+      name + ' seeded dailyProgress',
+    );
+  }
+  if (!fs.existsSync(path.join(WEB, 'blitz-store-backup.js'))) {
+    t.skip('web дерево рядом не найдено');
+    return;
+  }
+  const webMerge = listOf(
+    fs.readFileSync(path.join(WEB, 'blitz-store-backup.js'), 'utf8'),
+    'ACCOUNT_BOUND_SECTIONS',
+  );
+  // web: те же исключения + метка троттла ИИ (в exe каноне её аналог aiLastAt)
+  assert.deepStrictEqual(
+    webMerge.filter((f) => !canon.includes(f)),
+    [
+      'snapshotsByAccount',
+      'careerFloorByAccount',
+      'recentNicks',
+      'recentNicknames',
+      'aiPollinationsLastAt',
+    ],
+    'web слияние: раздел вне канона без причины',
+  );
+  const web = fs.readFileSync(path.join(WEB, 'web-blitz.js'), 'utf8');
+  const webCanon = web.slice(
+    web.indexOf('const ACCOUNT_SCOPED_FIELDS_WEB'),
+    web.indexOf('function clearAccountScopedWeb'),
+  );
+  assert.ok(/\bcareer: null/.test(webCanon), 'web канон без карьеры');
+  assert.ok(/\bdailyProgress: null/.test(webCanon), 'web канон без прогресса дня');
+});
