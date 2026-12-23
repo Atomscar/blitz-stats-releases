@@ -19,6 +19,8 @@ const { KEEP_DAYS, validDate, shiftDate, dayDiff, fmtDate, counter, cleanEntry, 
 // (com — na): 'ru'/'xx' не кладут историю под недостижимый ключ
 // архива, неизвестный регион — legacy-ключ без региона.
 const normRegion = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia', 'ru'].includes(r) ? r : null; }; /* DH1906D16-ZHE01 */
+const USER_SECTIONS232 = ['goals', 'dailyGoals', 'watchlist', 'playlist', 'customPeriod']; // П23US232 пользовательские разделы архивируются по паре ID+регион, как снимки; остальные разделы канона — производные/перезапрашиваемые или намеренный сброс сессии
+const cleanUserSections232 = (src) => { const s = src && typeof src === 'object' && !Array.isArray(src) ? src : {}; const plain = (v) => v && typeof v === 'object' && !Array.isArray(v) ? cloneJson(v) : null; return { goals: Array.isArray(s.goals) ? cloneJson(s.goals) : [], dailyGoals: plain(s.dailyGoals) || { targetBattles: 0, targetWinrate: 0 }, watchlist: Array.isArray(s.watchlist) ? cloneJson(s.watchlist) : [], playlist: plain(s.playlist), customPeriod: plain(s.customPeriod) }; }; // П23US232 формы разделов поименно, битая форма — честная пустота
 function deltaFields(cur, base) {
   const pv = Pm228.deltaView(
     { battles: cur.regularBattles, wins: cur.wins, losses: cur.losses != null ? cur.losses : null, damage: cur.damageDealt },
@@ -359,6 +361,7 @@ function archiveAccount(store, ownerId, region) {
     dailyBase: dailyBase,
     serverSnapsStatus: serverSnapsStatusZCO, /* ПDH1224D16-ZCO05 */
     lastServerSnapsFetchAt: (currentProven ? store.lastServerSnapsFetchAt : null) || prev.lastServerSnapsFetchAt || null,
+    userSections: cleanUserSections232(currentProven ? store : prev.userSections), // П23US232 неподтверждённый текущий владелец архив разделов не перезаписывает
     archivedAt: Date.now(),
   };
   if (!setField(store.snapshotsByAccount, key, archiveEntry)) return false;
@@ -452,6 +455,7 @@ function restoreAccount(store, accountId, region) {
   ) {
     planned.push(['lastServerSnapsFetchAt', arch.lastServerSnapsFetchAt]);
   }
+  if (arch.userSections && typeof arch.userSections === 'object' && !Array.isArray(arch.userSections)) { const us232 = cleanUserSections232(arch.userSections); for (const f232 of USER_SECTIONS232) planned.push([f232, us232[f232]]); } // П23US232 возврат своих разделов; старый архив без них честно пуст
   const applied = [];
   for (const [key, value] of planned) {
     let prevValue;
@@ -635,7 +639,7 @@ module.exports = {
   periodDelta: periodDelta,
   rangeDelta: rangeDelta,
   dailySeries: dailySeries,
-  archiveAccount: archiveAccount,
+  archiveAccount: archiveAccount, USER_SECTIONS232: USER_SECTIONS232, // П23US232
   restoreAccount: restoreAccount,
   mergeImported: mergeImported,
   snapshotStatus: snapshotStatus,

@@ -6974,7 +6974,7 @@ async function selectAccount(accountId, nickname, region) {
     const prevTracking = sameAccount ? store.tracking : null;
     Pm228.resetAccountScoped(store, acc.account_id, acc.region); // ПМ п.2 + П25CV-QO01 владелец ID+регион
     Ps228.restoreAccount(store, acc.account_id, acc.region); // ПС: своя история возвращается
-    if (!sameAccount && prevAccIdDU02 != null) { setStoreField('watchlist', []); resetWatchlistView(); } /* П23AT-DU02 + П25CV-QO01 вотчлист чистится и при смене региона того же ID */
+    if (!sameAccount && prevAccIdDU02 != null) { resetWatchlistView(); } /* П23US232 вотчлист уже сброшен каноном и восстановлен из архива своего аккаунта, повторная очистка стёрла бы свой список */
     setStoreField('account', acc);
     vehiclesView = null; vehiclesError = null; lastVehiclesFetch = 0; // П24BE-MP07: техника прежнего игрока не переживает смену аккаунта
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)
@@ -10947,7 +10947,7 @@ async function linkWgAccount(auth, region) {
     const prevTrackingEW = sameAccount ? store.tracking : null; // П27EW-VO10
     Pm228.resetAccountScoped(store, acc.account_id, acc.region); // ПМ п.2 + П25CV-QO01
     Ps228.restoreAccount(store, acc.account_id, acc.region);
-    if (prevAccIdDU02 != null && (prevAccIdDU02 !== acc.account_id || (store.account?.region && canonRegDS(store.account.region) !== canonRegDS(acc.region)))) { setStoreField('watchlist', []); resetWatchlistView(); } /* П23AT-DU02 + П25CV-QO01 + П28LJ28-LM01 */
+    if (prevAccIdDU02 != null && (prevAccIdDU02 !== acc.account_id || (store.account?.region && canonRegDS(store.account.region) !== canonRegDS(acc.region)))) { resetWatchlistView(); } /* П23US232 вотчлист сброшен каноном и восстановлен из архива своего аккаунта */
     setStoreField('account', acc);
     vehiclesView = null; vehiclesError = null; lastVehiclesFetch = 0; // П24BE-MP07: техника прежнего игрока не переживает смену аккаунта
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)

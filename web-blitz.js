@@ -9730,6 +9730,7 @@ async function selectAccount(accountId, nickname, region) {
     }
     if (gen !== accountGen) return { ok: true, stale: true }; // 2.1.11.3 RACE: пока грузили топ, выбрали другой аккаунт — прежний store не тронут, чужое состояние не применяем
     if (!sameAccountCD) {
+      archiveUserSectionsWeb(store.account); // П23US232 разделы прежнего аккаунта в архив до сброса
       clearAccountScopedWeb(true); // RI03-0026 + П28JC-ZS06
       store.playlist = null; // RI03-0026 поименно
       store.tournaments = null; // RI03-0026 поименно
@@ -9774,6 +9775,7 @@ async function selectAccount(accountId, nickname, region) {
       lastMasteryDiag = null;
       lastMasteryDiagCache = null;
       store.customPeriod = null; // П26DS-TA03 даты прежнего аккаунта не живут
+      restoreUserSectionsWeb(acc); // П23US232 свои разделы возвращаются, чужие не подмешиваются
     }
     store.account = acc;
     if (!sameAccountCD) {
@@ -18631,6 +18633,7 @@ async function loadKeylessAccount(accountId, nickname, region, genOpt) {
   const prevPeriodCD = sameAccountCD ? store.period : null;
   const prevDuoCD = sameAccountCD ? store.duo : null;
   if (!sameAccountCD) {
+    archiveUserSectionsWeb(store.account); // П23US232 разделы прежнего аккаунта в архив до сброса
     clearAccountScopedWeb(true); // RI03-0026 + П28JC-ZS06
     store.playlist = null; // RI03-0026 поименно
     store.tournaments = null; // RI03-0026 поименно
@@ -18671,6 +18674,7 @@ async function loadKeylessAccount(accountId, nickname, region, genOpt) {
     store.aiTankError = null;
     store.cmpSnapshots = null;
     store.preliminaryBattles = []; store.expectedSamples = []; /* П22ES232 */
+    restoreUserSectionsWeb(acc); // П23US232 свои разделы возвращаются и в keyless-пути
   }
   store.account = acc;
   store.duo = sameAccountCD ? prevDuoCD : null;
@@ -24403,6 +24407,11 @@ const ACCOUNT_SCOPED_FIELDS_WEB = Object.freeze({
   refreshRetryAttempt: 0, lastGoodDataAt: null, lastFetchAt: null, /* DH1326D16-ZDH03 свежесть/повтор прежнего аккаунта не переезжают */
   career: null, dailyProgress: null, aiGatewayRetryUntil: 0, aiPollinationsLastAt: 0, /* П23AI232+П23LF232 пауза шлюза и метка троттла ИИ прежнего аккаунта новому не переезжают, как exe pm228 */
 });
+const USER_SECTIONS_WEB232 = ['goals', 'dailyGoals', 'watchlist', 'playlist', 'customPeriod']; // П23US232 пользовательские разделы архивируются по паре ID+регион, как снимки exe; остальные разделы канона — производные или намеренный сброс
+function cleanUserSectionsWeb232(src) { const s = src && typeof src === 'object' && !Array.isArray(src) ? src : {}; const clone = (v) => { try { return JSON.parse(JSON.stringify(v)); } catch (_e) { return null; } }; const plain = (v) => v && typeof v === 'object' && !Array.isArray(v) ? clone(v) : null; return { goals: Array.isArray(s.goals) ? clone(s.goals) || [] : [], dailyGoals: plain(s.dailyGoals) || { targetBattles: 0, targetWinrate: 0 }, watchlist: Array.isArray(s.watchlist) ? clone(s.watchlist) || [] : [], playlist: plain(s.playlist), customPeriod: plain(s.customPeriod) }; }
+function userSectionsKeyWeb232(acc) { const id = acc ? canonDayIdWeb(acc.account_id != null ? acc.account_id : acc.accountId) : null; if (id == null) return null; const r = String((acc && acc.region) || '').trim().toLowerCase().replace(/^com$/, 'na'); return ['eu', 'na', 'asia', 'ru'].includes(r) ? id + ':' + r : String(id); }
+function archiveUserSectionsWeb(acc) { const key = userSectionsKeyWeb232(acc); if (!key) return false; if (!store.snapshotsByAccount || typeof store.snapshotsByAccount !== 'object' || Array.isArray(store.snapshotsByAccount)) store.snapshotsByAccount = {}; const prev = store.snapshotsByAccount[key] && typeof store.snapshotsByAccount[key] === 'object' ? store.snapshotsByAccount[key] : {}; store.snapshotsByAccount[key] = Object.assign({}, prev, { region: key.includes(':') ? key.split(':')[1] : prev.region || null, userSections: cleanUserSectionsWeb232(store), archivedAt: Date.now() }); return true; } // П23US232 прежний аккаунт — до сброса канона
+function restoreUserSectionsWeb(acc) { const key = userSectionsKeyWeb232(acc); if (!key || !store.snapshotsByAccount || typeof store.snapshotsByAccount !== 'object') return false; let entry = store.snapshotsByAccount[key]; if ((!entry || typeof entry !== 'object') && key.endsWith(':eu')) entry = store.snapshotsByAccount[key.slice(0, -3)]; if (!entry || typeof entry !== 'object' || !entry.userSections || typeof entry.userSections !== 'object') return false; const us = cleanUserSectionsWeb232(entry.userSections); for (const f of USER_SECTIONS_WEB232) store[f] = us[f]; return true; } // П23US232 голая legacy-запись — только eu, чужой регион свои разделы не получает
 function clearAccountScopedWeb(preserveSeasonArchive) {
   aiGatewayRetryUntil = 0; /* П23AI232 живая пауза шлюза гаснет с аккаунтом */
   // П23CR232: сброс реестра копирования доходит до других вкладок
