@@ -251,9 +251,9 @@ LangString MsgPortableLaunch 1058 "Не вдалося запустити Blitz 
 LangString MsgPortableCheckError 1033 "Could not check whether Blitz Stats is already running (error). Launch cancelled."
 LangString MsgPortableCheckError 1049 "Не удалось проверить, запущен ли Blitz Stats (error). Запуск отменён."
 LangString MsgPortableCheckError 1058 "Не вдалося перевірити, чи запущено Blitz Stats (error). Запуск скасовано." ; П29PS29-PS07
-LangString MsgPortableExtractBusy 1033 "Blitz Stats is still being extracted by the previous launch (slow disk). Wait for it to finish and run it again."
-LangString MsgPortableExtractBusy 1049 "Blitz Stats всё ещё распаковывается предыдущим запуском (медленный диск). Дождитесь окончания распаковки и запустите ещё раз."
-LangString MsgPortableExtractBusy 1058 "Blitz Stats усе ще розпаковується попереднім запуском (повільний диск). Дочекайтеся завершення розпакування і запустіть ще раз." 
+LangString MsgPortableExtractBusy 1033 "Blitz Stats is still being extracted by the previous launch (slow disk). This launch is waiting and will continue automatically when extraction finishes - you do not need to run it again. Click OK to keep waiting." ; П23PW232
+LangString MsgPortableExtractBusy 1049 "Blitz Stats всё ещё распаковывается предыдущим запуском (медленный диск). Этот запуск ждёт и продолжится автоматически, когда распаковка закончится, - запускать ещё раз не нужно. Нажмите ОК, чтобы продолжить ожидание." ; П23PW232
+LangString MsgPortableExtractBusy 1058 "Blitz Stats усе ще розпаковується попереднім запуском (повільний диск). Цей запуск чекає і продовжиться автоматично, коли розпакування завершиться, - запускати ще раз не потрібно. Натисніть ОК, щоб продовжити очікування." ; П23PW232 
 
 Var CmdParams
 Var ExtractTry
@@ -353,6 +353,18 @@ Function .onInit
       ; замка с честной записью в лог, а не останавливается навсегда.
       !insertmacro InstallerLogLine fv_portable_mutex_timeout "Portable: мьютекс распаковки занят дольше 600 секунд (возможно, чужим процессом), запуск продолжается без замка в свежую папку распаковки"
       Goto extract_mutex_done
+    ${EndIf}
+    ; П23PW232: ожидание видно покупателю поименно — после 10 секунд
+    ; и далее каждые 120 секунд сообщение показывается, а не молчит
+    ; до десяти минут в тихом режиме; после ОК ожидание продолжается
+    ; автоматически, повторный запуск не нужен.
+    ${If} $ExtractMutexTryZHH == 10
+    ${OrIf} $ExtractMutexTryZHH == 130
+    ${OrIf} $ExtractMutexTryZHH == 250
+    ${OrIf} $ExtractMutexTryZHH == 370
+    ${OrIf} $ExtractMutexTryZHH == 490
+      !insertmacro InstallerLogLine fv_portable_mutex_wait_visible "Portable: ожидание мьютекса распаковки $ExtractMutexTryZHH секунд, покупателю показано сообщение об ожидании"
+      MessageBox MB_OK|MB_ICONINFORMATION "$(MsgPortableExtractBusy)"
     ${EndIf}
     Sleep 1000
     Goto extract_mutex_wait
