@@ -47,6 +47,7 @@ const KNOWN_ARGS = [
   '--version',
   '--repo',
   '--local-installer',
+  '--integrity-manifest',
 ];
 const argValues = new Map();
 {
@@ -1223,6 +1224,15 @@ async function main() {
         ok(
           `Repair zip скачан и проверен: ${rBytes} байт, записей ${entries.size}, CRC всех записей сходится`,
         );
+        // П23RB234 (QC 18:49): с манифестом архив привязывается поименно.
+        const manifestArg = arg('--integrity-manifest');
+        if (manifestArg) {
+          const { repairBindingProblems, repairEntryShas } = require('./repair-binding234.cjs');
+          const manifest = JSON.parse(fs.readFileSync(manifestArg, 'utf8'));
+          const binding = repairBindingProblems(await repairEntryShas(repairTmp), manifest);
+          if (binding.length) throw new Error(binding.join('; '));
+          ok('Repair zip привязан к манифесту целостности поименно');
+        }
       } finally {
         fs.closeSync(fd);
       }

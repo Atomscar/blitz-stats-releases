@@ -391,6 +391,8 @@ jobs:
           test -f "dist/win-unpacked/resources/integrity-manifest.json.sig" || { echo "::error::нет подписи манифеста"; exit 1; }
           test -f "BlitzStats-Repair-$V.zip" || { echo "::error::нет ремонтного zip"; exit 1; }
           ls -l "BlitzStats-Repair-$V.zip" dist/win-unpacked/resources/integrity-manifest.json
+          # П23RB234 (QC 18:49): архив привязан к манифесту поименно.
+          node src/tools/repair-binding234.cjs "BlitzStats-Repair-$V.zip" dist/win-unpacked/resources/integrity-manifest.json
 
       - name: NSIS installer + portable (makensis)
         # NOTE: the version define MUST use the dash form -DVERSION, not /DVERSION.
