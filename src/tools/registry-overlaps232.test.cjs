@@ -350,6 +350,34 @@ function workCounts(systemic, list, same, intraSame) {
 // П23RG234 остаток (QC 20:14): заявления о статусах в причинах
 // классификаций сверяются со статусами файла названий поименно,
 // включая статус работы по правилу «не полнее самой слабой строки».
+// П23TC234 (QC 21:44): транзитивная согласованность — пара «разные
+// работы» не лежит внутри объединения «одна работа» через третью строку.
+function checkTransitive(classified, intraClassified) {
+  const parent = new Map();
+  const find = (x) => {
+    if (!parent.has(x)) parent.set(x, x);
+    if (parent.get(x) !== x) parent.set(x, find(parent.get(x)));
+    return parent.get(x);
+  };
+  const union = (a, b) => parent.set(find(a), find(b));
+  for (const p of classified) if (p.kind === 'одна работа') union(`SYS:${p.sys}`, `REQ:${p.item}`);
+  for (const p of intraClassified) if (p.kind === 'одна работа') union(p.left, p.right);
+  for (const p of classified) {
+    if (p.kind !== 'разные работы') continue;
+    assert.ok(
+      find(`SYS:${p.sys}`) !== find(`REQ:${p.item}`),
+      `транзитивное противоречие поименно: ${key(p)} «разные работы» внутри объединения «одна работа»`,
+    );
+  }
+  for (const p of intraClassified) {
+    if (p.kind !== 'разные работы') continue;
+    assert.ok(
+      find(p.left) !== find(p.right),
+      `транзитивное противоречие поименно: ${intraKey(p)} «разные работы» внутри объединения «одна работа»`,
+    );
+  }
+}
+
 function checkStatusClaims(classified, intraClassified, systemic, list) {
   const sysStatus = new Map(systemic.map((r) => [r.title, r.status]));
   const reqStatus = new Map(list.map((r) => [r.item, r.status]));
@@ -458,6 +486,7 @@ function checkDoc(doc, titlesText) {
     'классификация пары внутри раздела продублирована поименно',
   );
   checkStatusClaims(classified, intraClassified, systemic, list);
+  checkTransitive(classified, intraClassified); // П23TC234
   const same = classified.filter((p) => p.kind === 'одна работа');
   const intraSame = intraClassified.filter((p) => p.kind === 'одна работа');
   const counts = workCounts(systemic, list, same, intraSame);
@@ -608,6 +637,16 @@ test('seeded: новая непомеченная пара и двойной с�
   assert.throws(
     () => checkDoc(doc.replace('обе строки частично', 'обе строки полностью'), titles),
     /ложное заявление о статусах поименно/,
+  );
+  // П23TC234 проба (QC 21:44): перевёрнутая пара 59/93 внутри
+  // объединения через системную строку — красная поименно.
+  assert.throws(
+    () =>
+      checkDoc(
+        doc.replace('| REQ:59 | REQ:93 | одна работа |', '| REQ:59 | REQ:93 | разные работы |'),
+        titles,
+      ),
+    /транзитивное противоречие поименно: REQ:59 <> REQ:93/,
   );
   const agents = fs.readFileSync(AGENTS, 'utf8');
   // Чужое число работ в служебном файле — красный поименно.
