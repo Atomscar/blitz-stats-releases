@@ -3147,14 +3147,18 @@ function pruneStoreForQuota(st) {
   } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
     /* размер не посчитался — идём обычной обрезкой ниже */
   }
+  // ПQC0809-232: ключ-дата квотной обрезки — строгий канон дня, как exe
+  // и pruneSnapshots: календарно существующий день и не позже завтра
+  // игрового дня; 2026-02-31/2099-01-01/9999-99-99 настоящие дни не вытесняют.
+  const tomorrowQ = (() => { const x = new Date(); x.setHours(x.getHours() - 5); x.setDate(x.getDate() + 1); const q = (n) => (n < 10 ? '0' + n : '' + n); return String(x.getFullYear()).padStart(4, '0') + '-' + q(x.getMonth() + 1) + '-' + q(x.getDate()); })();
+  const validDayQ = (d) => { if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d) || d > tomorrowQ) return false; const p = d.split('-'); const x = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); return x.getUTCFullYear() === +p[0] && x.getUTCMonth() === +p[1] - 1 && x.getUTCDate() === +p[2]; };
   const deltaCompact = (snaps) => {
     if (!snaps || typeof snaps !== 'object') return snaps;
-    // П26DJ-RY07: только валидный формат даты-ключа, не лексикографический мусор.
-    const dates = bsWk(snaps).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().slice(-400);
+    const dates = bsWk(snaps).filter(validDayQ).sort().slice(-400);
     const out = {};
     const lastSeen = {};
     bsWk(snaps)
-      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .filter(validDayQ)
       .sort()
       .forEach((d) => {
         if (dates.length && d >= dates[0]) return;
@@ -3188,7 +3192,7 @@ function pruneStoreForQuota(st) {
   st.tankSnapshots = deltaCompact(st.tankSnapshots || {});
   st.masterySnapshots = deltaCompact(st.masterySnapshots || {});
   if (st.snapshots && typeof st.snapshots === 'object' && !bsWa(st.snapshots)) {
-    const keys = bsWk(st.snapshots).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort().slice(-30); // П26DJ-RY07
+    const keys = bsWk(st.snapshots).filter(validDayQ).sort().slice(-30); // ПQC0809-232 строгий день
     const kept = {};
     keys.forEach((k) => {
       kept[k] = st.snapshots[k];
