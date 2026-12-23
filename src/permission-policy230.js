@@ -165,22 +165,29 @@ function installPermissionPolicy(ses) {
   if (!ses || typeof ses !== 'object' || installed.has(ses)) return false;
   /* DH1926D16-ZHM04 единая прокси-политика на каждой сессии приложения,
      включая wg-auth и будущие session-created, не только default/updater. */
+  // П23PX234 (QC 23:24): сбой прокси — неуспешная установка поименно:
+  // нет метода, синхронный бросок или отклонённый промис не метят
+  // сессию установленной, повторный вызов доустанавливает.
+  let proxyOk = true;
   try {
-    if (typeof ses.setProxy === 'function') {
+    if (typeof ses.setProxy !== 'function') {
+      proxyOk = false;
+    } else {
       const pr230 = ses.setProxy({ mode: 'system' });
       if (pr230 && typeof pr230.catch === 'function')
         pr230.catch((_e) => {
+          installed.delete(ses);
           if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
         });
     }
   } catch (_e) {
-    if (globalThis.__blitzNoteSwallowed)
-      globalThis.__blitzNoteSwallowed(_e); /* прокси не роняет установку разрешений */
+    proxyOk = false;
+    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
   }
   // П29PK29-PK07: частичная установка не успех — ставим что есть
   // (deny лучше, чем ничего), но installed не метим и возвращаем
   // false: повторный вызов доустановит недостающие обработчики.
-  let ok = true;
+  let ok = proxyOk;
   // DH1009D16-ZAR04: fail-closed при бросающих зависимостях — ошибка
   // проверки = отказ, бросающий setter не прерывает остальные обработчики.
   const installOne = (name, handler) => {

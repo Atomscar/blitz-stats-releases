@@ -9,6 +9,7 @@ const Policy = require('../permission-policy230.js');
 function fakeSession() {
   return {
     handlers: {},
+    setProxy() {},
     setPermissionRequestHandler(fn) {
       this.handlers.request = fn;
     },
@@ -104,4 +105,29 @@ test('permission: все партиции + session-created + build.files', () =
   const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
   assert.ok(pkg.build.files.includes('permission-policy230.js'));
   assert.deepEqual(Policy.ALLOWED_PERMISSIONS, ['clipboard-sanitized-write']);
+});
+
+test('П23PX234: сбой прокси — неуспех и доустановка поименно (QC 23:24)', async () => {
+  const throwing = fakeSession();
+  throwing.setProxy = () => {
+    throw new Error('proxy boom');
+  };
+  assert.equal(Policy.installPermissionPolicy(throwing), false, 'бросок прокси не успех');
+  throwing.setProxy = () => {};
+  assert.equal(Policy.installPermissionPolicy(throwing), true, 'повтор доустанавливает');
+  const missing = fakeSession();
+  delete missing.setProxy;
+  assert.equal(Policy.installPermissionPolicy(missing), false, 'нет setProxy не успех');
+  missing.setProxy = () => {};
+  assert.equal(Policy.installPermissionPolicy(missing), true, 'повтор доустанавливает');
+  const rejecting = fakeSession();
+  rejecting.setProxy = () => Promise.reject(new Error('proxy reject'));
+  Policy.installPermissionPolicy(rejecting);
+  await new Promise((r) => setImmediate(r));
+  rejecting.setProxy = () => {};
+  assert.equal(
+    Policy.installPermissionPolicy(rejecting),
+    true,
+    'отклонённый промис снимает метку, повтор доустанавливает',
+  );
 });
