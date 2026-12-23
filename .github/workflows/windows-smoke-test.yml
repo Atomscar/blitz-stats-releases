@@ -271,6 +271,12 @@ jobs:
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           $dir = Join-Path $env:RUNNER_TEMP "Игры Blitz Stats"
+          # Ярлык прежней установки убираем: установщик чужие/прежние
+          # ярлыки не пересоздаёт (QC 16:44), проверяем созданный заново.
+          foreach ($d in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'))) {
+            $old = Join-Path $d 'Blitz Stats.lnk'
+            if (Test-Path $old) { Remove-Item $old -Force; Write-Host "removed previous shortcut: $old" }
+          }
           $proc = Start-Process -FilePath ".\BlitzStats-Setup-$v.exe" -ArgumentList "/S /D=$dir" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw "cyrillic install failed: $($proc.ExitCode)" }
           Start-Sleep -Seconds 5
