@@ -5,23 +5,15 @@
 // кластеры/анти-спам анализа — ai-monitoring230.js, валидатор цифр и
 // cleanTankName — advice-quality.js/advice-facts230.js; здесь только
 // то, чего там нет.
-const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 const AQ = require('./advice-quality.js');
 const FACTS = require('./advice-facts230.js');
+const { safeGet } = require('./strict-num230.js'); // Ф38-A дедуп safeGet
 
-const MB = 1048576;
-const MEMORY_WARN_MB = 2048; // суммарный working set всех процессов
-const MEMORY_MAX_PROCESSES = 25;
-const HISTORY_CAP = 288; // ~24 ч при замере раз в 5 минут
-const HISTORY_MIN_GAP_MS = 4 * 60 * 1000;
-const TREND_WINDOW_MS = 6 * 3600000;
-const TREND_MIN_SPAN_MS = 30 * 60000;
-const FRESH_DEFAULT_MAX_AGE_MS = 60 * 60000;
+const MB = 1048576, MEMORY_WARN_MB = 2048, MEMORY_MAX_PROCESSES = 25; // warn — суммарный working set всех процессов
+const HISTORY_CAP = 288, HISTORY_MIN_GAP_MS = 4 * 60 * 1000, TREND_WINDOW_MS = 6 * 3600000, TREND_MIN_SPAN_MS = 30 * 60000, FRESH_DEFAULT_MAX_AGE_MS = 60 * 60000; // история ~24 ч при замере раз в 5 минут
 
-function isNum(v) {
-  return typeof v === 'number' && Number.isFinite(v);
-}
-// JA08/JA09-230: бросающий getter — отсутствующее значение, не throw.
+function isNum(v) { return typeof v === 'number' && Number.isFinite(v); }
+// JA08/JA09-230: safeGet из strict-num230 — бросающий getter даёт undefined.
 const MEMORY_SCAN_CAP = 5000; // JA10: скан метрик ограничен, но не 200
 const SAMPLE_FUTURE_CAP_MS = 30 * 24 * 3600000; // JA14: замер из 2999 — не факт
 function fmtMB(v) {
@@ -37,14 +29,7 @@ function fmtClock(ms) {
 // ---------- (1) Память процессов ---------- metrics — app.getAppMetrics(): [{type, pid, memory:{workingSetSize
 // (КБ), privateBytes (КБ)}}]. Нет/битые метрики — честный skip
 // (unknown), никогда ok: утечку у покупателя не видно, если молчать.
-const TYPE_RU = {
-  Browser: 'главный',
-  Tab: 'окна',
-  GPU: 'GPU',
-  Utility: 'служебные',
-  Zygote: 'zygote',
-  'Sandbox helper': 'sandbox',
-};
+const TYPE_RU = { Browser: 'главный', Tab: 'окна', GPU: 'GPU', Utility: 'служебные', Zygote: 'zygote', 'Sandbox helper': 'sandbox' };
 function cleanBootId(v) {
   // KZ11-230: bootId — только string/number, null-proto не бросает.
   return typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 64) : null;
@@ -97,9 +82,7 @@ function sampleSnapshot(s) {
     return null;
   return { at, totalMB, processes: processes == null ? null : processes, bootId };
 }
-function validSample(s) {
-  return sampleSnapshot(s) != null;
-}
+function validSample(s) { return sampleSnapshot(s) != null; }
 // JA09-230: хвост истории индекс-безопасно (cap до работы),
 // бросающий getter элемента пропускает запись.
 function historySnapshots(history, cap) {
@@ -604,18 +587,6 @@ function runAdversarialEval() {
   };
 }
 
-module.exports = {
-  MEMORY_WARN_MB,
-  HISTORY_CAP,
-  FRESH_DEFAULT_MAX_AGE_MS,
-  normalizeMetrics,
-  memoryTrend,
-  memoryVerdict,
-  appendMemorySample,
-  adviceFreshness,
-  containsInjection,
-  sanitizeUntrustedLabel,
-  untrustedChatForPrompt,
-  ADVERSARIAL_CASES,
-  runAdversarialEval,
-};
+module.exports = { MEMORY_WARN_MB, HISTORY_CAP, FRESH_DEFAULT_MAX_AGE_MS, normalizeMetrics, memoryTrend, // П23CW232 уплотнение без смены поведения
+  memoryVerdict, appendMemorySample, adviceFreshness, containsInjection, sanitizeUntrustedLabel,
+  untrustedChatForPrompt, ADVERSARIAL_CASES, runAdversarialEval };
