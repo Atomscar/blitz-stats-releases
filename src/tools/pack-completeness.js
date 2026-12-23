@@ -545,6 +545,7 @@ function checkPackCompleteness(rootDir, mirrorPkgPath) {
         return;
       }
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.name.startsWith('.mutant-')) continue; // П23MUT232
         const full = path.join(dir, e.name);
         let isDir = e.isDirectory();
         if (e.isSymbolicLink()) {
