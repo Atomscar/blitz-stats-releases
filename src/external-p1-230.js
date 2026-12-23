@@ -327,7 +327,7 @@ function adviceFreshness(factsAt, opts) {
       : FRESH_DEFAULT_MAX_AGE_MS;
   const at = parseFactsAt(factsAt);
   // Время из будущего дальше допуска на рассинхрон часов — не свежесть.
-  if (at == null || at > now + 60000) { /* DH1054D16-ZBI06 единый допуск рассинхрона 60 с, как свежесть и бейдж возраста */
+  if (at == null || at < Date.UTC(2010, 0, 1) || at > Date.UTC(2100, 0, 1) || at > now + 60000) { /* П23FR234 окно правдоподобия метки, как бейдж возраста: битая метка дату не выдумывает */ /* DH1054D16-ZBI06 единый допуск рассинхрона 60 с, как свежесть и бейдж возраста */
     return {
       state: 'unknown',
       factsAt: null,

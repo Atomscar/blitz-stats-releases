@@ -176,3 +176,12 @@ test('упаковка: модуль в build.files и asar-ordering, разме
     fs.readFileSync(path.join(root, 'external-p1-230.js'), 'utf8').split('\n').length - 1;
   assert.ok(lines <= capFor('external-p1-230.js', 600), String(lines)); // фаза32
 });
+
+test('П23FR234 битая метка свежести не выдумывает 1970 год (QC 16:54)', () => {
+  for (const bad of [1, Date.UTC(2000, 0, 1), Date.UTC(2009, 11, 31), '2000-01-01T00:00:00Z']) {
+    const f = P1.adviceFreshness(bad, { now: NOW });
+    assert.equal(f.state, 'unknown', String(bad));
+    assert.equal(f.label, 'время данных неизвестно');
+    assert.ok(!/1970|2000|дн\. назад/.test(f.label + f.detail), 'дата не выдумана');
+  }
+});
