@@ -73,7 +73,7 @@ const ASAR_ORDERING = Object.freeze([
   'section-a3-core.js', 'section-a3-analytics-core.js', 'section-a3.js',
   'section-a4-core2.js', 'section-a4-core6.js', 'section-a4-core3.js',
   'section-a4-core4.js', 'section-a4-core5.js', 'section-a4.js',
-  'section-a12-main.js', 'renderer/section-p6-core.js', 'renderer/section-p6.js',
+  'section-a12-main.js', 'renderer/section-p6-core2.js', 'renderer/section-p6-core.js', 'renderer/section-p6.js',
   'renderer/section-p6-ui.js', // ПBA-230: целостность UI-секции П6
   'renderer/charts228-core.js', 'renderer/charts228-evo.js', 'renderer/charts228.js', 'renderer/pt228.js', 'renderer/pe228.js',
   'renderer/pek228.js', 'renderer/pd228.js', 'section-p6-main-core230.js',

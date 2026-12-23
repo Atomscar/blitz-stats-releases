@@ -201,7 +201,7 @@ test('№132 русский совет: кириллица, без размет�
   assert.equal(P6.validateRussianAdvice('Коротко.').ok, false);
 });
 
-test('распил 2.3.0: section-p6-core ≤600, регистрация, реэкспорт ===, порядок загрузки', () => {
+test('распил: section-p6-core и core2 ≤600, регистрация, реэкспорт ===, порядок загрузки', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const Core = require('../renderer/section-p6-core.js');
@@ -238,13 +238,14 @@ test('распил 2.3.0: section-p6-core ≤600, регистрация, реэ
     'recapSvg',
     'WEEKDAYS_RU',
   ]);
-  for (const f of ['section-p6.js', 'section-p6-core.js']) {
+  for (const f of ['section-p6.js', 'section-p6-core.js', 'section-p6-core2.js']) {
     const src = fs.readFileSync(path.join(root, 'renderer', f), 'utf8');
     assert.ok(src.split('\n').length - 1 <= capFor(f, 600), f + ' ≤600 строк');
   }
   const indexHtml = fs.readFileSync(path.join(root, 'renderer', 'index.html'), 'utf8');
   assert.ok(
-    indexHtml.indexOf('advice-validate230.js') < indexHtml.indexOf('section-p6-core.js') &&
+    indexHtml.indexOf('advice-validate230.js') < indexHtml.indexOf('section-p6-core2.js') &&
+      indexHtml.indexOf('section-p6-core2.js') < indexHtml.indexOf('section-p6-core.js') &&
       indexHtml.indexOf('section-p6-core.js') < indexHtml.indexOf('section-p6.js') &&
       indexHtml.indexOf('section-p6.js') < indexHtml.indexOf('section-p6-ui.js'),
     'advice → core → родитель → UI, прежний порядок загрузки',
@@ -253,11 +254,16 @@ test('распил 2.3.0: section-p6-core ≤600, регистрация, реэ
   assert.ok(pkg.build.files.includes('renderer/**/*'), 'core покрыт renderer-glob build.files');
   const ordering = fs.readFileSync(path.join(root, 'asar-ordering.txt'), 'utf8').split('\n');
   assert.ok(
-    ordering.indexOf('renderer/section-p6-core.js') < ordering.indexOf('renderer/section-p6.js'),
+    ordering.indexOf('renderer/section-p6-core2.js') <
+      ordering.indexOf('renderer/section-p6-core.js') &&
+      ordering.indexOf('renderer/section-p6-core.js') < ordering.indexOf('renderer/section-p6.js'),
   );
   const startup = fs.readFileSync(path.join(root, 'startup230.js'), 'utf8');
   assert.ok(
-    startup.indexOf("'renderer/section-p6-core.js'") < startup.indexOf("'renderer/section-p6.js'"),
+    startup.indexOf("'renderer/section-p6-core2.js'") <
+      startup.indexOf("'renderer/section-p6-core.js'") &&
+      startup.indexOf("'renderer/section-p6-core.js'") <
+        startup.indexOf("'renderer/section-p6.js'"),
   );
   const catchBaseline = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'catch-ratchet-baseline.json'), 'utf8'),
@@ -267,9 +273,18 @@ test('распил 2.3.0: section-p6-core ≤600, регистрация, реэ
     empty: 0,
     promiseEmpty: 0,
   });
+  assert.deepEqual(catchBaseline.files['renderer/section-p6-core2.js'], {
+    commentOnly: 0,
+    empty: 0,
+    promiseEmpty: 0,
+  });
   const ratchet = JSON.parse(
     fs.readFileSync(path.join(__dirname, 'ratchet-baseline.json'), 'utf8'),
   );
+  // П23P6S232: ядро распилено под 600 — поблажка и byteCap сняты поименно.
+  assert.ok(!('section-p6-core.js' in ratchet.grandfatheredRenderer), 'core без grandfathered');
+  assert.ok(!('renderer/section-p6-core.js' in ratchet.byteCaps), 'core без byteCap');
+  assert.ok(!('section-p6-core2.js' in ratchet.grandfatheredRenderer), 'core2 без grandfathered');
   assert.ok(
     !('section-p6.js' in ratchet.grandfatheredRenderer) ||
       ratchet.grandfatheredRenderer['section-p6.js'] > 600,
@@ -280,9 +295,17 @@ test('распил 2.3.0: section-p6-core ≤600, регистрация, реэ
   const ctx = { console };
   ctx.self = ctx;
   vm.createContext(ctx);
-  for (const f of ['advice-validate230.js', 'section-p6-core.js', 'section-p6.js'])
+  for (const f of [
+    'advice-validate230.js',
+    'section-p6-core2.js',
+    'section-p6-core.js',
+    'section-p6.js',
+  ])
     vm.runInContext(fs.readFileSync(path.join(root, 'renderer', f), 'utf8'), ctx);
+  assert.equal(typeof ctx.SectionP6Core2, 'function');
   assert.equal(typeof ctx.SectionP6.compareModel, 'function');
+  assert.equal(ctx.SectionP6.calendarModel, ctx.SectionP6Core.calendarModel);
+  assert.equal(ctx.SectionP6.recapModel, ctx.SectionP6Core.recapModel);
   assert.equal(ctx.SectionP6.compareModel, ctx.SectionP6Core.compareModel);
   assert.equal(ctx.SectionP6.WEEKDAYS_RU, ctx.SectionP6Core.WEEKDAYS_RU);
   assert.equal(ctx.SectionP6.fmtPct(61.95), '61,95%');

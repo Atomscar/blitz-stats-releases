@@ -64,6 +64,7 @@ section-a4-core4.js
 section-a4-core5.js
 section-a4.js
 section-a12-main.js
+renderer/section-p6-core2.js
 renderer/section-p6-core.js
 renderer/section-p6.js
 renderer/section-p6-ui.js

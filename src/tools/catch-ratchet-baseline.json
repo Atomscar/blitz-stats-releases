@@ -866,6 +866,11 @@
       "empty": 0,
       "promiseEmpty": 0
     },
+    "renderer/section-p6-core2.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
     "renderer/section-p6-ui.js": {
       "commentOnly": 0,
       "empty": 0,
