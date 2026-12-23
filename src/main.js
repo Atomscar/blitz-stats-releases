@@ -2379,7 +2379,8 @@ function diagMonitor() {
           if (r.status === 429 || r.status === 402 || r.status === 403) noteGatewayRetry(body); // DH1719-LR03: пауза шлюза и на лимит/отказ, как длинный разбор
           if (r.status === 200 && body && !body.advice && body.reason) gatewayAdviceNullNote(body); /* DH2206D16-ZJM01 */
           if (r.status !== 200 || !body || !body.advice) throw new Error('gateway-unavailable');
-          const parsed = SelfCheck.parseExplanation(body.advice, diagScrub);
+          if ((diagRuntime.ownerGen || 0) !== explainGen234) throw new Error('owner-changed'); // П23DG234 объяснение прежнего владельца не применяется
+      const parsed = SelfCheck.parseExplanation(body.advice, diagScrub);
           if (!parsed.ok) throw new Error('gateway-bad-schema:' + parsed.reason);
           return { provider: String(body.provider || 'ai-gateway').slice(0, 60), explanation: parsed.explanation };
         } finally { aiInFlight = false; }
@@ -2552,6 +2553,7 @@ async function explainDiagnostics() {
     return { ok: false, reason: 'busy', message: 'Объяснение уже готовится.' };
   }
   diagRuntime.explainInFlight = true;
+  const explainGen234 = diagRuntime.ownerGen || 0; // П23DG234
   let aiLockAcquired = false;
   try {
     if (!diagRuntime.lastRun) await runDiagnosticsNow('explain');
@@ -2775,6 +2777,8 @@ function diagAccountChanged() {
   try {
     if (typeof aiExact !== 'undefined' && aiExact && aiExact.clear) aiExact.clear(); // П23AI234 кэш советов прежнего аккаунта гаснет при смене/выходе/очистке
     if (diagRuntime.healthLastRunById) delete diagRuntime.healthLastRunById.snapshots;
+    diagRuntime.ownerGen = (diagRuntime.ownerGen || 0) + 1; // П23DG234 поколение владельца
+    diagRuntime.lastRun = null; diagRuntime.lastExplanation = null;
     diagRuntime.lastRunAtMs = 0;
     scheduleDiagRerun();
   } catch (e) {
@@ -2873,8 +2877,10 @@ async function runDiagnosticsInner(reason) {
   const diagMinMs = Math.max(DIAG_INTERVAL_MS, Diagnostics.HealthChecks.networkBackoffMs(diagRuntime.networkFailStreak));
   if (!Pr228.diagShouldRun(reason, diagRuntime.lastRunAtMs || 0, Date.now(), diagMinMs)) return diagRuntime.lastRun;
   diagRuntime.runInFlight = true;
+  const ownerGen234 = diagRuntime.ownerGen || 0; // П23DG234
   try {
     try { const rp = await session.defaultSession.resolveProxy('https://raw.githubusercontent.com/'); const up = await session.fromPartition('electron-updater').resolveProxy('https://raw.githubusercontent.com/'); const kind = (v) => (/^(PROXY|HTTPS|SOCKS)/i.test(String(v)) ? 'proxy' : /^DIRECT/i.test(String(v)) ? 'direct' : 'other'); diagRuntime.proxyProbe = { renderer: { ok: true }, main: { ok: !!(electronNet?.fetch) }, updater: { ok: kind(up) === kind(rp) }, decision: kind(rp) }; } catch (e) { noteSwallowedError(e); diagRuntime.proxyProbe = { renderer: { ok: false }, main: { ok: false }, updater: { ok: false }, decision: 'error' }; } const result = await Diagnostics.runDiagnostics(diagDeps(reason)); // MAXC5/A15: пробы resolveProxy defaultSession и partition 'electron-updater' без запроса в сеть, хост прокси в отчёт не попадает, расхождение решений = updater красный
+    if ((diagRuntime.ownerGen || 0) !== ownerGen234) { scheduleDiagRerun(); return diagRuntime.lastRun; } // П23DG234 прогон прежнего владельца отброшен
     diagRuntime.lastRun = result; diagRuntime.lastRunAtMs = Date.now();
     // Пакет 1: расписание/backoff/дедуп по факту прогона. Reused проверки lastRun не двигают; streak растёт на сетевом fail и сбрасывается, когда приёмник снова ok.
     try {
