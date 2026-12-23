@@ -98,7 +98,16 @@ function walkRelFiles(rootDir) {
 // fixture с тем же размером/временем не отдаёт устаревшие спецификаторы.
 const specCache = new Map();
 function maskedFile(filePath) {
-  const raw = fs.readFileSync(filePath, 'utf8');
+  let raw;
+  try {
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (e) {
+    // П23MUT232: временный мутант параллельного теста исчез между
+    // перечислением и чтением — не дефект упаковки.
+    if (e && e.code === 'ENOENT' && path.basename(filePath).startsWith('.mutant-'))
+      return { specs: [], joinLits: [], loadTargets: [] };
+    throw e;
+  }
   const hash = crypto.createHash('sha256').update(raw).digest('hex');
   let hit = specCache.get(hash);
   if (!hit) {
