@@ -241,10 +241,10 @@ function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {
   if (!new RegExp('^path:\\s*' + stableAsset.replace(/\./g, '\\.') + '\\s*$', 'm').test(text)) {
     throw new Error('в latest.yml path не равен ' + stableAsset);
   }
-  // LH18: nowIso — строгий ISO, инъекция строк в YAML запрещена.
+  // LH18+П23BD234: nowIso — строгий ISO, дробь 1-3 знака как у подписи.
   if (
     nowIso != null &&
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$ // П23BD234 дробь как у подписи/.test(nowIso)
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(nowIso)
   ) {
     throw new Error('releaseDate должен быть ISO-датой, получено: ' + nowIso);
   }
