@@ -1,32 +1,13 @@
-// Blitz Stats — отпечаток компьютера (HWID) для привязки лицензии. Версия схемы: hwid-v1. Только main-процесс Electron / Node. НЕ вызывать из renderer.  Что собирается (только это, ничего больше): board — серийный номер материнской платы  (systeminformation: baseboard().serial)
-//   disk  — наименьший серийник фиксированных дисков (diskLayout()[*].serialNum); diskAlt — хэши всех фиксированных дисков при >1 (match по пересечению) uuid  — SMBIOS UUID                       (systeminformation: system().uuid)
-// Что НЕ собирается никогда: MAC-адрес, hostname, имя пользователя, MachineGuid как самостоятельный компонент (см. ниже), серийники CPU/RAM, IP.
-// За пределы машины уходит ТОЛЬКО SHA-256-хэш каждого компонента и общий хэш.
-// Сырые серийные номера не покидают машину: они хэшируются сразу после чтения,
-// в память/лог/ошибки не попадают (см. тесты: test-no-raw-serial-leak).
 //
 // Порог совпадения: 2 из 3 компонентов. Замена одного компонента (диск, плата
-// или UUID после перепрошивки BIOS) НЕ ломает активацию; замена двух —
-// требуется перепривязка (сброс через поддержку/портал).
 //
-// MachineGuid (реестр Windows, node-machine-id): меняется при переустановке
-// Windows, поэтому как самостоятельный компонент НЕ годится. Используется
-// только как fallback-компонент `fallback`, когда systeminformation отдала
-// меньше двух компонентов (например, серийники пустые на дешёвых платах):
-// тогда отпечаток помечается weak:true, а совпадение в деградированном режиме
-// требует равенства всех доступных компонентов.
 //
-// Зависимости (НЕ устанавливаются здесь, только подготовка):
-//   npm install systeminformation node-machine-id
-//   systeminformation — MIT, 0 зависимостей. node-machine-id — MIT.
-// В тестах обе зависимости подменяются моками — реальное железо не нужно.
 
 const crypto = require('node:crypto');
 
 const SCHEMA_VERSION = 'hwid-v1';
 const MATCH_THRESHOLD = 2;
 
-// Значения-заглушки, которые производители пишут вместо серийника. Такой «серийник» — не серийник: компонент считается отсутствующим.
 const PLACEHOLDERS = new Set([
   '',
   'none',
@@ -122,7 +103,6 @@ function normalizeComponent(raw) {
   if (!v || v.length < 4) return null;
   if (PLACEHOLDERS.has(v) || PLACEHOLDERS.has(v.toLowerCase())) return null;
   // ПAN1-230: заглушки прячутся за разделителями и хвостами: '0000-0000-…', 'FFFF-…-FFF1', 'N.A.', 'None.', 'Unknown1', 'TO-BE-FILLED-BY-OEM' — проверяем форму без пунктуации.
-  // CS39-230: кириллические серийники не схлопываются до одних цифр.
   const bare = v.replace(/[^\p{L}\p{N}]/gu, '');
   if (bare.length < 4) return null;
   if (
@@ -131,15 +111,12 @@ function normalizeComponent(raw) {
   )
     return null;
   if (RU_PLACEHOLDER_RE230.test(bare)) return null; /* ПDH2346D16-ZKR01 */ // DH0814D16-ZD02 русская заглушка BIOS
-  // IV09: повторяющийся паттерн ABCABCABC.
   for (let pat = 2; pat <= bare.length / 2; pat++) {
     if (bare.length % pat === 0 && bare === bare.slice(0, pat).repeat(bare.length / pat))
       return null;
   }
-  // EU02-230: placeholdery VM/klonow TEST/SAMPLE/DEADBEEF + sekwencja hex.
   if (VM_PLACEHOLDER_RE230.test(bare) /* ПDH2346D16-ZKR01 серийники ВМ — не уникальное железо */)
     return null;
-  // GC06-230: SERIAL123456/QWERTY123456/XXXX1234 — заглушки, не серийники.
   if (KEYBOARD_PLACEHOLDER_RE230.test(bare)) return null; /* ПDH2346D16-ZKR01 */ // IV09 QWERTYUI
   if (/^([A-Z])\1{3,}\d{1,6}$/.test(bare) && bare.length <= 12) return null;
   if (/^[0-9A-F]{8,}$/.test(bare)) {
@@ -153,8 +130,6 @@ function normalizeComponent(raw) {
     }
     if (asc || desc) return null;
   }
-  // Все-нули/все-F/один повторяющийся символ и числовые последовательности
-  // ('00000000000000000000', 'FFFFFFFFFFFFFFFF', '123456789') — заглушки.
   if (/^(.)\1+$/.test(bare)) return null;
   /* DH2206D16-ZJL07 блочные заглушки: все серии одного символа длиной
      >=3 и серий <=4 ('11112222', 'FFFFFFFF00000000'), пары-лесенка
@@ -177,21 +152,18 @@ function normalizeComponent(raw) {
       return null;
   }
   // ПХВИД230 placeholder-класс: 00000001, FFFFFFF1, AAAAAB и т.п. —
-  // почти один повторяющийся символ с хвостом, не серийник.
   if (/^(.)\1{3,}.?$/.test(bare)) return null;
   if (/^0+[0-9A-F]$/.test(bare)) return null;
   if (/^\d{4,}$/.test(bare)) {
     let asc = true;
     let desc = true;
     for (let i = 1; i < bare.length; i += 1) {
-      // Циклическая последовательность: '1234567890' — та же заглушка.
       if (+bare[i] !== (+bare[i - 1] + 1) % 10) asc = false;
       if (+bare[i] !== (+bare[i - 1] + 9) % 10) desc = false;
     }
     if (asc || desc) return null;
   }
   // ПBR1-230: каноническая форма без разделителей/скобок: 'ABC-1234XY'
-  // и 'ABC1234XY', UUID в {} и без — один компонент после перепрошивки.
   // DH0106D17-ZLN59: ведущие нули числового серийника склеиваются.
   return /^\d+$/.test(bare) ? bare.replace(/^0+(?=\d)/, '') : bare;
 }
@@ -221,16 +193,19 @@ function placeholderCandidates230() {
   if (placeholderCandidatesCache230) return placeholderCandidatesCache230;
   const out = new Set(PLACEHOLDER_BARE230);
   // DH0106D17-ZLN21: канон покрывает UNKNOWN500/TESTAB/блочные формы,
-  // а не только хвосты до 499.
   const barePrefixes = [...PLACEHOLDER_BARE230, ...PLACEHOLDER_PREFIXES230.ru];
   for (const p of barePrefixes) {
-    for (let i = 0; i <= 999; i += 1) out.add(p + i);
-    for (let c = 65; c <= 90; c += 1) out.add(p + String.fromCharCode(c));
+    for (let i = 0; i <= 9999; i += 1) out.add(p + i); /* П23FP234 хвост любого порядка до 9999 */
+    for (let c = 65; c <= 90; c += 1) {
+      out.add(p + String.fromCharCode(c));
+      for (let d = 65; d <= 90; d += 1)
+        out.add(p + String.fromCharCode(c) + String.fromCharCode(d)); /* П23FP234 двухбуквенный хвост */
+    }
   }
   const vmPrefixes = [...PLACEHOLDER_PREFIXES230.vm, ...PLACEHOLDER_PREFIXES230.keyboard];
   for (const p of vmPrefixes) {
     out.add(p);
-    for (let i = 0; i <= 199; i += 1) out.add(p + i);
+    for (let i = 0; i <= 999; i += 1) out.add(p + i); /* П23FP234 TEST500 и круглые */
     for (const t of ['123', '1234', '12345', '123456', '2024', '2025', '2026', '999', '9999'])
       out.add(p + t);
     for (let a = 65; a <= 90; a += 1) {
@@ -241,7 +216,6 @@ function placeholderCandidates230() {
   }
   for (const ch of '0123456789ABCDEF')
     for (const len of [4, 8, 12, 16, 20, 24, 32]) out.add(ch.repeat(len));
-  // Блочные заглушки 111122223333: равные серии последовательных символов.
   for (const alphabet of ['0123456789', '0123456789ABCDEF']) {
     for (let start = 0; start < alphabet.length; start += 1) {
       for (const step of [1, -1]) {
@@ -263,6 +237,62 @@ function placeholderCandidates230() {
       }
     }
   }
+  // П23FP234 (QC 00:39) согласие канона с нормализацией по правилам:
+  for (const p of PLACEHOLDER_PREFIXES230.keyboard)
+    for (let a = 65; a <= 90; a += 1)
+      for (let b = 65; b <= 90; b += 1)
+        for (let d = 0; d <= 9; d += 1)
+          out.add(p + String.fromCharCode(a) + String.fromCharCode(b) + d);
+  for (let a = 65; a <= 90; a += 1)
+    for (let b = 65; b <= 90; b += 1) {
+      out.add((String.fromCharCode(a) + String.fromCharCode(b)).repeat(4));
+      for (let c = 65; c <= 90; c += 1)
+        out.add((String.fromCharCode(a) + String.fromCharCode(b) + String.fromCharCode(c)).repeat(3));
+    }
+  for (const alphabet of ['0123456789ABCDEF', '0123456789']) {
+    const mod = alphabet.length;
+    for (let start = 0; start < mod; start += 1)
+      for (const step of [1, -1])
+        for (let len = 8; len <= 20; len += 1) {
+          let v = '';
+          for (let i = 0; i < len; i += 1) v += alphabet[(start + step * i + mod * len) % mod];
+          out.add(v);
+        }
+  }
+  for (const alphabet of ['ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789ABCDEF']) {
+    for (let start = 0; start < alphabet.length; start += 1)
+      for (const step of [1, -1, 2, -2])
+        for (let run = 3; run <= 6; run += 1)
+          for (let runs = 2; runs <= 5; runs += 1) {
+            let v = '';
+            let ok = true;
+            for (let r = 0; r < runs; r += 1) {
+              const idx = start + step * r;
+              if (idx < 0 || idx >= alphabet.length) { ok = false; break; }
+              v += alphabet[idx].repeat(run);
+            }
+            if (ok) out.add(v);
+          }
+  }
+  for (const ch of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    for (let run = 4; run <= 8; run += 1)
+      for (const tail of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+        if (tail !== ch) out.add(ch.repeat(run) + tail);
+  for (let c = 65; c <= 90; c += 1)
+    for (let run = 4; run <= 6; run += 1)
+      for (let i = 0; i <= 999; i += 1) out.add(String.fromCharCode(c).repeat(run) + i);
+  for (let zeros = 4; zeros <= 12; zeros += 1)
+    for (const tail of '0123456789ABCDEF') out.add('0'.repeat(zeros) + tail);
+  for (let start = 0; start < 16; start += 1)
+    for (const step of [1, -1])
+      for (let pairs = 4; pairs <= 8; pairs += 1) {
+        let v = '';
+        for (let i = 0; i < pairs; i += 1) {
+          const ch = '0123456789ABCDEF'[(start + step * i + 16 * pairs) % 16];
+          v += ch + ch;
+        }
+        out.add(v);
+      }
   out.add('00000000000000000000000000000000');
   out.add('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF');
   out.add('03000200040005000006000700080009');
@@ -289,7 +319,6 @@ function isPlaceholderHash230(name, hash) {
   return set.has(hash.toLowerCase());
 }
 // DH0106D17-ZLN58: канон греется по одному имени за тик после загрузки,
-// первый синхронный вызов в main обычно уже по готовому кэшу.
 if (typeof setImmediate === 'function') {
   const warmNames230 = ['board', 'disk', 'uuid', 'fallback'];
   const warmNext230 = () => {
@@ -306,9 +335,6 @@ if (typeof setImmediate === 'function') {
   setImmediate(warmNext230);
 }
 // DH1804D16-ZGE01: число настоящих ядерных компонентов одним каноном для
-// всех потребителей (лицензия, триал, бюджет, токены): хэш заглушки не
-// ядро, один хэш в двух слотах — одно ядро, диск (primary+diskAlt)
-// добавляет ядро только хэшем, ещё не посчитанным в board/uuid.
 function realCoreCount230(c) {
   if (!c || typeof c !== 'object') return 0;
   const core = new Set();
@@ -321,15 +347,12 @@ function realCoreCount230(c) {
   return core.size + ([...disks].some((h) => !core.has(h)) ? 1 : 0);
 }
 function hashComponent(name, value) {
-  // Доменное разделение: хэш платы нельзя переиспользовать как хэш диска.
   // DH0106D17-ZLN58: one-shot crypto.hash — канон заглушек не блокирует
-  // main сотнями мс на первом вызове.
   const data = `${SCHEMA_VERSION}:${name}:${value}`;
   if (typeof crypto.hash === 'function') return crypto.hash('sha256', data, 'hex');
   return crypto.createHash('sha256').update(data, 'utf8').digest('hex');
 }
 
-// JY06-230: бросающий геттер поля — отсутствующее значение, не throw.
 function safeFpField(o, k) {
   try {
     return o && typeof o === 'object' ? o[k] : undefined;
@@ -349,23 +372,16 @@ function combinedHash(componentHashes) {
     .digest('hex');
 }
 
-// Выбор диска: НЕсъёмные физические диски, съёмные (USB) игнорируются полностью. Какой из фиксированных дисков «системный», diskLayout не говорит (нет признака загрузки), поэтому
 // компонент — стабильный якорь железа, а не претензия на системный диск. ПAN3-230: primary — первый фиксированный диск в порядке перечисления ОС, без приоритета типа/серийника:
-// добавление ещё одного диска (любого типа и серийника) primary не меняет, пока порядок перечисления прежних дисков стабилен. Если порядок сменится — это закрывает diskAlt ниже: хэши
-// ВСЕХ фиксированных дисков, match засчитывает пересечение множеств (см. matchFingerprints). Заодно diskAlt — совместимость со старыми отпечатками: сохранённый primary по старому
-// правилу (max-serial) входит в текущий diskAlt, пока сам диск на месте.
 const DISK_ALT_CAP = 8;
 function fixedDiskSerialsOrdered(diskLayout) {
   if (!Array.isArray(diskLayout) || diskLayout.length === 0) return [];
   // ПAN1-230: тип диска регистронезависим ('nvme'), SATA/ATA — тоже
-  // фиксированный диск, а не «неизвестный тип» мимо выбора.
   const typeOf = (d) =>
     String(d?.type || '')
       .trim()
       .toUpperCase(); // ПBR1-230: ' SSD '
   const serials = new Set();
-  // JY08-230: индексный обход: бросающий геттер элемента не теряет
-  // остальные диски (for-of бросал вне внутреннего try).
   let diskLen = 0;
   try {
     diskLen = Math.min(diskLayout.length >>> 0, 1024);
@@ -381,8 +397,6 @@ function fixedDiskSerialsOrdered(diskLayout) {
       continue;
     }
     try {
-      // IV08: один битый диск не убивает остальные
-      // EU03-230: SCSI/eMMC/SAS to dyski stale.
       if (
         !d ||
         !(
@@ -401,10 +415,7 @@ function fixedDiskSerialsOrdered(diskLayout) {
         d.removable === 1 ||
         (typeof d.removable === 'string' &&
           ['true', '1', 'yes'].includes(d.removable.trim().toLowerCase()));
-      // CS40-230: Thunderbolt — внешний диск, не фиксированный.
-      // EU03-230: FireWire/IEEE1394 — dysk zewnetrzny jak USB/Thunderbolt.
       // DH0106D17-ZLN54: allowlist интерфейсов — UAS/PCIe-корпус/пустой
-      // interfaceType не засчитываются фиксированным диском.
       const ifaceAllowed =
         ['SATA', 'ATA', 'SAS', 'SCSI', 'EMMC', 'IDE', 'NVME'].includes(iface) ||
         (iface === 'PCIE' && typeOf(d) === 'NVME') ||
@@ -423,7 +434,6 @@ function fixedDiskSerials(diskLayout) {
 }
 function pickSystemDisk(diskLayout) {
   // DH0106D17-ZLN24: primary каноничен (наименьший серийник) — порядок
-  // перечисления ОС не меняет отпечаток; diskAlt закрывает замену диска.
   const serials = fixedDiskSerials(diskLayout);
   return serials.length ? serials[0] : null;
 }
@@ -446,7 +456,6 @@ function pickSystemDisk(diskLayout) {
  */
 async function getFingerprint(depsArg) {
   // ПAN1-230: getFingerprint(null) — weak-отпечаток, а не TypeError:
-  // явный null/мусор изолирует от реального железа, как {} с пустыми deps.
   const deps =
     depsArg === undefined
       ? {}
@@ -454,7 +463,6 @@ async function getFingerprint(depsArg) {
         ? depsArg
         : { si: null, machineIdSync: null };
   // ПЛИЦ: явно переданный deps (даже null) изолирует тесты от реального железа.
-  // IV08-230: бросающий getter deps — weak, не throw.
   const depGet = (k) => {
     try {
       return k in deps ? deps[k] : null;
@@ -488,7 +496,6 @@ async function getFingerprint(depsArg) {
   if (si) {
     try {
       // ПЛИЦ: синхронный throw/не-promise одного метода не убивает остальные;
-      // таймаут 10 с — зависший WMI не держит pending навсегда.
       const call = (fn) => {
         let timer = null;
         return Promise.race([
@@ -505,7 +512,6 @@ async function getFingerprint(depsArg) {
         call(() => si.system()),
         call(() => si.diskLayout()),
       ]);
-      // GC07-230: бросающий getter одного компонента не теряет остальные.
       const safeField = (obj, key) => {
         try {
           return obj ? obj[key] : null;
@@ -530,18 +536,12 @@ async function getFingerprint(depsArg) {
       if (board) components.board = hashComponent('board', board);
       if (diskSerials.length) {
         // П25BZ-OE07: primary — первый фиксированный диск порядка ОС
-        // (pickSystemDisk), не наименьший серийник: добавление диска с
-        // меньшим серийником основной компонент не меняет.
         components.disk = hashComponent('disk', diskSerials[0]); /* DH0106D17-ZLN24 */
         // ПРЕЗ-230: хэши всех фиксированных дисков (только при >1:
         // у однодисковых ПК форма компонентов прежняя). Сервер лишнее
-        // поле игнорирует (cleanComponents), локальный match — нет.
         if (diskSerials.length > 1) {
           // ПBR1-230: при >8 дисках в cap обязаны войти primary (min) и
-          // legacy primary (max-serial старого правила), иначе живой
-          // диск не пересекается с сохранённой привязкой.
           // П25BZ-OE07: в cap обязаны войти primary порядка ОС и оба
-          // legacy-якоря (min/max серийника), иначе живой диск не пересекается.
           const picked = [];
           for (const s of [
             diskSerialsOrdered[0],
@@ -557,18 +557,15 @@ async function getFingerprint(depsArg) {
       if (uuid) components.uuid = hashComponent('uuid', uuid);
       source = 'systeminformation';
     } catch {
-      // systeminformation упал целиком — идём в fallback, не роняем приложение.
       source = 'unavailable';
     }
   }
 
   const availableCore = ['board', 'disk', 'uuid'].filter((n) => components[n]).length;
 
-  // Fallback: только если основных компонентов меньше двух.
   if (availableCore < 2 && typeof machineIdSync === 'function') {
     try {
       // DH0106D17-ZLN59: асинхронный machineId — с таймаутом 3 с;
-      // синхронный вызов прервать нельзя, он только измеряется.
       let raw = machineIdSync();
       if (raw && typeof raw.then === 'function') {
         raw = await Promise.race([
@@ -583,16 +580,12 @@ async function getFingerprint(depsArg) {
         else source = 'partial';
       }
     } catch (e) {
-      // fallback тоже недоступен — отпечаток останется weak, приложение живёт.
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
     }
   }
 
-  // diskAlt — не отдельный компонент, в available/weak не считается.
   const available = ['board', 'disk', 'uuid', 'fallback'].filter((n) => components[n]).length;
-  // JY10-230: si ответил пустотой — источник недоступен, не «systeminformation».
   if (available === 0) source = 'unavailable';
-  // DQ-F11-230: fallback не поднимает отпечаток из weak: 1 ядро +
   // fallback — weak (контракт шапки), активация по нему запрещена,
   // иначе здоровый 3-ядерный отпечаток потом не пройдёт match.
   const weak = availableCore < 2;
