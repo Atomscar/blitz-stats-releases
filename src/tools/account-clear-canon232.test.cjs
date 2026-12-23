@@ -417,10 +417,10 @@ test('П23DP232 обратный паритет: разделы слияния �
     assert.ok(m, 'список не найден: ' + name);
     return [...m[1].matchAll(/'([A-Za-z0-9_]+)'/g)].map((x) => x[1]);
   };
-  // Намеренные исключения поименно: недавние ники — история выбора,
+  // Намеренные исключения поименно: recentNicknames — настройки,
   // карты ключуются парой «аккаунт и регион» и переживают смену.
+  // П23RN234: recentNicks теперь в каноне и гаснет всеми путями.
   const EXCEPTIONS = [
-    'recentNicks',
     'recentNicknames',
     'snapshotsByAccount',
     'userSectionsByAccount', // П23USL232 лёгкие разделы вне предела снимков, ключ — пара ID+регион
@@ -523,7 +523,6 @@ test('П23DP232 обратный паритет: разделы слияния �
       'userSectionsByAccount', // П23USL232 как exe
       'historySectionsByAccount', // П23HS232 как exe
       'careerFloorByAccount',
-      'recentNicks',
       'recentNicknames',
     ],
     'web слияние: раздел вне канона без причины',
