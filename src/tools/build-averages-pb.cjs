@@ -99,7 +99,9 @@ const parts = ids.map((id) => {
   const entry = Buffer.concat([tag(1, 0), varint(Number(id)), bytes(2, Buffer.concat(valParts))]);
   return bytes(1, entry);
 });
-const timeSec = Math.floor(new Date(doc.time).getTime() / 1000);
+// П23WN234 (QC 18:24): в pb едет дата ИСТОЧНИКА (sourceTime), не
+// дата сборки комплекта — подпись эталонов не врёт о свежести.
+const timeSec = Math.floor(new Date(doc.sourceTime || doc.time).getTime() / 1000);
 if (!Number.isFinite(timeSec) || timeSec <= 0) throw new Error('averages: плохое time ' + doc.time);
 if (timeSec > Math.floor(Date.now() / 1000) + 3600)
   throw new Error('averages: time из будущего ' + doc.time);
