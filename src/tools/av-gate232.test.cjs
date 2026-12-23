@@ -1008,3 +1008,106 @@ test('16:49 CET: канонические примеры, версия/вари�
   assert.match(seeded.problems.join(' '), /пара-счётчик/);
   assert.equal(buildEvidence({ ...input, portableId: MS_PORTABLE_ID }, now).ok, true);
 });
+
+// Контроль качества 23 Dec 2026 05:38 CET (P3): хэши доказательства
+// в верхнем регистре ложно краснили ручной путь восемью проблемами,
+// аргумент канала в верхнем регистре — тремя, хотя байты те же.
+// Регистр записи хэша не файл: все сравнения инструмента поименно
+// нормализуют регистр, вердикт в любом регистре равен нижнему.
+test('05:38 CET: регистр хэшей гейта не меняет вердикт поименно на всех путях', () => {
+  const { buildEvidence, parseHashList } = require('./av-gate232.cjs');
+  const upper = (h) => h.toUpperCase();
+  const upperHashes = {
+    setup: upper(HASHES.setup),
+    portable: upper(HASHES.portable),
+    repair: upper(HASHES.repair),
+  };
+  // Проба контроля: всё доказательство в верхнем регистре.
+  const evUpper = evidence();
+  for (const name of ['setup', 'portable', 'repair']) {
+    evUpper.files[name].sha256 = upper(evUpper.files[name].sha256);
+    evUpper.files[name].virustotal.sha256 = upper(evUpper.files[name].virustotal.sha256);
+    if (evUpper.files[name].microsoft) {
+      evUpper.files[name].microsoft.sha256 = upper(evUpper.files[name].microsoft.sha256);
+    }
+  }
+  const vUpper = channelVerdict(evUpper, '2.3.2', HASHES);
+  assert.equal(vUpper.ok, true, vUpper.problems.join('; '));
+  // Обратная проба: аргументы канала в верхнем регистре.
+  const vArgs = channelVerdict(evidence(), '2.3.2', upperHashes);
+  assert.equal(vArgs.ok, true, vArgs.problems.join('; '));
+  // Смешанный регистр по одному полю поименно.
+  for (const mutate of [
+    (ev) => {
+      ev.files.setup.sha256 = upper(ev.files.setup.sha256);
+    },
+    (ev) => {
+      ev.files.portable.microsoft.sha256 = upper(ev.files.portable.microsoft.sha256);
+    },
+    (ev) => {
+      ev.files.repair.virustotal.sha256 = upper(ev.files.repair.virustotal.sha256);
+    },
+  ]) {
+    const ev = evidence();
+    mutate(ev);
+    assert.equal(channelVerdict(ev, '2.3.2', HASHES).ok, true);
+  }
+  // Сборка evidence: входные хэши и ответы VirusTotal в верхнем
+  // регистре собираются, в evidence хэши канонически нижние.
+  const now = Math.floor(Date.now() / 1000);
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = upper(hash);
+    p.data.attributes.sha256 = upper(hash);
+    return p;
+  };
+  const built = buildEvidence(
+    {
+      version: '2.3.2',
+      hashes: upperHashes,
+      vtPayloads: {
+        setup: payload(HASHES.setup),
+        portable: payload(HASHES.portable),
+        repair: payload(HASHES.repair),
+      },
+      defender: { verdict: 'clean' },
+      setupId: MS_SETUP_ID,
+      portableId: MS_PORTABLE_ID,
+      setupResult: 'clean',
+      portableResult: 'clean',
+    },
+    now,
+  );
+  assert.equal(built.ok, true, built.problems.join('; '));
+  for (const name of ['setup', 'portable', 'repair']) {
+    assert.equal(built.evidence.files[name].sha256, HASHES[name]);
+    assert.equal(built.evidence.files[name].virustotal.sha256, HASHES[name]);
+  }
+  assert.equal(built.evidence.files.setup.microsoft.sha256, HASHES.setup);
+  assert.equal(built.evidence.files.portable.microsoft.sha256, HASHES.portable);
+  // Список хэшей уже нормализовал регистр — сторожим поименно.
+  const parsed = parseHashList(
+    [
+      upper(HASHES.setup) + '  BlitzStats-Setup-2.3.2.exe',
+      upper(HASHES.portable) + '  BlitzStats-Portable-2.3.2.exe',
+      upper(HASHES.repair) + '  BlitzStats-Repair-2.3.2.zip',
+    ].join('\n'),
+    '2.3.2',
+  );
+  assert.equal(parsed.ok, true, parsed.problems.join('; '));
+  assert.deepEqual(parsed.hashes, HASHES);
+  // Чужой хэш в верхнем регистре по-прежнему красный поименно.
+  const alien = evidence();
+  alien.files.setup.sha256 = 'D'.repeat(64);
+  const alienV = channelVerdict(alien, '2.3.2', HASHES);
+  assert.equal(alienV.ok, false);
+  assert.match(alienV.problems.join(' '), /SHA-256 setup в evidence не совпадает/);
+  // Одинаковые хэши в разном регистре — по-прежнему одна пара байтов.
+  const sameV = channelVerdict(evidence(), '2.3.2', {
+    setup: HASHES.setup,
+    portable: upper(HASHES.setup),
+    repair: HASHES.repair,
+  });
+  assert.equal(sameV.ok, false);
+  assert.match(sameV.problems.join(' '), /SHA-256 файлов setup и portable одинаковые/);
+});

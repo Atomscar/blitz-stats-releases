@@ -71,6 +71,12 @@
 // последовательные значения и пары-счётчики красные поименно;
 // настоящий ID портала из дерева (Portable 2.3.2, версия 4,
 // вариант 9) остаётся зелёным.
+// Контроль качества 23 Dec 2026 05:38 CET (P3): хэши доказательства
+// в верхнем регистре ложно краснили ручной путь восемью проблемами,
+// аргумент канала в верхнем регистре — тремя, хотя байты те же.
+// Регистр записи хэша не файл: нормализация одним каноном на всех
+// сравнениях инструмента поименно — evidence, аргументы канала,
+// привязки Microsoft и VirusTotal, сборка evidence.
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -96,6 +102,14 @@ const VT_BLOCKING = ['malicious', 'suspicious', 'timeout', 'confirmed-timeout', 
 const VT_MIN_CLEAN_ENGINES = 40;
 const VT_MAX_AGE_SEC = 30 * 24 * 3600;
 const VT_CLOCK_SKEW_SEC = 300;
+
+// Канон записи SHA-256 (05:38 CET): регистр не значим, сравнение
+// только нормализованных значений.
+function normHash(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase();
+}
 
 function vtVerdict(payload, nowEpoch) {
   const problems = [];
@@ -380,7 +394,7 @@ function evidenceVtProblems(name, fileEvidence, expectedSha256, nowEpoch) {
   if (vt.verdict !== 'clean') {
     problems.push(`VirusTotal для ${name}: вердикт «${vt.verdict || 'нет'}», нужен clean`);
   }
-  if (!vt.sha256 || vt.sha256 !== expectedSha256) {
+  if (!normHash(vt.sha256) || normHash(vt.sha256) !== normHash(expectedSha256)) {
     problems.push(`VirusTotal для ${name}: вердикт не привязан к SHA-256 публикуемого файла`);
   }
   const payload = {
@@ -409,8 +423,8 @@ function distinctHashProblems(hashes) {
     ['portable', 'repair'],
   ];
   for (const [a, b] of pairs) {
-    const ha = String(hashes?.[a] || '').toLowerCase();
-    const hb = String(hashes?.[b] || '').toLowerCase();
+    const ha = normHash(hashes?.[a]);
+    const hb = normHash(hashes?.[b]);
     if (ha && hb && ha === hb) {
       problems.push(`SHA-256 файлов ${a} и ${b} одинаковые — нужны три разных файла поименно`);
     }
@@ -429,8 +443,8 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
     );
   }
   for (const name of ['setup', 'portable', 'repair']) {
-    const got = evidence.files?.[name]?.sha256;
-    if (!got || got !== hashes[name]) {
+    const got = normHash(evidence.files?.[name]?.sha256);
+    if (!got || got !== normHash(hashes[name])) {
       problems.push(`SHA-256 ${name} в evidence не совпадает с публикуемым файлом`);
     }
   }
@@ -443,8 +457,8 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
     ).problems,
   );
   for (const name of ['setup', 'portable']) {
-    const msSha = evidence.files?.[name]?.microsoft?.sha256;
-    if (!msSha || msSha !== hashes[name]) {
+    const msSha = normHash(evidence.files?.[name]?.microsoft?.sha256);
+    if (!msSha || msSha !== normHash(hashes[name])) {
       problems.push(`результат Microsoft для ${name} не привязан к SHA-256 публикуемого файла`);
     }
   }
@@ -485,8 +499,8 @@ function buildEvidence(input, nowEpoch) {
   const names = ['setup', 'portable', 'repair'];
   const files = {};
   for (const name of names) {
-    const hash = input?.hashes?.[name];
-    if (!/^[0-9a-f]{64}$/.test(String(hash || ''))) {
+    const hash = normHash(input?.hashes?.[name]);
+    if (!/^[0-9a-f]{64}$/.test(hash)) {
       problems.push(`сборка evidence: нет SHA-256 файла ${name}`);
       continue;
     }
@@ -498,7 +512,7 @@ function buildEvidence(input, nowEpoch) {
     const attrs = payload.data?.attributes || {};
     // 12:15 CET: собственный sha256 ответа обязателен, не условен —
     // без него вердикт привязан к файлу только именем vt-<hash>.json.
-    const payloadSha = String(attrs.sha256 || '').toLowerCase();
+    const payloadSha = normHash(attrs.sha256);
     if (!payloadSha) {
       problems.push(
         `сборка evidence: ответ VirusTotal для ${name} без собственного sha256 — вердикт не привязан к файлу`,
@@ -509,7 +523,7 @@ function buildEvidence(input, nowEpoch) {
       problems.push(`сборка evidence: ответ VirusTotal для ${name} про другой SHA-256`);
       continue;
     }
-    const payloadId = String(payload.data?.id || '').toLowerCase();
+    const payloadId = normHash(payload.data?.id);
     if (payloadId && payloadId !== hash) {
       problems.push(
         `сборка evidence: идентификатор объекта VirusTotal для ${name} про другой SHA-256`,
@@ -546,12 +560,12 @@ function buildEvidence(input, nowEpoch) {
   files.setup.microsoft = {
     submissionId: String(input.setupId).trim(),
     result: String(input.setupResult).trim().toLowerCase(),
-    sha256: input.hashes.setup,
+    sha256: normHash(input.hashes.setup),
   };
   files.portable.microsoft = {
     submissionId: String(input.portableId).trim(),
     result: String(input.portableResult).trim().toLowerCase(),
-    sha256: input.hashes.portable,
+    sha256: normHash(input.hashes.portable),
   };
   const evidence = { version: input.version, files, defender: input.defender };
   const check = channelVerdict(evidence, input.version, input.hashes, nowEpoch);
@@ -589,7 +603,7 @@ function parseHashList(text, version) {
       problems.push(`список хэшей: строка ${index + 1} не в формате «<sha256>  <имя файла>»`);
       return;
     }
-    const hash = match[1].toLowerCase();
+    const hash = normHash(match[1]);
     const file = match[2].trim().split(/[\\/]/).pop();
     const owner = expected.find(([, name]) => name === file);
     if (!owner) {
