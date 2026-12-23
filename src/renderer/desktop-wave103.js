@@ -1,7 +1,6 @@
 // biome-ignore-all format: уплотнённый модуль (лимит 600 строк/40КБ, ratchet С4); формат разворачивает сверх лимита, линт включён.
 // desktop-wave103.js — волна 103 (2.3.0): локальные ядра и HTML остатков ПВ1/ПП1/ПД1/ПИ1/ПО1/ПКОН2-4/DEL-H2/UP-H4/ПБА229B.
 // Всё своё, без внешних библиотек: честные эквиваленты three.js/Anime.js/Radix/Style Dictionary.
-// Цвета приложения не вводятся и не меняются, дельта винрейта — %. Невозможное — null/«—», мусор на входе не бросает.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.DesktopWave103 = factory();
@@ -216,7 +215,6 @@
     // П28KO28-KT02: серия/последние по хронологии at, когда метки у всех.
     const orderedRecent = recentRows.length > 1 && recentRows.every((e) => timeOfW(e.r) != null) ? [...recentRows].sort((a, b) => timeOfW(a.r) - timeOfW(b.r) || String(get(a.r, 'arenaId') ?? '').localeCompare(String(get(b.r, 'arenaId') ?? ''), 'ru', { numeric: true })) : recentRows;
     for (const e of orderedRecent) recent.push(e.mark);
-    // DH0206D17-ZLZ09: последний бой с неизвестным исходом текущую серию не доказывает — серия сбрасывается, как в exe stats230.
     const chronoListZLZ = list.length > 1 && list.every((r) => timeOfW(r) != null) ? [...list].sort((a, b) => timeOfW(a) - timeOfW(b)) : list;
     const lastUnknownZLZ = chronoListZLZ.length > 0 && !outcomeOf(chronoListZLZ[chronoListZLZ.length - 1]);
     const known = wins + losses + draws; // DH1349-HU01: ничьи в знаменателе, как карьера/карты
@@ -357,7 +355,7 @@
       membersTruncated: memberRowsAll.length > memberRows.length,
       // П23AP-DH04: пустой загруженный клан / нет статистики — не «не загружен».
       // biome-ignore format: уплотнено
-      note: (candidateRowsAll.length > 50 ? 'Кандидаты: показаны первые 50 из ' + int(candidateRowsAll.length) + ' по сортировке. ' : '') + (memberRows.length ? (memberRowsAll.length > 200 ? 'Показаны первые 200 из ' + int(memberRowsAll.length) + ' по сортировке. ' : '') + 'Состав и светофор — по загруженной статистике участников (сначала ≥50 боёв по винрейту); пороги: зелёный ≥5000 боёв и ≥55% (урон ≥1200, если известен), жёлтый ≥1000 и ≥50%.' : c && Array.isArray(get(c, 'members')) ? (c.members.length ? 'Состав клана загружен, но статистики участников пока нет — обновите клан ниже.' : 'Клан загружен, но пуст: участников нет, дашборду считать некого.') : 'Состав клана не загружен — загрузите клан ниже, дашборд посчитается локально без нового запроса.'),
+      note: (candidateRowsAll.length > 50 ? 'Кандидаты: показаны первые 50 из ' + int(candidateRowsAll.length) + ' по сортировке. ' : '') + (memberRows.length ? (memberRowsAll.length > 200 ? 'Показаны первые 200 из ' + int(memberRowsAll.length) + ' по сортировке. ' : '') + 'Состав и светофор — по загруженной статистике участников (сначала ≥50 боёв по винрейту); пороги: зелёный — ≥5000 боёв, ≥55% и известный средний урон ≥1200 (без данных об уроне — жёлтый), жёлтый ≥1000 и ≥50%. /* П23TL234 подпись называет урон обязательным критерием зелёного */' : c && Array.isArray(get(c, 'members')) ? (c.members.length ? 'Состав клана загружен, но статистики участников пока нет — обновите клан ниже.' : 'Клан загружен, но пуст: участников нет, дашборду считать некого.') : 'Состав клана не загружен — загрузите клан ниже, дашборд посчитается локально без нового запроса.'),
     };
   }
   // ПКОН3: live-схема брони — зоны с приведённой толщиной по углу. Геометрия nominal/cos, не модель игры; угол >=90 — «—».
