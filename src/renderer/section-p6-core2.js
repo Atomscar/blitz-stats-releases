@@ -438,9 +438,10 @@
       }
     }
     weekday.forEach((w) => {
+      w.knownBattles = w.wrDenomZJX || 0; // П23CAL234 знаменатель известной части наружу поименно
       delete w.wrWinsZJX;
       delete w.wrDenomZJX;
-    }); /* DH2239D16-ZJX04 служебные знаменатели наружу не едут */
+    });
     return {
       available: cells.some((c) => c.data),
       spanDays: span,
@@ -453,6 +454,7 @@
       widePeriodBattles: widePeriodBattles, // П28JO-ZY03
       periodDays: periodCoveredDays,
       totalBattles: totalBattles,
+      winrateKnownBattles: wrDenomZJX, // П23CAL234 (QC 23:39)
       winrate: !winsUnknownZJX
         ? pctOf(totalWins, totalBattles)
         : wrDenomZJX
@@ -520,12 +522,20 @@
       battles: battles,
       winrate: pctOf(c.wins, battles),
       totalDamage: battles
-        ? capInt(c.damageDealt, Math.max(20000 * battles, 50000)) /* DH1326D16-ZDI02 */
+        ? capInt(
+            c.damageDealt,
+            battles === 1 ? 30000 : 20000 * battles,
+          ) /* П23CAL234 потолок зависит от боёв */
         : null,
       avgDamage:
         battles &&
-        capInt(c.damageDealt, Math.max(20000 * battles, 50000)) /* DH1326D16-ZDI02 */ != null
-          ? Math.round(c.damageDealt / battles)
+        capInt(
+          c.damageDealt,
+          battles === 1 ? 30000 : 20000 * battles,
+        ) /* П23CAL234 потолок зависит от боёв */ != null
+          ? c.damageDealt > 0 && Math.round(c.damageDealt / battles) === 0
+            ? '<1' /* П23CAL234 ненулевой суммарный не ложный ноль */
+            : Math.round(c.damageDealt / battles)
           : null,
       frags: battles ? capInt(c.frags, Math.max(7 * battles, 14)) : null, // DH0109D17-ZLO03
       medalsOwned: mOwned != null && mTotal != null && mOwned > mTotal ? null : mOwned, // EW23-230

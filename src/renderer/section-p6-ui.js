@@ -304,26 +304,28 @@
         );
       })
       .join('');
-    const wd =
-      cal.bestWeekday && cal.worstWeekday
-        ? '<div class="hint" style="margin-top:6px">Лучший день недели: <b>' +
-          esc(ctx, str(cal.bestWeekday.name) || '—') +
+    // П23CAL234 (QC 23:39): лучший и худший день по отдельности,
+    // знаменатель известной части назван, подсказка — только при нехватке.
+    const wdEdge = (label, d) =>
+      d
+        ? label +
+          ': <b>' +
+          esc(ctx, str(d.name) || '—') +
           '</b> (' +
-          pct(ctx, pctOk(cal.bestWeekday.winrate)) +
+          pct(ctx, pctOk(d.winrate)) +
           ', ' +
-          fmtCap(ctx, cal.bestWeekday.battles, 1000000) +
+          fmtCap(ctx, d.battles, 1000000) +
           ' ' +
-          plural(ctx, cal.bestWeekday.battles, 'бой', 'боя', 'боёв') +
-          ') · худший: <b>' +
-          esc(ctx, str(cal.worstWeekday.name) || '—') +
-          '</b> (' +
-          pct(ctx, pctOk(cal.worstWeekday.winrate)) +
-          ', ' +
-          fmtCap(ctx, cal.worstWeekday.battles, 1000000) +
-          ' ' +
-          plural(ctx, cal.worstWeekday.battles, 'бой', 'боя', 'боёв') +
-          ').</div>'
-        : '<div class="hint" style="margin-top:6px">Лучший/худший день недели — когда наберётся по 10+ боёв минимум на два дня недели.</div>';
+          plural(ctx, d.battles, 'бой', 'боя', 'боёв') +
+          (Number.isInteger(d.knownBattles) && d.knownBattles < d.battles
+            ? ', винрейт по ' + fmtCap(ctx, d.knownBattles, 1000000) + ' известным'
+            : '') +
+          ')'
+        : null;
+    const wdParts = [wdEdge('Лучший день недели', cal.bestWeekday), wdEdge('худший', cal.worstWeekday)].filter(Boolean);
+    const wd = wdParts.length
+      ? '<div class="hint" style="margin-top:6px">' + wdParts.join(' · ') + '.</div>'
+      : '<div class="hint" style="margin-top:6px">Лучший/худший день недели — когда наберётся по 10+ боёв минимум на два дня недели.</div>';
     // П30ZBD07: колонки подписаны днями недели с понедельника — выравнивание VK02 без подписей не давало определить выходные.
     const dowHead =
       (calLang.indexOf('en') === 0
@@ -380,6 +382,7 @@
         : '') +
       ' · винрейт: ' +
       pct(ctx, pctOk(cal.winrate)) +
+      (Number.isInteger(cal.winrateKnownBattles) && cal.winrateKnownBattles < cal.totalBattles ? ' (по ' + fmtCap(ctx, cal.winrateKnownBattles, 1000000) + ' известным боям)' : '') +
       '. ' +
       esc(ctx, cal.note) +
       '</div>'
@@ -401,7 +404,7 @@
       row('Боёв', fmtCap(ctx, r.battles, 10000000)) +
       row('Винрейт', pct(ctx, pctOk(r.winrate))) +
       row('Всего урона', fmtCap(ctx, r.totalDamage, 100000000000)) +
-      row('Средний урон', fmtCap(ctx, r.avgDamage, 20000)) +
+      row('Средний урон', r.avgDamage === '<1' ? '<1' : fmtCap(ctx, r.avgDamage, 20000)) +
       row('Медалей', medalsOwned == null || (medalsTotal != null && medalsOwned > medalsTotal) ? '—' : fmt(ctx, medalsOwned) + (medalsTotal ? ' / ' + fmt(ctx, medalsTotal) : '')) +
       row(
         'Лучший танк',

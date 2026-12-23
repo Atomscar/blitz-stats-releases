@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-z1jgsNPvWyUgdCoVwpwzB5lBs1UtEf7QgzA8JWB4a9s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-HsWdbz24SD76vtmgv9cobYTybOEUj/lXuSWVF5ZvEGk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1582,8 +1582,6 @@ body[data-scheme="light"] .card .val.num-down{color:#b91c1c}
 <script src="diag-license230.js"></script>
 <script src="widget-panel230.js"></script> <!-- фронт B 2в: widgetPanelHtml вынесена из inline, без defer — renderWidget зовёт её из inline --> <!-- ППЕРФ230: diagnosticsHtml/licenseHtml, без defer — render() зовёт их из inline --> <!-- ПАW1-230: без defer — коллектор LoAF стартует до основного скрипта -->
 <script>
-// П25CQ-PZ06: делегированные обработчики ошибок картинок вместо inline
-// onerror (CSP script-src без unsafe-inline, хэши inline-скриптов).
 document.addEventListener('error', function (e) {
   var t = e.target;
   if (!t || !t.dataset) return;
@@ -1607,13 +1605,7 @@ document.addEventListener('load', function (e) {
   var t = e.target;
   if (t && t.dataset && t.dataset.tank3dSrc) t.dataset.tank3dLoaded = '1';
 }, true);
-// П28KT28-KY03: счётчик проглоченных ошибок (ПКАТЧ230/ПBF16-230) уже
-// установлен ранним скриптом до модулей выше; здесь не сбрасывается,
 // чтобы ошибки инициализации модулей не терялись.
-// ПАW1-230 (п.150/152): perf230 подключён — коллектор открытия и LoAF
-// живёт весь сеанс окна, проверка Perf230.diagnosticsCheck показывается
-// во вкладке «Диагностика». web-vitals подключается, только если сборка
-// attribution реально загружена в окно (иначе честно ничего).
 let __perf230 = null;
 try {
   if (typeof Perf230 !== 'undefined' && Perf230.createPerfCollector) {
@@ -1621,7 +1613,6 @@ try {
     const __loafRes = Perf230.observeLoaf(window.PerformanceObserver, __perf230); // YC03: отказ не выбрасывается
     if (__perf230.markLoafMeasured) __perf230.markLoafMeasured(!!(__loafRes && __loafRes.ok));
     if (window.webVitalsAttribution) Perf230.wireWebVitals(window.webVitalsAttribution, __perf230);
-    // ПBU-230 (п.150/153): иконки первого экрана — план+прогрев, остальные
     // картинки помечаются lazy срезами runChunked, не блокируя открытие.
     const __perfWarmIcons = () => {
       try {
