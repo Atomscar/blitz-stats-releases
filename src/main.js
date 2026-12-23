@@ -61,7 +61,7 @@ const OcrScout = lazyRequire('./ocr-scout.js'); // каркас геометри
 const Quests = lazyRequire('./quests.js'); // 2.2.6 (№13): свои достижения/квесты
 const Trend = lazyRequire('./trend.js'); // 2.2.6 (№14): тренд формы за 7 дней, минимум 20 боёв
 const SectionA = require('./section-a.js');
-// ПBJ6-230: i18nLint подключён к настоящему словарю desktop при старте.
+
 try {
   const lint = require('./section-a4.js').i18nLint(SectionA.I18N);
   if (!lint.ok) console.warn('[i18nLint]', lint.problems.join('; '));
@@ -95,7 +95,7 @@ const TankCompare = lazyRequire('./tank-compare.js'); let wiring230Cache = null;
       const shapeOk = (o) => !!(o && typeof o === 'object' && !Array.isArray(o) && o.settings && typeof o.settings === 'object' && Number.isInteger(o.schemaVersion));
       if (shapeOk(store)) return false;
       if (fs.statSync(storePath + '.bak').size > 64 * 1024 * 1024) throw new Error('store.json.bak: too large');
-      // П27HB-XP02: self-heal восстановление тем же строгим путём, что обычная загрузка: parseJsonBom (дубли ключей), verifyChecksum, диапазон схемы — подменённая копия не запечатывается новой суммой.
+
       const bak = readJsonFileCappedSync(storePath + '.bak', 64 * 1024 * 1024);
       if (!isStoreLike(bak)) throw new Error('store.json.bak: not store-like');
       if (Stability.verifyChecksum(bak).reason === 'mismatch') throw new Error('store.json.bak: checksum mismatch');
@@ -142,7 +142,7 @@ const LogRotate = require('./log-rotate.js'); const DiagCore7 = require('./diagn
 const Stability = require('./stability.js');
 const Automation = require('./automation.js'); const Wiring230 = require('./wiring230.js'); const IpcValidate = lazyRequire('./ipc-validate.js'); const ReportOutbox = lazyRequire('./report-outbox.js'); // 2.3.0 П4/П5/П8/П13+wiring (модули в build.files) // ПА 2.2.8: сигнатура/триаж/rollout/флаги/безопасный режим (чистый модуль) // 2.2.8 (А2): краш-лестница/rollout/флаги/checksum/лог (чистый модуль)
 const AutoRefresh = require('./auto-refresh.js'); const Freshness230 = require('./freshness230.js'); /* СВЕЖЕСТЬ230: баннер/самовосстановление опроса (модуль в build.files) */ const TankFilter229 = lazyRequire('./renderer/tank-filter229.js'); const Coach229 = require('./renderer/coach229.js'); const ReplayAnalytics229 = lazyRequire('./renderer/replay-analytics229.js'); const ReplaySource230 = require('./replay-source230.js'); const ReplayImport230 = lazyRequire('./replay-import230.js'); // СКОРОСТЬ-РЕП230: пул воркеров + ленивый stream (модули в build.files) // ПРЕП230: откуда брать/где хранятся реплеи (модуль в build.files) // 2.2.9: exact-кэш ИИ/shape + аналитика реплеев (оба модуля в build.files)
-// ДОЗАП-СТРИМ230: дозаполнение stream после прерывания fill; модуль недоступен — записи остаются pending.
+
 let ReplayStream230;
 try { ReplayStream230 = require('./replay-stream230.js'); } catch (e) { console.error('[replay-stream] модуль недоступен, дозаполнение stream отключено: ' + (e?.message)); ReplayStream230 = { needsStream: (r) => !!r && !r.stream && r.streamPending === true, ownerNameOf: () => null, pruneStreamSources: () => ({}), applyStreamFill: () => ({ changed: 0, filled: 0, failed: 0, empty: 0 }), refillPendingStreams: async () => ({ ok: false, error: 'replay-stream230 недоступен', changed: false, filled: 0, unavailable: 0, sources: {} }) }; }
 const Autostart = lazyRequire('./autostart.js'); // 2.2.7 пакет 6д: автозапуск — portable-путь, уважение отключения в Windows (чистый модуль) // 2.2.7 пакет 6г: расписание автообновления дедлайном в main (чистый модуль) // 2.2.7 (пакет 6): ротация error.log/updater.log + чистка Crashpad-дампов // 2.2.7 (пакет 5а): fetchJson/postForm с общим дедлайном — обрыв посреди тела больше не вешает промис навсегда
@@ -156,9 +156,9 @@ const { spawn } = require('node:child_process'); // nosemgrep: blitz-no-shell-op
 const os = require('node:os');
 const { autoUpdater } = require('electron-updater');
 const parseJsonSafe = (s) => { try { return JSON.parse(s); } catch (_e) { return null; } }; const parseJsonOrThrow = (s) => { const v = parseJsonSafe(s); if (v === null && String(s).trim() !== 'null') throw new Error('json-parse'); return v; }; const testJson = parseJsonOrThrow; // ППЕРФ230: битый JSON сети/файла — null/честный throw теста, не сырой SyntaxError
-// 2.2.6 (D-M1, Q02): тестовый режим (любой BLITZ_TEST_*) — диалоги об ошибках и перезагрузке в нём не показываются, чтобы автотесты под xvfb не висели в ожидании клика.
+
 function isTestMode() { try { return BLITZ_E2E_MODE || (!app.isPackaged && Object.keys(process.env).some((k) => k.indexOf('BLITZ_TEST') === 0)); } catch (e) { return BLITZ_E2E_MODE; } } /* Ф45-B: в e2e модальные диалоги/отчёты подавлены тем же гейтом; адреса/ключи по-прежнему только testOverride вне packaged */ /* DH1926D16-ZHM02 тестовый режим в packaged не включается средой */
-// DH1714-LO02–LO04 + Ф57-P: единый гейт тестовых env-переопределений: вне packaged — все, в packaged поименно только BLITZ_TEST_WIDGET_EMPTY (захваченная константа, точное '1', smoke установленного exe); адреса, ключи и mock-режимы в packaged по-прежнему undefined, env вычищен.
+
 function testOverride(name) { return app.isPackaged ? (name === 'BLITZ_TEST_WIDGET_EMPTY' ? WIDGET_EMPTY_HOOK : undefined) : process.env[name]; }
 function setTestOverride(name, value) { if (!app.isPackaged) process.env[name] = value; } /* DH1926D16-ZHM02 запись тестового env в packaged запрещена */
 function aiGatewayUrl() { return testOverride('BLITZ_TEST_AI_GATEWAY_URL') || AI_GATEWAY_URL; }
@@ -10560,7 +10560,7 @@ async function wgLogout() { diagAccountChanged(); Resilience230.resetCopyRegistr
   setStoreField('aiAnalysis', null); setStoreField('aiAnalysisError', null); setStoreField('aiSessionAnalysis', null); setStoreField('aiSessionError', null); setStoreField('aiAccountAnalysis', null); setStoreField('aiAccountError', null); setStoreField('aiCoach', null); setStoreField('aiTankAnalysis', null); setStoreField('aiTankError', null); resetAiSessionWatcher(); // BN07 + П23BH-FF03 выход чистит все AI
   setStoreField('preliminaryBattles', []); setStoreField('expectedSamples', []); setStoreField('customPeriod', null); setStoreField('period', 'all'); /* П28KC28-KN02 scoped-поля, как web resetAccountState */
   /* ПAL-CW03: тот же набор scoped-полей, что в clear-account */
-  setStoreField('tournaments', null); /* П25CJ-PI01 */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null);
+  setStoreField('tournaments', null); setStoreField('recentNicks', []); store.settings.recentNicknames = []; setStoreField('aiPollinationsLastAt', 0); /* П23RN234 недавние ники и метка ИИ-шлюза гаснут всеми путями смены владельца */ /* П25CJ-PI01 */ setStoreField('clanStats', null); setStoreField('masteryByTank', {}); setStoreField('medalsFull', null);
   setStoreField('careerFloor', null); setStoreField('serverSnapshots', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); setStoreField('cmpSnapshots', {}); // ID05-230
   setStoreField('celebrated', {}); setStoreField('maxBattleDamage', null); setStoreField('maxBattleFrags', null);
   setStoreField('maxBattleXp', null); setStoreField('lastBattleTime', null); setStoreField('lastBattleTimeCheckedAt', null); /* П22LBT232 */ setStoreField('sessionTanksBase', null); setStoreField('sessionSnapshot', null); /* П29RC29-RC01 */ setStoreField('lastMasteryDiag', null); setStoreField('lastMasteryDiagCache', null); /* П26DL-230 */ for (const __f of ['achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil']) setStoreField(__f, null); setStoreField('accountScopedOwnerId', null); setStoreField('accountScopedOwnerRegion', null); setStoreField('accountScopedQuarantine232', null); /* П23QK232 выход гасит карантин немаркированных данных, как явная очистка */ /* DH1829D16-ZGP10 logout как clear-account */
@@ -10568,7 +10568,7 @@ async function wgLogout() { diagAccountChanged(); Resilience230.resetCopyRegistr
   store.settings.accountId = null;
   store.settings.questsUnlocked = {}; store.settings.questsByAccount = {}; delete store.settings.questsLegacyClaimedBy; /* П22QL232 метка владельца зеркала чистится с зеркалом */ setStoreField('careerFloorByAccount', {}); CareerFloor.clearLoadedCareerMaps232(); // П22ISO232
   pendingCelebrations = []; // П24AB
-  setStoreField('lastFetchAt', null); setStoreField('lastGoodDataAt', null); setStoreField('lastApiError', null); setStoreField('refreshRetryAt', null); setStoreField('refreshRetryAttempt', 0); clearStatsRetry(); lastApiFetch = 0; wgOffline = false; /* П23FR232 метки свежести/повтора прежнего аккаунта гаснут с аккаунтом */ setStoreField('diagExplainCache', {}); setStoreField('aiLastAt', null); setStoreField('aiGatewayRetryUntil', 0); setStoreField('aiLocalFallbackUntil', 0); setStoreField('lastRefreshSkipped', false); aiLastRequestAt = 0; aiGatewayRetryUntil = 0; aiGatewayLastError = ''; /* П23AI232 остаток ИИ/диагностики прежнего аккаунта гаснет с аккаунтом */ flushSaveStoreSync(); broadcast(); // scoped-поля прежнего аккаунта долговечны до ответа
+  setStoreField('lastFetchAt', null); setStoreField('lastGoodDataAt', null); setStoreField('lastApiError', null); setStoreField('refreshRetryAt', null); setStoreField('refreshRetryAttempt', 0); clearStatsRetry(); lastApiFetch = 0; wgOffline = false; /* П23FR232 метки свежести/повтора прежнего аккаунта гаснут с аккаунтом */ setStoreField('diagExplainCache', {}); setStoreField('aiLastAt', null); setStoreField('aiGatewayRetryUntil', 0); setStoreField('aiLocalFallbackUntil', 0); setStoreField('lastRefreshSkipped', false); setStoreField('recentNicks', []); store.settings.recentNicknames = []; setStoreField('aiPollinationsLastAt', 0); /* П23RN234 недавние ники и метка ИИ-шлюза гаснут всеми путями смены владельца */ aiLastRequestAt = 0; aiGatewayRetryUntil = 0; aiGatewayLastError = ''; /* П23AI232 остаток ИИ/диагностики прежнего аккаунта гаснет с аккаунтом */ flushSaveStoreSync(); broadcast(); // scoped-поля прежнего аккаунта долговечны до ответа
   return { ok: true };
 }
 function wgAuthState() {
@@ -19207,7 +19207,7 @@ ipcMain.handle('save-settings', async (_e, s) => {
       for (const __f of ['battleHistory', 'snapshots', 'watchlist', 'goals', 'replayFeed', 'replayArchive', 'replayQuarantine', 'sessionArchive', 'seasonArchive', 'ocrEconomy', 'masteryContradictions', 'preliminaryBattles', 'expectedSamples']) setStoreField(__f, []);
       for (const __f of ['tankSnapshots', 'masterySnapshots', 'masteryByTank', 'replayMasteryByTank', 'replayStreamSources', 'celebrated']) setStoreField(__f, {});
       for (const __f of ['achievements', 'achMeta', 'achSections', 'achMetaRegion', 'achMetaAt', 'achMetaLang', 'achSectionsRegion', 'achSectionsAt', 'achSectionsLang', 'achSectionsFailKey', 'achSectionsFailUntil', 'medalsFull', 'clanStats', 'careerFloor', 'serverSnapshots', 'cmpSnapshots', 'tournaments', 'playlist', 'replayMasteryMeta', 'sessionSnapshot', 'sessionTanksBase', 'lastMasteryDiag', 'lastMasteryDiagCache', 'customPeriod', 'maxBattleDamage', 'maxBattleFrags', 'maxBattleXp']) setStoreField(__f, null); /* DH1829D16-ZGP10 смена ключа как clear-account */
-      setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('period', 'all'); resetWatchlistView();
+      setStoreField('dailyGoals', { targetBattles: 0, targetWinrate: 0 }); setStoreField('period', 'all'); resetWatchlistView(); setStoreField('recentNicks', []); store.settings.recentNicknames = []; setStoreField('aiPollinationsLastAt', 0); /* П23RN234 недавние ники и метка ИИ-шлюза гаснут всеми путями смены владельца */
       setStoreField('lastFetchAt', null); setStoreField('lastGoodDataAt', null); setStoreField('lastApiError', null); setStoreField('refreshRetryAt', null); setStoreField('refreshRetryAttempt', 0); clearStatsRetry(); lastApiFetch = 0; wgOffline = false; /* П23FR232 метки свежести/повтора прежнего аккаунта гаснут с аккаунтом */ setStoreField('diagExplainCache', {}); setStoreField('aiLastAt', null); setStoreField('aiGatewayRetryUntil', 0); setStoreField('aiLocalFallbackUntil', 0); setStoreField('lastRefreshSkipped', false); aiLastRequestAt = 0; aiGatewayRetryUntil = 0; aiGatewayLastError = ''; /* П23AI232 остаток ИИ/диагностики прежнего аккаунта гаснет с аккаунтом */ setStoreField('lastBattleTime', null); setStoreField('lastBattleTimeCheckedAt', null); setStoreField('lastServerSnapsFetchAt', null); setStoreField('serverSnapsStatus', null); /* П22LBT232+П23FR232 смена ключа чистит скалярные метки канона, как clear/logout */
     }
   }

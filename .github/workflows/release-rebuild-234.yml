@@ -17,6 +17,9 @@ name: Release rebuild 2.3.4 (QC fixes before channel)
 # формат нового теста) — исправлено поименно, biome ci error-level
 # чистый локально. QC 20:29 (карантин расширений установщика)
 # включён поименно, сторож installer-quarantine234 зелёный.
+# Gate снова упал на Security: формат нового теста карантина.
+# QC 20:34 (видимое P2 недавних ников + метка ИИ-шлюза) включён
+# поименно, biome ci error-level чистый локально перед пушем.
 on:
   push:
     branches: [main]
