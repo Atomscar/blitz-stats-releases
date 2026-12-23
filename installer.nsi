@@ -305,6 +305,7 @@ Var InstDirNeedsHarden ; 1 = INSTDIR вне системного Program Files, 
 Var InSystemPF ; результат CheckSystemPF для $0
 Var InstDirNameOk ; результат ValidateInstDirName (правила имён Windows)
 Var HardenOk ; результат HardenDirAcl
+Var GhostAlive234 ; П23GH234 живая папка ключа ARP по InstallLocation или UninstallString
 Var PsProbeHandle ; дескриптор .ps1 длинных PowerShell-проб в $PLUGINSDIR (см. AclCheckDir)
 
 ; Ф56V (release-build #14): тихая установка на чистом раннере дала
@@ -1598,6 +1599,33 @@ Function UnquoteUninstallString232
     Goto unquote232_loop
 FunctionEnd
 
+; П23GH234 (QC 00:14): ключ ARP — призрак, только если живой папки
+; нет ни по InstallLocation, ни по UninstallString: fallback прежней
+; папки выводит её именно из UninstallString, чистка раньше поиска
+; не должна убивать регистрацию живой копии на несистемном диске.
+!macro GhostAliveCheck234 HIVE
+  StrCpy $GhostAlive234 0
+  ReadRegStr $6 ${HIVE} "${UNINST_KEY}" "InstallLocation"
+  ${If} $6 != ""
+  ${AndIf} ${FileExists} "$6\Blitz Stats.exe"
+    StrCpy $GhostAlive234 1
+  ${EndIf}
+  ${If} $GhostAlive234 == 0
+    ReadRegStr $6 ${HIVE} "${UNINST_KEY}" "UninstallString"
+    ${If} $6 != ""
+      Push $0
+      StrCpy $0 $6
+      Call UnquoteUninstallString232
+      ${GetParent} "$0" $7
+      Pop $0
+      ${If} $7 != ""
+      ${AndIf} ${FileExists} "$7\Blitz Stats.exe"
+        StrCpy $GhostAlive234 1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 Function TryPrevDir
   ${If} $0 == ""
     Return
@@ -2720,12 +2748,9 @@ Function .onInit
   ; навсегда блокировал установку, а чистка была только после swap.
   ; Живая старая установка (exe на месте) не трогается: её версия
   ; проверяется ниже, папка находится TryPrevDir, ключ чистит секция.
-  ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
-  ${If} $0 == ""
+  !insertmacro GhostAliveCheck234 HKCU
+  ${If} $GhostAlive234 == 0
     DeleteRegKey HKCU "${UNINST_KEY}"
-  ${Else}
-    IfFileExists "$0\Blitz Stats.exe" +2 0
-      DeleteRegKey HKCU "${UNINST_KEY}"
   ${EndIf}
   ; ПE4-230: собственный куст установщика — HKLM default (32-битный)
   ; вид: призрак там (exe снесён вручную, DisplayVersion остался)
@@ -2735,34 +2760,23 @@ Function .onInit
   ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
   ReadRegStr $1 HKLM "${UNINST_KEY}" "DisplayVersion"
   ReadRegStr $2 HKLM "${UNINST_KEY}" "InstallerLanguage"
+  !insertmacro GhostAliveCheck234 HKLM
   ${If} $1 != ""
-    ${If} $0 == ""
-      DeleteRegKey HKLM "${UNINST_KEY}"
-      ${If} $2 != ""
-        WriteRegStr HKLM "${UNINST_KEY}" "InstallerLanguage" $2
-      ${EndIf}
-    ${ElseIfNot} ${FileExists} "$0\Blitz Stats.exe"
-      DeleteRegKey HKLM "${UNINST_KEY}"
-      ${If} $2 != ""
-        WriteRegStr HKLM "${UNINST_KEY}" "InstallerLanguage" $2
-      ${EndIf}
+  ${AndIf} $GhostAlive234 == 0
+    DeleteRegKey HKLM "${UNINST_KEY}"
+    ${If} $2 != ""
+      WriteRegStr HKLM "${UNINST_KEY}" "InstallerLanguage" $2
     ${EndIf}
   ${EndIf}
   ${If} ${RunningX64}
     SetRegView 64
-    ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
-    ${If} $0 == ""
+    !insertmacro GhostAliveCheck234 HKCU
+    ${If} $GhostAlive234 == 0
       DeleteRegKey HKCU "${UNINST_KEY}"
-    ${Else}
-      IfFileExists "$0\Blitz Stats.exe" +2 0
-        DeleteRegKey HKCU "${UNINST_KEY}"
     ${EndIf}
-    ReadRegStr $0 HKLM "${UNINST_KEY}" "InstallLocation"
-    ${If} $0 == ""
+    !insertmacro GhostAliveCheck234 HKLM
+    ${If} $GhostAlive234 == 0
       DeleteRegKey HKLM "${UNINST_KEY}"
-    ${Else}
-      IfFileExists "$0\Blitz Stats.exe" +2 0
-        DeleteRegKey HKLM "${UNINST_KEY}"
     ${EndIf}
     SetRegView 32
   ${EndIf}
@@ -2850,19 +2864,19 @@ Function .onInit
     ReadRegStr $0 HKCU "${UNINST_KEY}" "InstallLocation"
     StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
     Call TryPrevDir
-    ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
-    StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
-    ${If} $0 != ""
-      Call UnquoteUninstallString232
-      ${GetParent} "$0" $0
-      Call TryPrevDir
-    ${EndIf}
     ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
     StrCpy $PrevDirSource "HKLM" ; 2.3.1 ярус доверия прежней папки
     ${If} $0 != ""
       ; ПБК4-230: UninstallString теперь в кавычках — снять их перед GetParent.
     Call UnquoteUninstallString232
     ${GetParent} "$0" $0
+      Call TryPrevDir
+    ${EndIf}
+    ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
+    StrCpy $PrevDirSource "HKCU" ; 2.3.1 ярус доверия прежней папки
+    ${If} $0 != ""
+      Call UnquoteUninstallString232
+      ${GetParent} "$0" $0
       Call TryPrevDir
     ${EndIf}
     SetRegView 32
