@@ -68,6 +68,14 @@ on:
           - clean
           - detect
           - pending
+      microsoft_determined_at_setup:
+        description: "Дата определения Microsoft по Setup, ISO (П23DT234, без неё evidence красное)"
+        required: false
+        type: string
+      microsoft_determined_at_portable:
+        description: "Дата определения Microsoft по Portable, ISO поименно"
+        required: false
+        type: string
       defender_skip_reason:
         # 02:37 CET: только код из allowlist av-gate232.cjs
         # DEFENDER_SKIP_REASONS, произвольный текст гейт не зеленит.
@@ -425,6 +433,8 @@ jobs:
           SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}
           MICROSOFT_RESULT_SETUP: ${{ inputs.microsoft_result_setup }}
           MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}
+          MS_SETUP_DETERMINED_AT: ${{ inputs.microsoft_determined_at_setup }}
+          MS_PORTABLE_DETERMINED_AT: ${{ inputs.microsoft_determined_at_portable }}
         run: |
           set -euo pipefail
           # П22AV232: evidence собирает инструмент тем же кодом, что

@@ -1296,3 +1296,21 @@ test('П23MS234 проводка workflow: ранний шаг передаёт 
       'вызов проверки заявок без версии: ' + call.trim(),
     );
 });
+
+test('П23DT234: workflow передаёт даты определения Microsoft поименно (QC 19:19)', () => {
+  const candidates = [
+    path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+    path.join(__dirname, '..', '.github', 'workflows', 'av-release-gate.yml'),
+  ];
+  const file = candidates.find((p) => fs.existsSync(p));
+  if (!file) return;
+  const wf = fs.readFileSync(file, 'utf8');
+  for (const name of [
+    'microsoft_determined_at_setup',
+    'microsoft_determined_at_portable',
+    'MS_SETUP_DETERMINED_AT',
+    'MS_PORTABLE_DETERMINED_AT',
+  ]) {
+    assert.ok(wf.includes(name), 'workflow не передаёт ' + name);
+  }
+});
