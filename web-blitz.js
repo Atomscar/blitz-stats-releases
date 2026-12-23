@@ -65,7 +65,7 @@ function sortByAt230(rows) {
     .sort((a, b) => a[0] - b[0] || a[1] - b[1])
     .map((pair) => pair[2]);
 }
-const WEB_VERSION = '2.3.2';
+const WEB_VERSION = '2.3.3';
 const UPDATE_BASE = 'https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main';
 // ---------- Журнал ошибок сайта (dev-security P0) ----------
 // Совместимо с пакетом github-ops2/error-reports (web-error-log.js,
@@ -2474,7 +2474,7 @@ function sanitizeStore(sRaw) {
     if (Array.isArray(out.battleHistory)) { const seen = new Set(); const keys = (r) => { const ks = ['arenaId', 'arena_id', 'recordId', 'id'].map((k) => r[k]).filter((v) => v != null && !(typeof v === 'string' && !v.trim())).map((v) => { const s2 = String(v).trim(); return /^\+?\d+(\.0*)?$/.test(s2) && !/^[+]?0*[1-9]\d*\.000$/.test(s2) ? 'n:' + s2.replace(/^\+/, '').replace(/\.0*$/, '').replace(/^0+(?=\d)/, '') : 's:' + s2; }); if (!ks.length) { try { ks.push('j:' + bsWj(r)); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); /* пусто */ } } return ks; }; out.battleHistory = out.battleHistory.slice().reverse().filter((r) => { const ks = keys(r); if (ks.some((k) => seen.has(k))) return false; ks.forEach((k) => { seen.add(k); }); return true; }).reverse(); } /* DH2114D16-ZIS09 */
     const dayOkZIS = (d) => { if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false; const dt = new Date(d + 'T00:00:00Z'); return Number.isFinite(dt.getTime()) && dt.toISOString().slice(0, 10) === d; };
     const cntZIS = (v, max) => { const n = typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : v; return Number.isSafeInteger(n) && n >= 0 && n <= max ? n : null; };
-    const cleanSnapZIS = (map, mastery) => { if (!isPlainObj(map)) return {}; const o = {}; for (const date of Object.keys(map).sort().slice(-400)) { if (!dayOkZIS(date) || date > gameDay() || !isPlainObj(map[date])) continue; const day = {}; for (const [rawId, row] of Object.entries(map[date]).slice(0, 5000)) { const id = /^\d+$/.test(String(rawId).trim()) ? Number(String(rawId).trim()) : NaN; if (!Number.isSafeInteger(id) || id <= 0) continue; if (mastery) { const mv = typeof row === 'string' && /^\+?\d+(?:[.,]0+)?$/.test(row.trim()) ? Number(row.trim().replace(',', '.')) : row; /* DH2209D16-ZJN02 */ if (Number.isInteger(mv) && mv >= 0 && mv <= 4) day[id] = mv; } else if (isPlainObj(row)) { const b = cntZIS(row.b, 1000000); const w = cntZIS(row.w, 1000000); const dd = cntZIS(row.d, 20000000000); if (b != null && w != null && dd != null && w <= b && dd <= Math.max(b * 20000, b > 0 ? 50000 : 0)) day[id] = { b, w, d: dd }; } } if (Object.keys(day).length) o[date] = day; } return o; }; /* DH2114D16-ZIS07 */
+    const cleanSnapZIS = (map, mastery) => { if (!isPlainObj(map)) return {}; const o = {}; for (const date of Object.keys(map).sort().slice(-400)) { if (!dayOkZIS(date) || date > gameDay() || !isPlainObj(map[date])) continue; const day = {}; for (const [rawId, row] of Object.entries(map[date]).slice(0, 5000)) { const id = /^\d+$/.test(String(rawId).trim()) ? Number(String(rawId).trim()) : NaN; if (!Number.isSafeInteger(id) || id <= 0) continue; if (mastery) { const mv = typeof row === 'string' && /^\+?\d+(?:[.,]0+)?$/.test(row.trim()) ? Number(row.trim().replace(',', '.')) : row; /* DH2209D16-ZJN02 */ if (Number.isInteger(mv) && mv >= 0 && mv <= 4) day[id] = mv; } else if (isPlainObj(row)) { const b = cntZIS(row.b, 1000000); const w = cntZIS(row.w, 1000000); const dd = cntZIS(row.d, 20000000000); if (b != null && w != null && dd != null && w <= b && dd <= Math.max(b * 20000, b > 0 ? 50000 : 0)) { const rec = { b, w, d: dd }; for (const ok of ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region']) { const ov = row[ok] != null ? row[ok] : map[date][ok]; if (ov != null && ov !== '') rec[ok] = typeof ov === 'string' ? ov.slice(0, 128) : typeof ov === 'number' || typeof ov === 'boolean' ? ov : -1; } day[id] = rec; /* P3 01:24 метка владельца переживает очистку во всех формах, включая метку дня */ } } } if (Object.keys(day).length) o[date] = day; } return o; }; /* DH2114D16-ZIS07 */
     s.tankSnapshots = cleanSnapZIS(s.tankSnapshots, false); s.masterySnapshots = cleanSnapZIS(s.masterySnapshots, true);
     out.replayFeed = (Array.isArray(s.replayFeed) ? s.replayFeed : []).filter((e) => isPlainObj(e) && (e.damage == null || (typeof e.damage === 'number' && Number.isFinite(e.damage) && e.damage >= 0)) && ((typeof e.map === 'string' && e.map.trim() && ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв', 'loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв', 'draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'] /* DH0026D17-ZKY02 */.includes(typeof e.result === 'string' ? e.result.trim().toLowerCase() : e.result)) || (Number.isSafeInteger(e.tankId) && e.tankId > 0 && typeof e.damage === 'number'))).slice(0, 100); /* DH2114D16-ZIS10 */
     if (isPlainObj(out.achievements)) { const seen = new Map(); const items = (Array.isArray(out.achievements.items) ? out.achievements.items : []).filter((e) => isPlainObj(e)).map((e) => { const id = typeof e.id === 'string' ? e.id.trim() : e.id; const cnt = cntZIS(e.count, 1000000); if (!(typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)) && !(Number.isSafeInteger(id) && id > 0)) return null; if (cnt == null) return null; const key = String(id).toLowerCase(); const prev = seen.get(key); if (prev) { prev.count = Math.max(prev.count, cnt); return null; } const row = Object.assign({}, e, { id, count: cnt }); seen.set(key, row); return row; }).filter(Boolean).slice(0, 2000); const cntRaw = cntZIS(out.achievements.count, 1000000); const totRaw = cntZIS(out.achievements.total, 1000000); const count = cntRaw == null ? items.length : cntRaw; out.achievements = Object.assign({}, out.achievements, { items, count, total: totRaw == null ? Math.max(count, items.length) : Math.max(totRaw, count), updatedAt: typeof out.achievements.updatedAt === 'string' && Date.parse(out.achievements.updatedAt) > 946684800000 && Date.parse(out.achievements.updatedAt) <= bsWd() + 86400000 ? out.achievements.updatedAt : null }); } /* DH2114D16-ZIS10 */
@@ -6408,21 +6408,28 @@ function buildCareer(id, infoIn, prev) {
     damageRatio:
       b &&
       cnt(all.damage_dealt) != null &&
-      cnt(all.damage_received) &&
+      cnt(all.damage_received) != null &&
       cnt(all.damage_dealt) <= Math.max(b * 20000, 50000) && /* DH0029D17-ZLC02 */
       cnt(all.damage_received) / b <= 20000 &&
-      cnt(all.damage_dealt) / cnt(all.damage_received) <= 20
-        ? honestRatio2Web(cnt(all.damage_dealt), cnt(all.damage_received))
+      (cnt(all.damage_received) === 0 || cnt(all.damage_dealt) / cnt(all.damage_received) <= 20)
+        ? cnt(all.damage_received) === 0
+          ? cnt(all.damage_dealt) > 0
+            ? Infinity
+            : 0
+          : honestRatio2Web(cnt(all.damage_dealt), cnt(all.damage_received)) /* QC232 */
         : null, // DH1559-JV06 кап 20 + П25BY-OB02: без боёв/невозможных тоталов нет, как exe
     destructionRatio:
       survived != null &&
       b != null &&
       survived <= b &&
-      b - survived > 0 &&
       cnt(all.frags) != null &&
       b &&
       cnt(all.frags) <= Math.max(b * 7, 14) /* DH0029D17-ZLC03 */
-        ? honestRatio2Web(cnt(all.frags), b - survived)
+        ? b - survived === 0
+          ? cnt(all.frags) > 0
+            ? Infinity
+            : 0
+          : honestRatio2Web(cnt(all.frags), b - survived) /* QC232 */
         : null, // DH1654-LB06: фраги не выше 7 на бой
     frags:
       cnt(all.frags) != null &&
@@ -7966,9 +7973,10 @@ async function reloadTopTanks() {
     return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт.' };
   const k = requireApiKey();
   if (!k.ok) return k;
+  const acc = store.account; const accGen = accountGen; // П22TOP232 владелец захвачен до ожидания сети
   const gen = ++topTanksGen; // П23AW-EB05: метка свежести — только после успеха
   const next = await fetchTopTanks(
-    store.account,
+    acc,
     k.key,
     store.career ? store.career.regularBattles : 0,
     gen,
@@ -7976,7 +7984,11 @@ async function reloadTopTanks() {
   // 2.1.11.3 RACE: устаревший вызов отбрасывается молча (ok:true,
   // stale:true — UI не показывает ложную ошибку, новая загрузка сама
   // доложит свой результат).
-  if (gen !== topTanksGen) return { ok: true, stale: true };
+  // П22TOP232: после ожидания сверяем поколение и личность аккаунта (ID+регион, com=na) — выход/смена владельца во время
+  // загрузки не даёт запоздалому ответу записать танки прежнего аккаунта поверх очистки (выход в web идёт через
+  // resetAccountState, который гасит accountGen и topTanksGen; поколения сессии в web нет).
+  const canonRegTOP = (r) => String(r || '').trim().toLowerCase().replace(/^com$/, 'na');
+  if (gen !== topTanksGen || accGen !== accountGen || !store.account || Number(store.account.account_id) !== Number(acc.account_id) || (canonRegTOP(store.account.region) && canonRegTOP(acc.region) && canonRegTOP(store.account.region) !== canonRegTOP(acc.region))) return { ok: true, stale: true };
   // 2.1.11.3: при ошибке загрузки ХРАНИМ старый список (раньше ручная
   // 2.1.11.3: при ошибке загрузки ХРАНИМ старый список (раньше ручная
   // перезагрузка затирала хороший топ-6 пустым; автообновление так не
@@ -9748,7 +9760,7 @@ async function selectAccount(accountId, nickname, region) {
       store.aiTankAnalysis = null;
       store.aiTankError = null;
       store.cmpSnapshots = null;
-      store.preliminaryBattles = [];
+      store.preliminaryBattles = []; store.expectedSamples = []; /* П22ES232 */
       store.tracking = null;
       trackingView = null;
       store.lastMasteryDiag = null;
@@ -10859,9 +10871,9 @@ async function enrichCompareWeb(r, key) {
       avgDamage: avgOf(c.damageDealt, 20000, c.avgDamage, 50000), /* DH2124D16-ZJA04 */
       avgDamageExact: avgExactOf(c.damageDealt, 20000, c.avgDamage, 50000), // П27GO-WU06
       wn8:
-        typeof c.wn8 === 'number' && Number.isFinite(c.wn8) && c.wn8 >= 0 && c.wn8 <= 20000
+        typeof c.wn8 === 'number' && Number.isFinite(c.wn8) && c.wn8 >= 0 && c.wn8 <= 10000
           ? c.wn8
-          : null, /* QC1732-1222 WN8 стороны сравнения 0..20000, единый кап формулы и exe wn8ok; вне капа — честное «—» */
+          : null, /* ПDH0806D16-ZC06 WN8 стороны сравнения 0..10000, как exe wn8ok; отрицательный — честное «—» */
       // П26DZ-TQ07: покрытие WN8 валидируется, мусор — неизвестно.
       wn8Coverage: (() => {
         const cov0 = c.wn8Coverage && typeof c.wn8Coverage === 'object' ? c.wn8Coverage : null;
@@ -10937,11 +10949,11 @@ async function enrichCompareWeb(r, key) {
         kind,
         me: va,
         opp: vb,
-        delta: both ? Math.round((ea - eb) * 100) / 100 : null,
+        delta: both ? (Math.sign(ea - eb) * Math.round(Math.abs(ea - eb) * 100)) / 100 : null, /* половина от нуля */
         winner:
           !both ||
           ea === eb ||
-          (kind === 'int' && Math.round(va) === Math.round(vb) && Math.round(ea - eb) === 0) || // П29RK29-RK06 видимая ничья без ✓
+          (kind === 'int' && Math.round(va) === Math.round(vb) && Math.sign(ea - eb) * Math.round(Math.abs(ea - eb)) === 0) || // П29RK29-RK06 видимая ничья без ✓
           k2 === 'battles' ||
           (k2 === 'wins' && a.battles !== b.battles) ||
           (k2 === 'accuracy' && !shotsEnough) ||
@@ -11926,7 +11938,8 @@ function tankStatsEntry(t) {
         ? undefined
         : winsOk != null &&
             winSurvivedRaw <= winsOk &&
-            (survivedRaw == null || winSurvivedRaw <= survivedRaw)
+            (survivedRaw == null || winSurvivedRaw <= survivedRaw) &&
+            !(survivedRaw != null && battlesRaw != null && winSurvivedRaw < winsOk + survivedRaw - battlesN)
           ? winSurvivedRaw
           : null,
     shots: shotsOk,
@@ -13714,6 +13727,8 @@ function computeTrackingView(curTanks, career) {
         if (k === 'winSurvived' && w != null && dv > w) dv = undefined;
         if (k === 'winSurvived' && stats.survived != null && dv > stats.survived)
           dv = undefined;
+        if (k === 'winSurvived' && w != null && stats.survived != null && dv < w + stats.survived - b)
+          dv = undefined; // QC2359 нижняя граница пересечения сессии
         if (k === 'hits' && stats.shots != null && dv > stats.shots) dv = undefined;
         if (capPerBattleWeb != null && dv > capPerBattleWeb * b) dv = undefined;
         if (dv === undefined) { rowContradiction = true; contradiction = true; }
@@ -18457,14 +18472,18 @@ function buildCareerFromServerFile(raw, accountId, region) {
       damageRatio:
         b &&
         dmg != null &&
-        dmgRecv &&
+        dmgRecv != null &&
         dmg <= Math.max(20000 * b, 50000) &&
         dmgRecv / b <= 20000 &&
-        dmg / dmgRecv <= 20
-          ? honestRatio2Web(dmg, dmgRecv)
+        (dmgRecv === 0 || dmg / dmgRecv <= 20)
+          ? dmgRecv === 0
+            ? dmg > 0
+              ? Infinity
+              : 0
+            : honestRatio2Web(dmg, dmgRecv) /* QC232 */
           : null, // П25BY-OB02 класс keyless
       destructionRatio:
-        frags != null && deaths && b && frags / b <= 14 ? /* DH1746D16-ZFZ02 */ honestRatio2Web(frags, deaths) : null, // DH1654-LB06 класс
+        frags != null && deaths != null && b && frags / b <= 14 ? /* DH1746D16-ZFZ02 */ deaths === 0 ? (frags > 0 ? Infinity : 0) : honestRatio2Web(frags, deaths) : null, // DH1654-LB06 класс + QC232
       frags: frags != null && ((b === 0 && frags === 0) || (b && frags / b <= 7)) ? frags : null,
       deaths: deaths,
       survived: survived,
@@ -18524,7 +18543,7 @@ function buildCareerFromServerFile(raw, accountId, region) {
     damageReceived: null,
     damageRatio: null,
     destructionRatio:
-      frags2 != null && deaths2 && b2 && frags2 / b2 <= 14 ? /* DH1746D16-ZFZ02 */ honestRatio2Web(frags2, deaths2) : null, // DH1654-LB06 класс
+      frags2 != null && deaths2 != null && b2 && frags2 / b2 <= 14 ? /* DH1746D16-ZFZ02 */ deaths2 === 0 ? (frags2 > 0 ? Infinity : 0) : honestRatio2Web(frags2, deaths2) : null, // DH1654-LB06 класс + QC232
     frags:
       frags2 != null && ((b2 === 0 && frags2 === 0) || (b2 && frags2 / b2 <= 7)) ? frags2 : null,
     deaths: deaths2,
@@ -18644,7 +18663,7 @@ async function loadKeylessAccount(accountId, nickname, region, genOpt) {
     store.aiTankAnalysis = null;
     store.aiTankError = null;
     store.cmpSnapshots = null;
-    store.preliminaryBattles = [];
+    store.preliminaryBattles = []; store.expectedSamples = []; /* П22ES232 */
   }
   store.account = acc;
   store.duo = sameAccountCD ? prevDuoCD : null;
@@ -24361,7 +24380,7 @@ const ACCOUNT_SCOPED_FIELDS_WEB = Object.freeze({
   replayFeed: [], replayMasteryByTank: {}, replayMasteryMeta: null, snapshots: {},
   dailyBase: null, lastBattle: null, maxBattleDamage: 0, celebrated: {},
   tracking: null, duo: null, clanStats: null, cmpSnapshots: null,
-  preliminaryBattles: [], seasonArchive: [], sessionArchive: [], aiAnalysis: null,
+  preliminaryBattles: [], expectedSamples: [], seasonArchive: [], sessionArchive: [], aiAnalysis: null, /* П22ES232 */
   aiAnalysisError: null, aiSessionAnalysis: null, aiSessionError: null,
   aiAccountAnalysis: null, aiAccountError: null, aiCoach: null, lastBattleTime: null,
   lastServerSnapsFetchAt: null, serverSnapsStatus: null, topTanks: [],
@@ -24375,10 +24394,15 @@ const ACCOUNT_SCOPED_FIELDS_WEB = Object.freeze({
   watchlist: [], // П28KC28-KN03 вотчлист — аккаунтный, как exe pm228
   sessionSnapshot: null, lastApiError: null, refreshRetryAt: null, /* DH1326D16-ZDH03 паритет exe pm228 поименно */
   refreshRetryAttempt: 0, lastGoodDataAt: null, lastFetchAt: null, /* DH1326D16-ZDH03 свежесть/повтор прежнего аккаунта не переезжают */
+  career: null, dailyProgress: null, aiGatewayRetryUntil: 0, aiPollinationsLastAt: 0, /* П23AI232+П23LF232 пауза шлюза и метка троттла ИИ прежнего аккаунта новому не переезжают, как exe pm228 */
 });
 function clearAccountScopedWeb(preserveSeasonArchive) {
-  try { localStorage.removeItem('bsCopyReg230'); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } /* DH0944D16-ZAC03 */
-  if (globalThis.__bsCopyReg) { globalThis.__bsCopyReg.gen += 1; globalThis.__bsCopyReg.lastGen = globalThis.__bsCopyReg.gen; globalThis.__bsCopyReg.lastText = null; }
+  aiGatewayRetryUntil = 0; /* П23AI232 живая пауза шлюза гаснет с аккаунтом */
+  // П23CR232: сброс реестра копирования доходит до других вкладок
+  // reset-меткой вместо удаления записи — поздняя запись другой вкладки
+  // прежнюю копию не восстанавливает, а убирает устаревшую запись.
+  try { localStorage.setItem('bsCopyReg230', JSON.stringify({ unknown: true, reset: true, at: Date.now(), id: 'reset-' + Date.now() + '-' + Math.random().toString(36).slice(2) })); } catch (e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); } /* DH0944D16-ZAC03 + П23CR232 */
+  if (globalThis.__bsCopyReg) { globalThis.__bsCopyReg.gen += 1; globalThis.__bsCopyReg.lastGen = globalThis.__bsCopyReg.gen; globalThis.__bsCopyReg.lastText = null; globalThis.__bsCopyReg.lastUnknown = true; globalThis.__bsCopyReg.lastRestore = null; } /* П23CR232 локальный реестр погашен целиком */
   for (const [field, empty] of Object.entries(ACCOUNT_SCOPED_FIELDS_WEB)) {
     if (preserveSeasonArchive && field === 'seasonArchive') continue; // П28JC-ZS06 смена аккаунта архив не стирает, полный сброс — стирает
     store[field] = Array.isArray(empty) ? [] : empty && typeof empty === 'object' ? { ...empty } : empty;
@@ -24415,7 +24439,7 @@ function quarantineUnmarkedScopedWeb(acc) {
     }
   };
   for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS_WEB)) {
-    if (['watchlist', 'duo', 'clanStats', 'cmpSnapshots'].includes(field)) continue;
+    if (['watchlist', 'duo', 'clanStats', 'cmpSnapshots', 'expectedSamples'].includes(field)) continue; /* П22ES232 */
     scan(store[field]);
   }
   if (owners.size === 1 && owners.has(next) && !foreignRegion) return true;
@@ -24444,7 +24468,7 @@ function resetAccountState() {
   store.cmpSnapshots = null;
   store.aiSessionAnalysis = null;
   store.aiAccountAnalysis = null;
-  store.preliminaryBattles = [];
+  store.preliminaryBattles = []; store.expectedSamples = []; /* П22ES232 */
   store.playlist = null;
   store.tournaments = null;
   accountGen++;
@@ -24517,6 +24541,7 @@ function resetAccountState() {
   store.careerFloorByAccount = {};
   store.settings.questsByAccount = {};
   store.settings.questsUnlocked = {};
+  delete store.settings.questsLegacyClaimedBy; // П22QL232 метка владельца зеркала чистится с зеркалом
 }
 
 // ---------- Публичный интерфейс window.blitz (как в preload.js) ----------
@@ -25440,11 +25465,12 @@ window.blitz = {
     // («10abc», «61,95abc») не обрезается, бои целые с капом 100000,
     // винрейт 0..100 с запятой; отказ честный, прежние цели целы.
     const goalNum = (v) => {
+      if (v === null) return 0; // П23DG232 явная очистка, как канон exe (BX07)
       if (typeof v === 'number') return bsWi(v) ? v : null;
       if (typeof v !== 'string') return null;
       const t = v.trim();
       if (t === '') return 0; // явная очистка поля (BX07)
-      return /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d+)?$/.test(t) ? bsWN(t.replace(/[ \u00a0\u202f]/g, '').replace(',', '.')) : null; // П27GB-XE08 группировка «10 000», битая — отказ
+      return /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d*)?$/.test(t) ? bsWN(t.replace(/[ \u00a0\u202f]/g, '').replace(',', '.')) : null; // П27GB-XE08 группировка «10 000», «61,» = 61, битая — отказ
     };
     const prevGoalsRS = store.dailyGoals && typeof store.dailyGoals === 'object' ? store.dailyGoals : {}; // П29RS29-RS08 явный null целей — законная очистка
     const nextB = hasB ? goalNum(g.targetBattles) : prevGoalsRS.targetBattles || 0;

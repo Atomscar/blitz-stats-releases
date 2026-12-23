@@ -1,10 +1,8 @@
-// ipc-validate.js — 2.3.0 пакет П13 (п.54): валидаторы payload по реестру IPC
-// (tools/ipc-registry.json); senderFrame проверяет main. Типы/размеры аргументов
-// каждого канала до обработчика, битый payload отклоняется с причиной, неизвестный
-// канал — отказ. Мягко к необязательным аргументам, строго к типу и размеру.
-// ПИПК230: канал — только собственный ключ реестра (__proto__/toString не
-// спецификация); бюджет узлов/символов/глубины итеративным обходом без слепоты;
-// диапазоны/целые/enum/непустые обязательные строки; лишние аргументы — отказ.
+// ipc-validate.js — валидаторы payload по реестру IPC; senderFrame проверяет
+// main, битый payload и неизвестный канал — отказ с причиной, строго к типу
+// и размеру. П23DG232: parseDailyGoals — для обработчика целей дня.
+// ПИПК230: канал — только собственный ключ реестра; бюджет узлов/символов/
+// глубины итеративным обходом; диапазоны/целые/enum; лишние аргументы — отказ.
 
 const MAX_STRING = 8192;
 const { IPC_SPECS, MAX_BIG_STRING } = require('./ipc-specs.js');
@@ -21,6 +19,7 @@ const {
 } = require('./ipc-payload-budget.js');
 const {
   dailyGoalsError,
+  parseDailyGoals,
   scoutPathError,
   importTextError,
   licensePathError,
@@ -794,4 +793,5 @@ module.exports = Object.freeze({
   MAX_NODES,
   MAX_PAYLOAD_CHARS,
   sanitizeToastPending,
+  parseDailyGoals,
 });

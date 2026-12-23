@@ -1,13 +1,29 @@
-// ipc-validate-core230.js — вынесено из ipc-validate.js (headroom
-// ≤560, 2.3.0): спец-валидаторы дневных целей и пути скриншота
-// скаута дословно, без изменения поведения. API ipc-validate.js
-// не меняется.
+// ipc-validate-core230.js — спец-валидаторы дневных целей и пути скриншота
+// скаута, вынесены из ipc-validate.js; API ipc-validate.js не меняется.
 const { hasForbiddenChar, hasVisibleChar, validateNickname } = require('./settings-validate.js');
 const { msgLabel, isObj, payloadBudgetError } = require('./ipc-payload-budget.js');
 
-// ПAP-230: дневные цели — хотя бы одно поле задано явно ({} не
-// затирает цели нулями); значения — числа/цифровые строки из формы,
-// пустая строка поля = явная очистка именно этой цели.
+// ПAP-230: дневные цели — хотя бы одно поле явно ({} не затирает нулями).
+// П23DG232: один строгий разбор на валидатор IPC и обработчик: хвост-мусор
+// («10abc», «61,95abc», «1e3», «61%») отклоняется, не обрезается; бои целые
+// с капом 100000, винрейт 0..100, null/пустое = очистка, «10 000»/«61,» — форма.
+function goalNumStrict(v, max, integer) {
+  if (v === null || (typeof v === 'string' && v.trim() === '')) return 0;
+  const n =
+    typeof v === 'number'
+      ? v
+      : typeof v === 'string' &&
+          /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d*)?$/.test(v.trim())
+        ? Number(
+            v
+              .trim()
+              .replace(/[ \u00a0\u202f]/g, '')
+              .replace(',', '.'),
+          )
+        : NaN;
+  if (!Number.isFinite(n) || n < 0 || n > max || (integer && !Number.isInteger(n))) return null;
+  return n === 0 ? 0 : n;
+}
 function dailyGoalsError(value) {
   if (!isObj(value)) return 'ожидался объект дневных целей';
   // KS21-230: снимок полей — бросающий getter/trap = ошибка валидации,
@@ -33,32 +49,40 @@ function dailyGoalsError(value) {
   const hasBattles = snap.hasBattles;
   const hasWinrate = snap.hasWinrate;
   if (!hasBattles && !hasWinrate) return 'дневные цели не заданы';
-  const numOk = (v, max, integer) => {
-    // IG13-230: null = та же явная очистка, что '' (обработчик даёт 0).
-    // ПDH0114D16-SW03: пробельное поле — та же очистка, как web goalNum,
-    // а не «вне диапазона» с неназванной причиной.
-    if (v === null || (typeof v === 'string' && v.trim() === '')) return true;
-    const n =
-      typeof v === 'number'
-        ? v
-        : typeof v === 'string' &&
-            /^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d*)?$/.test(
-              v.trim(),
-            ) /* DH0944D16-ZAD04 промежуточное «61,» = 61 */
-          ? Number(
-              v
-                .trim()
-                .replace(/[ \u00a0\u202f]/g, '')
-                .replace(',', '.'),
-            ) /* П27GB-XE08 группировка «10 000», битая отклоняется */ /* ПDH0846-BX02 запятая как в форме/обработчике */
-          : NaN;
-    return Number.isFinite(n) && n >= 0 && n <= max && (!integer || Number.isInteger(n));
-  };
-  if (hasBattles && !numOk(snap.targetBattles, 100000, true))
+  if (hasBattles && goalNumStrict(snap.targetBattles, 100000, true) === null)
     return 'цель по боям вне диапазона 0..100000';
-  if (hasWinrate && !numOk(snap.targetWinrate, 100, false))
+  if (hasWinrate && goalNumStrict(snap.targetWinrate, 100, false) === null)
     return 'цель по винрейту вне диапазона 0..100';
   return null;
+}
+// П23DG232: разбор для обработчика тем же каноном: отсутствующее поле
+// сохраняет прежнее (битое не воскресает), ''/null очищает, хвост-мусор
+// и сверх капа — null (честный отказ, прежние цели целы).
+function parseDailyGoals(value, prev) {
+  if (!isObj(value)) return null;
+  let snap;
+  try {
+    snap = {
+      keys: Object.keys(value),
+      hasBattles: Object.hasOwn(value, 'targetBattles'),
+      hasWinrate: Object.hasOwn(value, 'targetWinrate'),
+      targetBattles: value.targetBattles,
+      targetWinrate: value.targetWinrate,
+    };
+  } catch {
+    return null;
+  }
+  if (snap.keys.some((k) => k !== 'targetBattles' && k !== 'targetWinrate')) return null;
+  if (!snap.hasBattles && !snap.hasWinrate) return null;
+  const prevGoals = prev && typeof prev === 'object' ? prev : {};
+  const battles = snap.hasBattles
+    ? goalNumStrict(snap.targetBattles, 100000, true)
+    : (goalNumStrict(prevGoals.targetBattles, 100000, true) ?? 0);
+  const winrate = snap.hasWinrate
+    ? goalNumStrict(snap.targetWinrate, 100, false)
+    : (goalNumStrict(prevGoals.targetWinrate, 100, false) ?? 0);
+  if (battles === null || winrate === null) return null;
+  return { targetBattles: battles, targetWinrate: winrate };
 }
 // AC2: путь скриншота скаута — только локальная картинка, не UNC-сеть
 // и не произвольный файл (win.ini и т.п.); происхождение из пикера
@@ -557,6 +581,7 @@ function recordBattleError(value) {
 // IG12-230: exports заморожен, как у ipc-validate/ipc-specs.
 module.exports = Object.freeze({
   dailyGoalsError,
+  parseDailyGoals,
   scoutPathError,
   importTextError,
   licensePathError,

@@ -21553,18 +21553,18 @@ ipcMain.handle('delete-all-data', async () => {
   } catch (e) { return { ok: false, message: 'Не удалось удалить данные: ' + scrubErrorText(e) }; } /* DH1026D16-ZAT03 */
 });
 ipcMain.handle('set-daily-goals', (_e, g) => {
-  // ПDVN6-230: цель винрейта с запятой ('61,95' из ru/pl ввода/импорта)
-  // не урезается parseFloat до 61.
-  // ПDH0846-BX07: отсутствующее поле сохраняет прежнее, явная ''/null очищает.
-  const prevGoals = store.dailyGoals || { targetBattles: 0, targetWinrate: 0 };
-  const hasB = g && Object.hasOwn(g, 'targetBattles');
-  const hasW = g && Object.hasOwn(g, 'targetWinrate');
-  const twRaw = g?.targetWinrate;
-  const tw = typeof twRaw === 'string' && twRaw.trim() !== '' ? parseFloat(twRaw.replace(/[ \u00a0\u202f]/g, '').replace(',', '.')) : twRaw; // П27GB-XE08
-  setStoreField('dailyGoals', {
-    targetBattles: hasB ? Math.max(0, parseInt(typeof g.targetBattles === 'string' ? g.targetBattles.replace(/[ \u00a0\u202f]/g, '') : g.targetBattles, 10) || 0) : (prevGoals.targetBattles || 0), // П27GB-XE08 «10 000» не обрезается до 10
-    targetWinrate: hasW ? Math.max(0, Math.min(100, (typeof tw === 'number' && Number.isFinite(tw) ? tw : 0))) : (prevGoals.targetWinrate || 0),
-  });
+  // П23DG232: тот же строгий канон, что валидатор IPC и импорт: хвост-мусор
+  // («10abc», «61,95abc», «1e3», «61%») отклоняется, а не обрезается молча;
+  // бои целые с капом 100000 поименно, винрейт 0..100 с запятой «61,95»/«61,»
+  // и группировкой «10 000» (ПDVN6-230/П27GB-XE08); отсутствующее поле
+  // сохраняет прежнее, явная ''/null очищает (ПDH0846-BX07), битое прежнее
+  // не воскресает. Отказ честный: прежние цели целы, причина названа.
+  // Вторая линия после валидатора IPC: обработчик сам не мягче канона.
+  // Числовой 1e21 не превращается в 1, сверх капа не сохраняется.
+  // Пакет с такими целями обратно импортируется по тому же канону.
+  const goals = IpcValidate.parseDailyGoals(g, store.dailyGoals);
+  if (!goals) return { ok: false, goals: store.dailyGoals, message: 'Цели на день не сохранены: бои — целое число от 0 до 100000, винрейт — число от 0 до 100 (можно с запятой). Прежние цели сохранены.' };
+  setStoreField('dailyGoals', goals);
   saveStore(); broadcast(); return { ok: true, goals: store.dailyGoals };
 });
 ipcMain.handle('dismiss-whats-new', () => { if (!(typeof store.lastSeenVersion === 'string' && compareVersions(store.lastSeenVersion, APP_VERSION) > 0)) setStoreField('lastSeenVersion', APP_VERSION); saveStore(); broadcast(); return true; }); // CC04-230: откат не перезаписывает отметку вниз, как mark-whats-new-seen
