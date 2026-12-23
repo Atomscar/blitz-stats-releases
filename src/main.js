@@ -3,7 +3,7 @@
 let swallowedErrorCount = 0;
 let swallowedLogging = false;
 function noteSwallowedError(err) {
-  // П28KT28-KY02: обработчик catch сам не бросает (бросающий геттер name, бросающий console.log) и флаг лога сбрасывается всегда — иначе лог проглоченных ошибок глохнет до конца процесса.
+
   try {
     swallowedErrorCount += 1;
     if (swallowedLogging || (swallowedErrorCount !== 1 && swallowedErrorCount % 100 !== 0)) return;
@@ -14,27 +14,26 @@ function noteSwallowedError(err) {
   } catch (e) { swallowedErrorCount += 1; } finally { swallowedLogging = false; }
 }
 globalThis.__blitzNoteSwallowed = noteSwallowedError;
-// П23CO-HR02: buyer-audit — один слушатель ошибок на окно (guard __errsInstalled), между сценариями только сброс массива: одна ошибка записывается один раз, а не по числу прошедших сценариев.
 const AUDIT_ERRS_JS = "if (!window.__errsInstalled) { window.__errsInstalled = true; window.__errs=[]; window.addEventListener('error', function(e){ window.__errs.push(String(e.message||e.error||e) + ' @@ ' + ((e.error && e.error.stack) || '').split(String.fromCharCode(10)).slice(0,3).join(' | ')); }); } else { window.__errs = []; } 'ok'";
-// 2.2.6 (D-M1, R-PERF-02): отсчёт запуска — от загрузки модуля. QO29 (QO2154-01): вычистка BLITZ_* в packaged — ДО compile cache: enableNodeCompileCache читает BLITZ_DISABLE_COMPILE_CACHE, чужой env покупателя не должен действовать раньше гейта (повторная вычистка ниже идемпотентна и страхует остальные чтения).
+
 const BLITZ_E2E_MODE = process.env.BLITZ_E2E === '1'; const WIDGET_EMPTY_HOOK = process.env.BLITZ_TEST_WIDGET_EMPTY === '1' ? '1' : undefined; // Ф45-B/Ф57-P: оба флага — точное '1', захват ДО вычистки BLITZ_* ниже, дальше только константы; env в packaged вычищается как раньше. E2E гасит фоновую сеть/updater/трей/диалоги и гарантирует окно; WIDGET_EMPTY — единственный allowlist testOverride в packaged (smoke установленного exe, свежий store), адреса/ключи не открывает.
 try { const __appQO = require('electron').app; if (__appQO?.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } } catch (e) { noteSwallowedError(e); }
 const Startup230 = require('./startup230.js'); try { Startup230.enableNodeCompileCache({ dir: require('node:path').join(require('electron').app.getPath('userData'), 'compile-cache') }); } catch (e) { noteSwallowedError(e); } const { performance } = require('node:perf_hooks'); // 2.3.0 п.155: compile cache до остальных локальных require
 performance.mark('blitz-start');
-// 2.2.6 smoke #9 (11 Dec 2026): ранний лог запуска — если Playwright снова зависнет на electron.launch, в логе будет видно, дошёл ли main.js до старта.
+
 try { console.log('[BOOT] Blitz Stats main.js start pid=' + process.pid + ' platform=' + process.platform); } catch (e) { noteSwallowedError(e);}
 const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Tray, Menu, clipboard, ClipboardItem, nativeImage, shell, screen, safeStorage, crashReporter, session, nativeTheme, powerMonitor, utilityProcess, desktopCapturer, net: electronNet } = require('electron'); if (app.isPackaged) { for (const k of Object.keys(process.env)) { if (k.startsWith('BLITZ_') && (BLITZ_E2E_MODE || k !== 'BLITZ_ENABLE_SANDBOX')) delete process.env[k]; } } // ПБК2-230+Ф23-C: packaged вычищает все BLITZ_* (кроме BLITZ_ENABLE_SANDBOX — только усиливает песочницу) до чтений/модулей: BLITZ_TEST_* и BLITZ_PERF/BLITZ_SHOTS у покупателя не действуют, dev/xvfb хуки сохраняются; одна строка — main не растёт
 const path = require('node:path');
 const fs = require('node:fs');
-// Распил main.js порция 1 (2.3.0): чистые функции/константы — в main-core230.js, имена в main прежние (деструктуризация).
+
 const { safeFilePart, escapeHtmlText, plural, localAchPath, ACH_IMG_FALLBACK, achNameRu, achDescRu, FULL_W, FULL_H, WIDGET_H, WIDGET_SIZES, WIDGET_SCALE_MIN, WIDGET_SCALE_MAX, clampWidgetScale, scaledWidgetSize, WIDGET_ROW_DEFS, WIDGET_ROW_IDS,
   defaultWidgetRows, normalizeWidgetRows, visibleWidgetRows, widgetGridPos, nearestGridCell, clampWidgetPos, clampWidgetPosNearest, clampWidgetPosForDisplay, SYSTEM32_DIR, POWERSHELL_EXE, DAY_MS, WIDGET_RESTART_LIMIT, WIDGET_RESTART_WINDOW_MS, WIDGET_RESTART_DELAYS_MS, widgetRestartDecision, sessionStreak,
   GAME_DAY_HOUR, gameDayStr, gameDayShift, isStoreLike, assignStoreSafe, pruneUnknownStoreFields, STORE_SCHEMA_VERSION, migrateStore, wgApiErrorMessage, wgApiBodyError, classifyApiError, API_ERROR_KIND_TEXT, mapApiErrorKindToNew, apiErrorNewKind, STATS_RETRY_DELAYS_MS, WG_RATE_LIMIT_DELAYS_MS, jitteredDelay, fmtIntLang, fmtPctLang, battlesWordLang, winsWordLang } = require('./main-core230.js'); // П23AB-BR01/BR02
-// Распил main.js порция 2 (2.3.0): чистые функции/константы — в main-core2-230.js, имена в main прежние (деструктуризация).
+
 const { lazyRequire, isAllowedAuthNavigation, SNAPSHOT_KEEP_DAYS, BATTLE_HISTORY_KEEP_DAYS, BATTLE_HISTORY_MAX_ENTRIES, fmtLogArg, sessionMetricBase, RECENT_OPTIONS, TANK_PROFILE_FIELDS, tankIconId, blitzkitTankIconExe, coalesceSearch, RATED_LEAGUE_RU, buildCareer,
   goalCurrentValue, normalizeGoal, normalizeAchImage, cleanAchName, classifyError, masteryFromAchievements, masteryFromTankRecord, strictMasteryMark, masteryDiagShape, blitzkitTankIcon, trackingTotals, deltaField, TRACK_STAT_KEYS, DEFAULT_TRACKING_COLUMNS, AVERAGES_TTL_MS, BLITZKIT_AVERAGES_URL, averagesToCompact,
   averagesFromCompact, pruneTankSnapshots, DIRECT_UPDATE_BASE, REVOKED_KEYS_URL, AI_PROVIDERS, cleanAiText, duoSideTotals, BOOLEAN_CHANNELS, channelAllowedForWindow, rejectedSettingsFields, isPlainObj } = require('./main-core2-230.js');
-// Распил main.js порция 3 (2.3.0): чистые функции/константы — в main-core3-230.js, имена в main прежние (деструктуризация).
+
 const { eventOrderMonitor, inputJournal, eventLoopDelay, eventLoopDelaySummary, perfMark, protoArgs, pendingDeepLinks, isPortableExe, recoveryNotices,
   noteRecovery, ERROR_LOG_MAX_BYTES, errorLogSuppressor, guardedDialog, guardedMessageBox, dialogCancelResult, widgetAutoCompact, widgetWidth, storeMutationJournal, KEY_ENC_PREFIX,
   keyEncFailedBySlot, cachedSecretEncs, STORE_SIZE_LIMIT_BYTES, STORE_WRITE_DEBOUNCE_MS, atomicFallbackLog, ERROR_REPORT_URL, AI_GATEWAY_URL, aiExact,
@@ -43,7 +42,7 @@ const { eventOrderMonitor, inputJournal, eventLoopDelay, eventLoopDelaySummary, 
   isWgUrl, wgRateGate, searchPlayersInFlight, searchClansInFlight, TANK_STATS_FIELDS_FULL, TANK_STATS_FIELDS_NO_TIME, TANK_STATS_FIELDS_MIN,
   tankStatsEntry, aiStepError, cleanTankNameForPrompt, aiChainFailure, WG_AUTH_APP_ID, wotApiHost, widgetRecovery, stopWidgetHeartbeat, TOAST_W, TOAST_H,
   deferAfterShow, flushDeferredAfterShow, tankClasses, tankCamo, OFFLINE_THEME_VALUES, recentRendererErrors } = require('./main-core3-230.js');
-// Распил волна 103: OTA-чистые функции/состояние — main-core4-230.js.
+
 const { otaOpState, beginOtaOp, endOtaOp, otaEventIsCurrent, withTimeout, updateInfoToState: updateInfoToStateCore, createDownloadOpener } = require('./main-core4-230.js'); const Keyboard230 = require('./keyboard230.js'); // фронт L фазы 23: клавиатура/контекстное меню/Ctrl+F/F5 (модуль в build.files)
 const PreloadError230 = require('./preload-error230.js'); // useful №1272 фаза 24 фронт I: слепая зона preload-error (модуль в build.files)
 const https = require('node:https');
@@ -53,7 +52,7 @@ const P1Features = lazyRequire('./renderer/p1-features.js'); // п.304: WN8/пр
 const GameFeatures = lazyRequire('./renderer/game-features.js'); // пакет 5б: одна копия с рендерером (корневой дубль удалён) // 2.2.5 (P1): streaks/tilt, карты/режимы из реплеев, hall of fame — общий модуль с сайтом
 const TankSpecs = lazyRequire('./renderer/tank-specs.js'); // пакет 5б: одна копия с рендерером (корневой дубль удалён) // 2.2.5 (P1): базовые ТТХ 724 танков из файлов игры 11.22 — Tankopedia-лайт
 const ReplayParser = lazyRequire('./replay-parser.js'); // 2.2.5 (P1, п.59–60): чистый парсер .wotbreplay (порт wotbreplay-parser, MIT) — карты/режимы/взвод/кредиты только из реплеев
-// 2.2.6 (D-M1, Q02): Discord — ОПЦИОНАЛЬНЫЙ модуль: если файл повреждён/недоступен, приложение работает без Rich Presence, а не падает при запуске. Заглушка повторяет интерфейс di
+
 let DiscordRPC;
 try { DiscordRPC = require('./discord-rpc.js'); } catch (e) { DiscordRPC = { DISCORD_SETUP: ['1. Открой сайт Discord для разработчиков и нажми «New Application».', '2. Имя — «Blitz Stats». Сохрани, скопируй Application ID (это Client ID).', '3. Слева «Rich Presence» → «Art Assets»: загрузи картинку-логотип (ключ: blitz_logo, до 300 ассетов бесплатно).', '4. Вставь Client ID в настройки Blitz Stats (поле «Discord Client ID») и включи Rich Presence.', '5. Discord должен быть запущен на том же ПК. Без Discord статус просто не показывается — ошибки нет.'].join('\n'), createDiscordPresence: (opts) => { const o = opts && typeof opts === 'object' ? opts : {}; const safeStub = (fn, fb) => { try { return typeof fn === 'function' ? fn() : fb; } catch (e) { return fb; } }; const getEnabled = () => { try { return o.getEnabled; } catch (e) { return null; } }; const getClientId = () => { try { return o.getClientId; } catch (e) { return null; } }; return { status: () => ({ enabled: safeStub(getEnabled(), false) === true, hasClientId: /^[1-9]\d{16,19}$/.test(typeof safeStub(getClientId(), '') === 'string' ? safeStub(getClientId(), '').trim() : ''), installed: false, connected: false, reconnecting: false, setFailed: false }), update: () => ({ ok: false, reason: 'not-installed' }), start: async () => ({ ok: false, reason: 'not-installed' }), stop: async () => ({ ok: true, already: true }), buildActivity: () => ({ details: 'World of Tanks Blitz', state: 'Blitz Stats', largeImageKey: 'blitz_logo', largeImageText: 'Blitz Stats', smallImageKey: undefined, startTimestamp: undefined, instance: false }), DISCORD_SETUP: '' }; } /* DH1304D16-ZDC03 заглушка повторяет контракт discord-rpc: строгий enabled, snowflake, setFailed */ }; try { console.log('[discord] модуль недоступен, Rich Presence отключён: ' + (e?.message)); } catch (e2) { noteSwallowedError(e2);} } // 2.2.6 (№3): Discord Rich Presence — без Client ID честно отключён
 const Hotkeys = lazyRequire('./hotkeys.js'); // 2.2.6 (№4): горячие клавиши виджета, по умолчанию Ctrl+Shift+B
@@ -12066,6 +12065,7 @@ function cancelWidgetDragSession230() {
   try { applyWidgetSettings(); } catch (e) { noteSwallowedError(e); }
 }
 function armWidgetDragWatchdog230() {
+  if (widgetDragEscapeArmed) { if (widgetDragEscapeWatchdog) clearTimeout(widgetDragEscapeWatchdog); widgetDragEscapeWatchdog = setTimeout(() => { widgetDragEscapeWatchdog = null; disarmWidgetDragEscapeOnly(); }, 20000); if (widgetDragEscapeWatchdog.unref) widgetDragEscapeWatchdog.unref(); } /* П23WD234 оба сторожа симметрично, потолок 20 с от движения */
   if (widgetDragWatchdog) clearTimeout(widgetDragWatchdog);
   const session = widgetManualDrag;
   widgetDragWatchdog = setTimeout(() => { widgetDragWatchdog = null; if (widgetManualDrag && widgetManualDrag === session) cancelWidgetDragSession230(); }, 20000);

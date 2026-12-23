@@ -10,6 +10,9 @@ name: Release rebuild 2.3.4 (QC fixes before channel)
 # Повторный запуск 23 Dec 2026 вечером: первая пересборка упала на
 # gate (ratchet main/coach229 после QC 19:49, уже ужаты, caps снижены
 # до факта, unit/Test на голове зелёные), QC 20:04 включён поименно.
+# Вторая пересборка 23 Dec 2026 вечером: QC 20:24 (Escape отмены
+# перетаскивания виджета умирал через 20 с живого жеста) включён
+# поименно, сторож widget-drag-escape234 зелёный, ratchet ужаты.
 on:
   push:
     branches: [main]
