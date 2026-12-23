@@ -480,7 +480,7 @@ function scanSource(src, label) {
   const observers = [];
   const violations = [];
   const reObs =
-    /new\s+(?:window\s*\.\s*|globalThis\s*\.\s*)?(?:MutationObserver|ResizeObserver|IntersectionObserver)\s*\(/g; // П23OB234 все три вида
+    /new\s+(?:window\s*\.\s*|globalThis\s*\.\s*)?(?:MutationObserver|ResizeObserver|IntersectionObserver|PerformanceObserver(?:Ctor)?)\s*\(/g; // П23OB234+П23PO234 все четыре вида
   for (let m = reObs.exec(masked); m; m = reObs.exec(masked)) {
     let i = m.index + m[0].length;
     while (i < masked.length && /\s/.test(masked[i])) i++;
@@ -663,14 +663,24 @@ test('MO-gate exe: в прод-дереве нет безусловных DOM-з
   let observers = 0;
   for (const file of prodFiles()) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');
-    if (!/(?:Mutation|Resize|Intersection)Observer/.test(src)) continue;
+    if (!/(?:Mutation|Resize|Intersection|Performance)Observer/.test(src)) continue; // П23PO234
     const r = scanSource(src, file);
     observers += r.observers;
     // П23OB234: оконные ResizeObserver виджета поименно разрешены без
     // disconnect (живут весь срок окна), остальные обязаны отключаться.
     const windowLifetime = ['renderer/index.html', 'web-blitz.js'].includes(file);
-    if (r.observers > 0 && r.disconnects === 0 && !windowLifetime) {
-      problems.push(file + ': наблюдатель без disconnect()');
+    // П23PO234: disconnect на каждый наблюдатель; оконное исключение —
+    // ровно один наблюдатель на срок окна, не весь файл.
+    const exempt = windowLifetime ? 1 : 0;
+    if (r.observers > exempt && r.disconnects < r.observers - exempt) {
+      problems.push(
+        file +
+          ': наблюдателей ' +
+          r.observers +
+          ', disconnect ' +
+          r.disconnects +
+          ' — отключение не на каждый',
+      );
     }
     for (const v of r.violations) {
       problems.push(
