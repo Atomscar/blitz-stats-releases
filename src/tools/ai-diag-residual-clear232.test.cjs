@@ -32,11 +32,13 @@ const paths = () => [
   ['wgLogout', seg('async function wgLogout()', 'function wgAuthState()')],
   ['keyChanged', seg('keyChanged = true;', 'if (typeof s.gpuSafeMode')],
 ];
-// четыре поля находки поименно с пустыми значениями канона
+// пять полей находок поименно с пустыми значениями канона: пятое —
+// срок паузы локального ИИ (контроль 06:05 CET), та же семья пауз.
 const FOUR = [
   "setStoreField('diagExplainCache', {})",
   "setStoreField('aiLastAt', null)",
   "setStoreField('aiGatewayRetryUntil', 0)",
+  "setStoreField('aiLocalFallbackUntil', 0)",
   "setStoreField('lastRefreshSkipped', false)",
 ];
 const MEMORY = ['aiLastRequestAt = 0', 'aiGatewayRetryUntil = 0', "aiGatewayLastError = ''"];
@@ -61,6 +63,7 @@ test('П23AI232 канон pm228 несёт четыре поля, смена в
   assert.deepStrictEqual(Pm.ACCOUNT_SCOPED_FIELDS.diagExplainCache, {});
   assert.strictEqual(Pm.ACCOUNT_SCOPED_FIELDS.aiLastAt, null);
   assert.strictEqual(Pm.ACCOUNT_SCOPED_FIELDS.aiGatewayRetryUntil, 0);
+  assert.strictEqual(Pm.ACCOUNT_SCOPED_FIELDS.aiLocalFallbackUntil, 0);
   assert.strictEqual(Pm.ACCOUNT_SCOPED_FIELDS.lastRefreshSkipped, false);
   const now = Date.now();
   const seeded = () => ({
@@ -70,6 +73,7 @@ test('П23AI232 канон pm228 несёт четыре поля, смена в
     diagExplainCache: { sig: { text: 'объяснение прежнего' } },
     aiLastAt: new Date(now - 1000).toISOString(),
     aiGatewayRetryUntil: now + 3600000,
+    aiLocalFallbackUntil: now + 1800000,
     lastRefreshSkipped: true,
   });
   // тот же владелец состояние не теряет
@@ -77,15 +81,23 @@ test('П23AI232 канон pm228 несёт четыре поля, смена в
   Pm.resetAccountScoped(own, 111, 'eu');
   assert.strictEqual(own.lastRefreshSkipped, true);
   assert.ok(own.aiGatewayRetryUntil > now);
+  assert.ok(own.aiLocalFallbackUntil > now);
   // смена владельца гасит все четыре поименно
   const st = seeded();
   const res = Pm.resetAccountScoped(st, 222, 'eu');
-  for (const f of ['diagExplainCache', 'aiLastAt', 'aiGatewayRetryUntil', 'lastRefreshSkipped']) {
+  for (const f of [
+    'diagExplainCache',
+    'aiLastAt',
+    'aiGatewayRetryUntil',
+    'aiLocalFallbackUntil',
+    'lastRefreshSkipped',
+  ]) {
     assert.ok(res.cleared.includes(f), 'смена владельца не чистит ' + f);
   }
   assert.deepStrictEqual(st.diagExplainCache, {});
   assert.strictEqual(st.aiLastAt, null);
   assert.strictEqual(st.aiGatewayRetryUntil, 0);
+  assert.strictEqual(st.aiLocalFallbackUntil, 0);
   assert.strictEqual(st.lastRefreshSkipped, false);
 });
 
@@ -107,8 +119,16 @@ test('П23AI232 сайт: пауза шлюза в каноне и памяти,
   );
   const clear = web.slice(b, web.indexOf('function quarantineUnmarkedScopedWeb', b + 1));
   assert.ok(clear.includes('aiGatewayRetryUntil = 0'), 'web clear гасит живую паузу шлюза');
-  // остальных трёх полей находки на сайте нет поименно — класс закрыт отсутствием
-  for (const f of ['diagExplainCache', 'lastRefreshSkipped']) {
+  // метка троттла Pollinations — аналог aiLastAt на сайте, та же семья:
+  // в каноне поименно, seeded-снятие краснеет.
+  assert.ok(canon.includes('aiPollinationsLastAt: 0'), 'web канон без aiPollinationsLastAt: 0');
+  assert.strictEqual(
+    canon.replace('aiPollinationsLastAt: 0', '').includes('aiPollinationsLastAt: 0'),
+    false,
+    'web seeded aiPollinationsLastAt',
+  );
+  // остальных полей находки на сайте нет поименно — класс закрыт отсутствием
+  for (const f of ['diagExplainCache', 'lastRefreshSkipped', 'aiLocalFallbackUntil']) {
     assert.ok(!web.includes(f), 'web неожиданно несёт ' + f + ' вне канона');
   }
 });
