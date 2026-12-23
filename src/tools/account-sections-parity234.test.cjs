@@ -55,3 +55,21 @@ test('П23AB234: списки аккаунт-разделов exe и web рав�
   // Seeded: расхождение на одно имя краснит.
   assert.notDeepEqual([...exe, 'seeded234'].sort(), [...webList].sort());
 });
+
+test('П23IG234: второй страж импорта равен валидатору поименно (QC 18:19)', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
+  const core6 = fs.readFileSync(path.join(ROOT, 'renderer', 'p1-features-core6.js'), 'utf8');
+  const listOf = (text, marker) => {
+    const i = text.indexOf(marker);
+    assert.ok(i >= 0, 'маркер списка не найден: ' + marker);
+    const m = text.slice(i, i + 900).match(/\[((?:'[^']+',?)+)\]/);
+    assert.ok(m, 'список не найден после ' + marker);
+    return m[1]
+      .split(',')
+      .map((x) => x.trim().replace(/'/g, ''))
+      .sort();
+  };
+  const guard = listOf(main, 'function d0HasData');
+  const validator = listOf(core6, 'var hasAccountData');
+  assert.deepEqual(guard, validator, 'списки стража и валидатора расходятся поименно');
+});
