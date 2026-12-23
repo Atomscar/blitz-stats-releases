@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-W58gU0Vz/x1PHAFZB0FQRV1cLCZSJx5IwC/e2KUDs3Y=' 'sha256-s4qjJdsOSHPTtL5qrjrE5XALUUWtm1c4KZ/UY4yKtFs='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-W58gU0Vz/x1PHAFZB0FQRV1cLCZSJx5IwC/e2KUDs3Y=' 'sha256-EutDMz/VRxAzue4vzYQ9r3ouIzKAgwcvqI6z638oYds='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -1046,16 +1046,34 @@ document.addEventListener('error', function (e) {
         if (settled || reg.lastGen > gen) { /* ПDH0144D17-ZLW01 старое поколение после более нового успеха не откатывает буфер и реестр, в том числе в пределах дедлайна */
           if (reg.lastGen > gen && reg.lastText === text) { settled = true; done(); return; }
           if (reg.lastGen > gen && (reg.lastText || reg.lastUnknown)) {
-            var restore = reg.lastText;
-            try { Promise.resolve(navigator.clipboard.writeText(restore || '')).catch((e) => { globalThis.__blitzNoteSwallowed && globalThis.__blitzNoteSwallowed(e); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } /* ПDH0144D17-ZLW06 нативная копия без текста: устаревшая запись убирается */
-            try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+            var restoreLocal232 = function(){
+              var restore = reg.lastText;
+              try { Promise.resolve(navigator.clipboard.writeText(restore || '')).catch((e) => { globalThis.__blitzNoteSwallowed && globalThis.__blitzNoteSwallowed(e); }); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } /* ПDH0144D17-ZLW06 нативная копия без текста: устаревшая запись убирается */
+              try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+            };
+            // П23CR232: тост перед локальным восстановлением сверяется с
+            // main — сброс реестра после начала копирования гасит
+            // локальный реестр тоста, прежняя копия не восстанавливается.
+            var queried232 = false;
+            try {
+              if (window.blitz && typeof window.blitz.copyRegistry === 'function') {
+                queried232 = true;
+                Promise.resolve(window.blitz.copyRegistry({ action: 'restore', text: text, since: startedAtZAC })).then(function(latest){
+                  if (latest && latest.reset) { reg.gen += 1; reg.lastGen = reg.gen; reg.lastText = null; reg.lastUnknown = true; try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } }
+                  else if (latest && latest.restored) { try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } }
+                  else restoreLocal232();
+                }).catch(function(){ restoreLocal232(); });
+              }
+            } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
+            if (!queried232) restoreLocal232();
           } else if (settled) {
             var queriedZAC = false;
             try {
               if (window.blitz && typeof window.blitz.copyRegistry === 'function') {
                 queriedZAC = true;
                 Promise.resolve(window.blitz.copyRegistry({ action: 'restore', text: text, since: startedAtZAC })).then(function(latest){
-                  if (latest && latest.restored) { /* DH1009D16-ZAR02 main сам вернул более новую копию */
+                  if (latest && latest.reset) { reg.gen += 1; reg.lastGen = reg.gen; reg.lastText = null; reg.lastUnknown = true; try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } } /* П23CR232 локальный реестр тоста погашен сбросом main */
+                  else if (latest && latest.restored) { /* DH1009D16-ZAR02 main сам вернул более новую копию */
                     try { toast.title = toastLabel('copyLateKept'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); }
                   } else { reg.lastGen = gen; reg.lastText = text; noteMainCopy(); try { toast.title = toastLabel('copyLateDone'); } catch (err) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(err); } }
                 }).catch(function(){ reg.lastGen = gen; reg.lastText = text; });

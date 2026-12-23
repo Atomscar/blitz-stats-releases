@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-wZLBlGWLQoRpUTUxBBZJDBCiB9Cd+z79r3cuX1WXY7s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-KFh0EABd231tAPNmpZ2z1gVvdFCPLjzMxZCfs7HkOw4='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -5925,12 +5925,31 @@ function copyTextHC10(text, env){
           // иначе честно говорим, что буфер обновлён поздно.
           if (reg.lastGen > gen && reg.lastText === text) { finish(true); return; } /* ПDH0144D17-ZLW01 тот же текст уже последний */
           if (reg.lastGen > gen && (reg.lastText || reg.lastUnknown)) {
-            const restore = reg.lastText;
-            let restoredSync = false;
-            if (restore) { try { restoredSync = typeof reg.lastRestore === 'function' && reg.lastRestore() === true; } catch (e) { swallow(e); } }
-            if (!restoredSync) { try { Promise.resolve(nav.clipboard.writeText(restore || '')).catch((e) => { noteSwallowedError(e); }); } catch (e) { swallow(e); } } /* ПDH0144D17-ZLW06 нативная копия без текста: устаревшая запись убирается, а не остаётся вместо неё */
-            lateNote('Позднее копирование не затерло буфер: в нём осталось последнее скопированное.');
-            finish(false); /* ПDH0144D17-ZLW01 устаревшее поколение честно не успех */
+            const restoreLocal232 = () => {
+              const restore = reg.lastText;
+              let restoredSync = false;
+              if (restore) { try { restoredSync = typeof reg.lastRestore === 'function' && reg.lastRestore() === true; } catch (e) { swallow(e); } }
+              if (!restoredSync) { try { Promise.resolve(nav.clipboard.writeText(restore || '')).catch((e) => { noteSwallowedError(e); }); } catch (e) { swallow(e); } } /* ПDH0144D17-ZLW06 нативная копия без текста: устаревшая запись убирается, а не остаётся вместо неё */
+              lateNote('Позднее копирование не затерло буфер: в нём осталось последнее скопированное.');
+              finish(false); /* ПDH0144D17-ZLW01 устаревшее поколение честно не успех */
+            };
+            // П23CR232: перед локальным восстановлением сверка с main —
+            // сброс реестра (ротация OBS, смена аккаунта, очистка) после
+            // начала копирования гасит локальный реестр главного окна и
+            // виджета, старая ссылка/текст прежнего не восстанавливаются.
+            let queried232 = false;
+            try {
+              const api232 = typeof window !== 'undefined' ? window.blitz : null;
+              if (api232 && typeof api232.copyRegistry === 'function') {
+                queried232 = true;
+                Promise.resolve(api232.copyRegistry({ action: 'restore', text: text, since: startedAtZAC })).then((latest) => {
+                  if (latest && latest.reset) { reg.gen += 1; reg.lastGen = reg.gen; reg.lastText = null; reg.lastUnknown = true; reg.lastRestore = null; lateNote('Позднее копирование не затерло буфер: в нём осталось последнее скопированное.'); finish(false); }
+                  else if (latest && latest.restored) { lateNote('Позднее копирование не затерло буфер: в нём осталось последнее скопированное.'); finish(false); }
+                  else restoreLocal232();
+                }).catch(() => restoreLocal232());
+              }
+            } catch (e) { swallow(e); }
+            if (!queried232) restoreLocal232();
           } else {
             // DH0944D16-ZAC03: более новая копия могла быть в другом окне/main.
             let queried = false;
@@ -5939,7 +5958,8 @@ function copyTextHC10(text, env){
               if (api && typeof api.copyRegistry === 'function') {
                 queried = true;
                 Promise.resolve(api.copyRegistry({ action: 'restore', text: text, since: startedAtZAC })).then((latest) => {
-                  if (latest && latest.restored) { /* DH1009D16-ZAR02 main сам вернул более новую копию, чужой текст окну не выдаётся */
+                  if (latest && latest.reset) { reg.gen += 1; reg.lastGen = reg.gen; reg.lastText = null; reg.lastUnknown = true; reg.lastRestore = null; lateNote('Позднее копирование не затерло буфер: в нём осталось последнее скопированное.'); } /* П23CR232 локальный реестр погашен сбросом main */
+                  else if (latest && latest.restored) { /* DH1009D16-ZAR02 main сам вернул более новую копию, чужой текст окну не выдаётся */
                     lateNote('Позднее копирование не затерло буфер: в нём осталось последнее скопированное.');
                   } else { reg.lastGen = gen; reg.lastText = text; noteMainCopy(); lateNote('Скопировано поздно — буфер обмена обновлён только сейчас.'); }
                 }).catch(() => { reg.lastGen = gen; reg.lastText = text; lateNote('Скопировано поздно — буфер обмена обновлён только сейчас.'); });

@@ -449,11 +449,37 @@ function restoreLatestCopy230(clipboard) {
   }
   return false;
 }
+function copyResetSince230(since) {
+  // П23CR232: сброс реестра (ротация токена OBS, смена аккаунта, явная
+  // очистка) после начала копирования окна — локальный реестр окна
+  // прежнюю копию не восстанавливает, main называет сброс поименно.
+  const reg = copyRegistry230();
+  return typeof since === 'number' && typeof reg.resetAt === 'number' && reg.resetAt > since;
+}
 function restoreCopy230(text, since, clipboard) {
   // DH1009D16-ZAR02: позднее копирование узкого окна не получает чужой
   // lastText — main сам возвращает в буфер более новую копию.
   const reg = copyRegistry230();
-  if (!reg.lastKind || (reg.lastKind === 'text' && reg.lastText === text))
+  if (!reg.lastKind) {
+    // П23CR232: после сброса восстанавливать нечего — устаревшая поздняя
+    // запись убирается из буфера, старая ссылка OBS не возвращается.
+    if (!copyResetSince230(since) || !clipboard) return false;
+    try {
+      const settleReset232 = (r) =>
+        r && typeof r.then === 'function'
+          ? r.then(
+              () => true,
+              () => false,
+            )
+          : true;
+      if (typeof clipboard.clear === 'function') return settleReset232(clipboard.clear());
+      if (typeof clipboard.writeText === 'function') return settleReset232(clipboard.writeText(''));
+    } catch (_e) {
+      return false;
+    }
+    return false;
+  }
+  if (reg.lastKind === 'text' && reg.lastText === text)
     return false; /* DH1119D16-ZBO03 картинка новее позднего текста — восстанавливается картинка */
   if (!(typeof since === 'number' && reg.lastAt > since)) return false;
   return restoreLatestCopy230(clipboard); /* DH1119D16-ZBO03 */
@@ -468,6 +494,7 @@ function latestCopy230() {
     lastOversize: reg.lastOversize === true /* ПDH0144D17-ZLW02 */,
     lastUnknown: reg.lastUnknown === true /* ПDH0144D17-ZLW06 */,
     lastAt: reg.lastAt,
+    resetAt: typeof reg.resetAt === 'number' ? reg.resetAt : 0 /* П23CR232 */,
   }; /* DH1119D16-ZBO03 вид последней копии назван, сама картинка наружу не выдаётся */
 }
 function resetCopyRegistry230() {
@@ -481,6 +508,7 @@ function resetCopyRegistry230() {
   reg.lastUnknown = false; /* ПDH0144D17-ZLW06 */
   reg.lastOwner = null;
   reg.lastAt = Date.now();
+  reg.resetAt = reg.lastAt; /* П23CR232 поколение сброса для окон */
 }
 async function writeClipboard230(clipboard, kind, payload, opts) {
   const o = opts || {};
@@ -650,6 +678,7 @@ module.exports = {
   noteExternalUnknownCopy230 /* ПDH0144D17-ZLW06 */,
   latestCopy230,
   resetCopyRegistry230,
+  copyResetSince230 /* П23CR232 */,
   restoreCopy230,
   restoreLatestCopy230,
   writeClipboard230,

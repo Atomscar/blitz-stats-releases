@@ -95,6 +95,7 @@
           const regVP09 =
             globalThis.__bsCopyReg; /* ПDH0509D16-VP09 реестр поколений и дедлайн, как companion */
           const genVP09 = ++regVP09.gen;
+          const startedVP09 = Date.now(); /* П23CR232 начало для сверки сброса с main */
           let timedOutVP09 = false;
           const writeVP09 = (() => {
             const w = navigator.clipboard.writeText(DEV_CABINET_URL);
@@ -107,15 +108,48 @@
                 (regVP09.lastText || regVP09.lastUnknown) &&
                 regVP09.lastText !== DEV_CABINET_URL
               ) {
+                const restoreLocal232 = () => {
+                  try {
+                    Promise.resolve(navigator.clipboard.writeText(regVP09.lastText || '')).catch(
+                      (_e) => {
+                        if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+                      },
+                    );
+                  } catch (_e) {
+                    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+                  }
+                };
+                // П23CR232: служебный экран перед локальным восстановлением
+                // сверяется с main — сброс реестра после начала копирования
+                // гасит локальный реестр, прежняя копия не возвращается.
+                let queried232 = false;
                 try {
-                  Promise.resolve(navigator.clipboard.writeText(regVP09.lastText || '')).catch(
-                    (_e) => {
-                      if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-                    },
-                  );
+                  const api232 = typeof window !== 'undefined' ? window.blitz : null;
+                  if (api232 && typeof api232.copyRegistry === 'function') {
+                    queried232 = true;
+                    Promise.resolve(
+                      api232.copyRegistry({
+                        action: 'restore',
+                        text: DEV_CABINET_URL,
+                        since: startedVP09,
+                      }),
+                    ).then(
+                      (latest) => {
+                        if (latest && latest.reset) {
+                          regVP09.gen += 1;
+                          regVP09.lastGen = regVP09.gen;
+                          regVP09.lastText = null;
+                          regVP09.lastUnknown = true;
+                          regVP09.lastRestore = null;
+                        } else if (!(latest && latest.restored)) restoreLocal232();
+                      },
+                      () => restoreLocal232(),
+                    );
+                  }
                 } catch (_e) {
                   if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
                 }
+                if (!queried232) restoreLocal232();
               } else if (timedOutVP09 && !(regVP09.lastGen > genVP09)) {
                 regVP09.lastGen = genVP09;
                 regVP09.lastText = DEV_CABINET_URL;
