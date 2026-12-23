@@ -48,6 +48,7 @@ const KNOWN_ARGS = [
   '--repo',
   '--local-installer',
   '--integrity-manifest',
+  '--flags', // П23CP234 пара канала
 ];
 const argValues = new Map();
 {
@@ -398,6 +399,34 @@ if (stagingMatch) {
   if (!Number.isInteger(pct) || pct < 0 || pct > 100)
     fail('latest.yml: stagingPercentage=' + stagingMatch[1] + ' — нужно целое 0..100');
   else ok('stagingPercentage=' + pct + ' (поэтапный rollout)');
+}
+// П23CP234 (QC 00:04): пара канала согласована поименно — версия и
+// ступень flags.json равны версии и проценту манифеста.
+{
+  const flagsPath = arg('--flags');
+  if (flagsPath) {
+    let flags = null;
+    try {
+      flags = JSON.parse(fs.readFileSync(flagsPath, 'utf8'));
+    } catch (e) {
+      fail('flags.json не читается: ' + e.message);
+    }
+    const roll = flags && flags.rollout;
+    if (!roll || roll.version !== version)
+      fail(
+        'пара канала: flags rollout.version=' + (roll && roll.version) + ' != манифест ' + version,
+      );
+    else ok('пара канала: версия flags = манифест ' + version);
+    const pct = stagingMatch ? Number(stagingMatch[1]) : 100;
+    if (!roll || roll.currentPct !== pct)
+      fail(
+        'пара канала: flags currentPct=' +
+          (roll && roll.currentPct) +
+          ' != stagingPercentage ' +
+          pct,
+      );
+    else ok('пара канала: ступень flags = stagingPercentage ' + pct);
+  }
 }
 // П23RN234 (QC 17:19): заметки о выпуске обязаны доходить до баннера:
 // манифест без releaseNotes при непустой записи журнала своей версии — FAIL.
