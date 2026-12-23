@@ -20,6 +20,7 @@ const CANON = new Set([
   'blitzSpecsSnapshot230',
   'blitzTankFilter229',
   'blitzTourDone',
+  'blitzUiZoom',
   'blitzUpdateDismissedVersion',
   'blitzVehQuery230',
   'blitzVehSort230',
