@@ -32,7 +32,8 @@ test('истёкший стоп и протухшее сохранённое с�
     null,
   );
   assert.equal(
-    A.rolloutDecisionForTarget({ currentPct: 0, fetchedAt: '2026-12-01T00:00:00Z' }, '2.3.2', NOW).action,
+    A.rolloutDecisionForTarget({ currentPct: 0, fetchedAt: '2026-12-01T00:00:00Z' }, '2.3.2', NOW)
+      .action,
     'ignored',
   );
   assert.equal(
