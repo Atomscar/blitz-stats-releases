@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-HsWdbz24SD76vtmgv9cobYTybOEUj/lXuSWVF5ZvEGk='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-zO6/Jzn6r/4k2KYCw3C9+65aM1LU1Takrm1NnUI/Sr0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1808,13 +1808,11 @@ function tankDirectoryOpts(selectedId, selectedIds) {
     tankDirectoryLoadRequested = true;
     ensureTankDirectory().then(() => { if (tankDirectory) return load(); }).catch((e) => { noteSwallowedError(e); });
   }
-  // П28LA28-LG05: точная десятичная канонизация id (как YW05): Number слипал огромные id и '0x31' с 49.
   const canonId = (id) => { if (typeof id === 'bigint') return id >= 0n ? id.toString() : 'raw:' + id; if (typeof id === 'number') return Number.isInteger(id) && id >= 0 ? BigInt(id).toString() : 'raw:' + id; const t = typeof id === 'string' ? id.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : 'raw:' + String(id); };
   const cmpTankId230 = (a, b) => { const ka = canonId(a); const kb = canonId(b); if (/^\d+$/.test(ka) && /^\d+$/.test(kb)) return ka.length - kb.length || (ka < kb ? -1 : ka > kb ? 1 : 0); return ka < kb ? -1 : ka > kb ? 1 : 0; };
   const battlesOf230 = (t) => { const nZFU = typeof t.battles === 'string' && /^\+?\d+(?:\.0+)?$/.test(t.battles.trim()) ? Number(t.battles.trim()) : t.battles; return Number.isSafeInteger(nZFU) && nZFU >= 0 && nZFU <= 1000000 ? nZFU : -1; }; /* DH1726D16-ZFU04 строковые бои каноном счётчика */
   const idOfUB04 = (t) => { const idsZFU = [t.tankId, t.tank_id, t.id].map(canonId).filter((c) => /^\d+$/.test(c) && c !== '0'); const uniqZFU = [...new Set(idsZFU)]; return uniqZFU.length === 1 ? uniqZFU[0] : null; }; /* DH1726D16-ZFU06 конфликт форм id — карантин */ // ПDH0304D16-UB04 первая канонически валидная форма tankId/tank_id/id, как keepSelected
   const playedSorted = ((S.vehicles && S.vehicles.rows && S.vehicles.rows.length) ? S.vehicles.rows : (S.topTanks || [])).filter((t) => t && typeof t === 'object' && idOfUB04(t) != null).slice().sort((a, b) => (battlesOf230(b) - battlesOf230(a)) || vehCollator().compare(String(a.name || ''), String(b.name || '')) || cmpTankId230(idOfUB04(a), idOfUB04(b))); // П28LA28-LG05 точный тай-брейк; П25DI-RV01 + П26EB-230 (TY05): равные бои — тай-брейк имя и tankId, порядок не зависит от входа
-  // П24BI-NA02: дедуп сыгранных по каноническому id (49 и «049» — один танк), как web.
   const playedSeen = new Set();
   const playedAll = playedSorted.filter((t) => { const k = idOfUB04(t); if (playedSeen.has(k)) return false; playedSeen.add(k); return true; }); // ПDH0304D16-UB04
   const playedIds = new Set(playedAll.map((t) => idOfUB04(t)));
@@ -1825,7 +1823,6 @@ function tankDirectoryOpts(selectedId, selectedIds) {
   const sel = (id) => (selectedId != null && selectedId !== '' && canonId(selectedId) === canonId(id)) ? ' selected' : '';
   // 2.2.9 ПФТ: общий фильтр; выбранный танк остаётся всегда.
   const tf = (typeof TankFilter229 !== 'undefined') ? TankFilter229 : null;
-  // П28LQ28-LQ01: удерживаются ВСЕ выбранные (лаборатория/сравнение), как web applyCommon, не только selectedId.
   const keepAll230 = (rows) => { if (!tf) return rows; const ids = [...new Set([selectedId, ...(Array.isArray(selectedIds) ? selectedIds : [])].filter((x) => x != null && x !== ''))]; if (!ids.length) return tf.keepSelected(rows, vehFilter, null, tfSpecOf, tfMasteryOf); const kept = new Set(); for (const id of ids) for (const r of tf.keepSelected(rows, vehFilter, id, tfSpecOf, tfMasteryOf)) kept.add(r); return rows.filter((r) => kept.has(r)); };
   const played = keepAll230(playedAll);
   const playedOpts = played.map((t) => { const pidUB04 = idOfUB04(t); const bZJ = battlesOf230(t); return `<option value="${escHtml(String(pidUB04))}"${sel(pidUB04)}>${escHtml(t.name || ('Танк ' + pidUB04))} (${bZJ >= 0 ? fmt(bZJ) + ' ' + plural(bZJ, 'бой', 'боя', 'боёв') : 'боёв неизвестно'})</option>`; }).join(''); // ПDH0304D16-UB04 + DH0824D16-ZJ05 подпись боёв тем же капом 1e6, что сортировка: сверхкап/дробь/строка — не факт
@@ -1858,7 +1855,6 @@ function el(html){ const d=document.createElement('div'); d.innerHTML=html; retu
 function hintEl230(text){ const d=document.createElement('div'); d.className='hint'; d.textContent=text; return d; } // фаза57E: подсказка DOM-узлом (ПOPENGREP2)
 // 2.2.4: игровой день с 05:00 местного (как main.js), не UTC.
 function gameDayStr(ms){ /* П27FN-WF01: страж как main/web (UR06) — мусор пусто, год 4 цифры */ if (ms != null && (typeof ms !== 'number' || !Number.isFinite(ms))) return ''; var d=new Date(ms==null?Date.now():ms); if (!Number.isFinite(d.getTime())) return ''; d.setHours(d.getHours()-5); if (!Number.isFinite(d.getTime()) || d.getFullYear() < 0 || d.getFullYear() > 9999) return ''; return String(d.getFullYear()).padStart(4,'0')+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
-// ПК4-230: NaN/Infinity/строка/мусор — «—», не «NaN%» и не TypeError всего рендера.
 function fmt(n){
   // ПDVN2-230: строка — только десятичная ('0x10' не 16), -0 не печатаем,
   // счётчик за пределами safe integer — невозможный, честное «—».
@@ -2235,7 +2231,6 @@ function soundQuietHoursActive(settings, atMs){
 }
 async function playSound(kind, themeOverride, cueState){
   if (cueInFlight) {
-    // ПDH0314D16-UG04: beep и предпросмотр не вытесняют отложенный звук боя/обновления.
     const prioUG = (k, o) => (k === 'beep' || o != null ? 0 : k === 'record' ? 3 : k === 'win' || k === 'loss' ? 2 : 1); // WO04 рекорд выше боя, бой выше обновления
     if (pendingCue && prioUG(kind, themeOverride) < prioUG(pendingCue.kind, pendingCue.themeOverride)) return Promise.resolve(false);
     if (pendingCue) pendingCue.resolve(false);
@@ -2996,7 +2991,6 @@ function showGenericToast(text, ms, optsWO){
     else if (!sumGrew && !sum.__toastTimer && !sum.__sumPauses.size && sum.isConnected) sum.__sumArm();
   }
 }
-// ПZ6-230: зеркальное объявление результата боя в главном окне (попап фокус у игры не крадёт).
 if (window.blitz && window.blitz.onBattleToast && typeof MODE !== 'undefined' && MODE === 'full') {
   window.blitz.onBattleToast((d)=>{
     try {
@@ -3016,7 +3010,6 @@ if (window.blitz && window.blitz.onBattleToast && typeof MODE !== 'undefined' &&
     } catch (e) { noteSwallowedError(e); }
   });
 }
-// ПZ8-230: ошибка поля связана с полем (aria-invalid + aria-describedby), снимается при вводе.
 function markFieldError(inputId, msgId, msg){
   const inp = document.getElementById(inputId);
   const m = document.getElementById(msgId);
@@ -3046,7 +3039,6 @@ document.addEventListener('input', (e)=>{
   // ПZ5-230: aria-valuetext слайдера следует за значением и единицей.
   if (el && el.type === 'range' && el.dataset && el.dataset.unit != null) el.setAttribute('aria-valuetext', String(el.value).replace('.', uiLocale() === 'en-US' ? '.' : ',') + el.dataset.unit); // П24BC-MJ06: разделитель по локали
 });
-// ПDH1119D15-ZB04 + П27IL: слушатель вне input-обработчика (иначе плодился на каждый ввод и не работал до первого ввода)
 // ПDH1119D15-ZB04: одна Tab-остановка на карусель истории; стрелки
 // влево/вправо листают нативно, вверх/вниз прокручивают видимый слайд.
 document.addEventListener('keydown', (e)=>{
@@ -3149,7 +3141,6 @@ if (typeof MODE !== 'undefined') {
     __wheelZoomRaf = requestAnimationFrame(()=>{ __wheelZoomRaf = 0; const __step = __wheelZoomAcc || 0; __wheelZoomAcc = 0; if (__step) { if (MODE === 'widget') { const curW = Math.min(2, Math.max(0.9, Number(typeof S !== 'undefined' && S && S.settings && S.settings.widgetScale) || 1)); __wheelZoomTarget = applyWidgetScaleGesture230(curW + __step, false); clearTimeout(__wheelZoomAnnounceTimer); __wheelZoomAnnounceTimer = setTimeout(()=>{ if (__wheelZoomTarget != null) applyWidgetScaleGesture230(__wheelZoomTarget, true); __wheelZoomTarget = null; }, 350); } else { __wheelZoomTarget = __uiZoom + __step; applyUiZoom(__wheelZoomTarget, false); clearTimeout(__wheelZoomAnnounceTimer); __wheelZoomAnnounceTimer = setTimeout(()=>{ if (__wheelZoomTarget != null) applyUiZoom(__wheelZoomTarget, true); __wheelZoomTarget = null; }, 350); } } }); /* П25CG-PC04: один жест — одно итоговое объявление, граница называется честно */
   }, { passive: false });
 }
-// ПZ4-230: вкладки — стрелки/Home/End (активация следует за фокусом), сортировка — Enter/Пробел на th.
 document.addEventListener('keydown', (e)=>{
   const tab = e.target && e.target.closest ? e.target.closest('[role="tab"]') : null;
   if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return; // DH1126-FO02: модификаторы/IME — системное действие, не вкладка
@@ -3597,7 +3588,6 @@ function vehResetForAccount(state){
   clearSearchSurfaces232(); vehHighlightTankId = null; /* П22SRCH232 broadcast-смена гасит все поисковые поверхности каноном */
   clearFieldDirtyTZ(); /* ПDH0826D16-ZI01 карты грязных полей прежнего аккаунта чистятся */
   try { quizState = null; localStorage.removeItem('blitz-quiz-state-v1'); localStorage.removeItem('blitz-mixer-today-v1'); localStorage.removeItem('blitzCoachNotify229'); localStorage.removeItem('blitzSoundSeen:battle'); lastBattleId = 0; pendingBattleCueId = 0; soundOwnerGen234++; if (typeof pendingCue !== 'undefined' && pendingCue) { pendingCue.resolve(false); pendingCue = null; } } catch (e) { noteSwallowedError(e); } // П29RC29-RC04+П23LS234 викторина/миксер/антиспам тренера/метка звука прежнего аккаунта гасятся
-  // П29PG29-PG09/PG07 паритет web: модалки/раздел прежнего аккаунта закрыты/сброшены.
   if (typeof closeTankCard === 'function') closeTankCard();
   if (typeof closeTank3d === 'function') closeTank3d();
   setOpen = false;
@@ -12199,10 +12189,10 @@ function bindWidgetPanel() {
     row.addEventListener('dragover', (e) => { const types = e.dataTransfer && e.dataTransfer.types ? Array.from(e.dataTransfer.types) : []; if (!w2DragId || !types.includes('application/x-blitz-widget-row')) return; e.preventDefault(); try { e.dataTransfer.dropEffect = 'move'; } catch (err) { noteSwallowedError(err); /* ignore */ } });
     row.addEventListener('drop', async (e) => { if (!w2DragId) return; e.preventDefault(); e.stopPropagation(); row.classList.remove('drop-target'); const from = w2DragId; w2DragId = null; const to = row.dataset.row; if (!from || !to || from === to) return; const rows = w2VisibleRowsAll(); const fi = rows.findIndex((x) => x.id === from), ti = rows.findIndex((x) => x.id === to); if (fi < 0 || ti < 0) return; const lbl = (W2_ROW_DEFS.find((x) => x.id === from) || {}).label || from; const it = rows.splice(fi, 1)[0]; rows.splice(ti, 0, it); await saveSettingsCaught({ widgetRows: rows }); renderDirect(); announceLive(lbl + ' — строка ' + (ti + 1) + ' из ' + rows.length); }); /* DH0949D16-ZAH02 drop анонсируется, как кнопки; П23BS-GC08: внешний drop не наш */
   });
-  document.querySelectorAll('#wSetGrid [data-cell]').forEach((b) => { b.addEventListener('click', async () => { if (window.blitz.snapWidgetToGrid) await window.blitz.snapWidgetToGrid(Number(b.dataset.cell)).catch(noteSwallowedError); }); });
-  document.querySelectorAll('#wSetDisplays [data-display]').forEach((b) => { b.addEventListener('click', async () => { if (window.blitz.setWidgetDisplay) await window.blitz.setWidgetDisplay(b.dataset.display).catch(noteSwallowedError); }); });
+  document.querySelectorAll('#wSetGrid [data-cell]').forEach((b) => { b.addEventListener('click', async () => { const r234 = window.blitz.snapWidgetToGrid ? await window.blitz.snapWidgetToGrid(Number(b.dataset.cell)).catch((e) => { noteSwallowedError(e); return null; }) : null; if (!r234 || !r234.ok) { const m234 = 'Переместить виджет не удалось' + (r234 && r234.reason === 'drag-active' ? ': идёт перетаскивание' : ''); if (typeof showGenericToast === 'function') showGenericToast(m234 + '.'); announceLive(m234, { assertive: true }); } renderDirect(); }); }); // П23WP234 отказ размещения виден поименно
+  document.querySelectorAll('#wSetDisplays [data-display]').forEach((b) => { b.addEventListener('click', async () => { const r234 = window.blitz.setWidgetDisplay ? await window.blitz.setWidgetDisplay(b.dataset.display).catch((e) => { noteSwallowedError(e); return null; }) : null; if (!r234 || !r234.ok) { const m234 = 'Перенести виджет на монитор не удалось' + (r234 && r234.reason === 'drag-active' ? ': идёт перетаскивание' : ': монитор недоступен'); if (typeof showGenericToast === 'function') showGenericToast(m234 + '.'); announceLive(m234, { assertive: true }); } renderDirect(); }); }); // П23WP234
   const dk = document.getElementById('wSetDock');
-  if (dk) dk.addEventListener('click', async () => { if (window.blitz.toggleWidgetDock) await window.blitz.toggleWidgetDock().catch(noteSwallowedError); renderDirect(); });
+  if (dk) dk.addEventListener('click', async () => { const before234 = !!(S.settings && S.settings.widgetDocked); const r234 = window.blitz.toggleWidgetDock ? await window.blitz.toggleWidgetDock().catch((e) => { noteSwallowedError(e); return before234; }) : before234; if (r234 === before234) { const m234 = 'Переключить док виджета не удалось'; if (typeof showGenericToast === 'function') showGenericToast(m234 + '.'); announceLive(m234, { assertive: true }); } renderDirect(); }); // П23WP234
   document.querySelectorAll('#wSetCloseBeh [data-closebeh]').forEach((b) => { b.addEventListener('click', async () => { await saveSettingsCaught({ closeBehavior: b.dataset.closebeh }); renderDirect(); }); });
   const mt = document.getElementById('wSetMinimizeToTray');
   if (mt) mt.onchange = async () => { await saveSettingsCaught({ minimizeToTray: mt.checked }); renderDirect(); }; // DH2129-Q
@@ -12778,7 +12768,7 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
       grip.addEventListener('dblclick', async (e) => { if (Date.now() < wDragSuppressClickUntil) return; e.stopPropagation(); await toggleGripDock230(); });
       grip.addEventListener('click', async (e) => { if (Date.now() < wDragSuppressClickUntil) return; e.stopPropagation(); const nowGrip230 = Date.now(); const prevGrip230 = window.__wGripLastClick || 0; if (prevGrip230 && nowGrip230 - prevGrip230 < 400) { window.__wGripLastClick = 0; await toggleGripDock230(); return; } window.__wGripLastClick = nowGrip230; }); /* DH1026D16-ZAV02 резервный двойной клик ручки переживает перерисовку, как у плашки */
       // HQ05-230: ручка с клавиатуры — Enter/Space тот же док, что двойной клик.
-      grip.addEventListener('keydown', async (e) => { if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing) return; const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }; const d = dirs[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); const step = e.shiftKey ? 50 : 10; const r = window.blitz.moveWidgetBy ? await window.blitz.moveWidgetBy(d[0] * step, d[1] * step).catch(() => null) : null; if (typeof announceLive === 'function') announceLive(r && r.ok ? 'Плашка виджета: x ' + r.x + ', y ' + r.y : r && r.reason === 'locked' ? 'Перемещение плашки заблокировано в настройках виджета' : 'Не удалось переместить плашку виджета'); return; } if(e.shiftKey||e.repeat) return; if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); if (window.blitz.toggleWidgetDock) await window.blitz.toggleWidgetDock(); renderDirect(); }); // DH1519-JC05 П28KU28-KW02 стрелки двигают плашку
+      grip.addEventListener('keydown', async (e) => { if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing) return; const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }; const d = dirs[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); const step = e.shiftKey ? 50 : 10; const r = window.blitz.moveWidgetBy ? await window.blitz.moveWidgetBy(d[0] * step, d[1] * step).catch(() => null) : null; if (typeof announceLive === 'function') announceLive(r && r.ok ? 'Плашка виджета: x ' + r.x + ', y ' + r.y : r && r.reason === 'locked' ? 'Перемещение плашки заблокировано в настройках виджета' : 'Не удалось переместить плашку виджета'); return; } if(e.shiftKey||e.repeat) return; if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); const before234 = !!(S.settings && S.settings.widgetDocked); const r234 = window.blitz.toggleWidgetDock ? await window.blitz.toggleWidgetDock().catch(() => before234) : before234; if (r234 === before234 && typeof announceLive === 'function') announceLive('Переключить док виджета не удалось', { assertive: true }); renderDirect(); }); // DH1519 П23WP234-JC05 П28KU28-KW02 стрелки двигают плашку
     }
     // П234-HOVER: авто-непрозрачность при наведении убрана — владелец проверял прозрачность мышью над плашкой и видел сплошной фон при любом ползунке (побег 23 Dec 13:51).
     // widget-v2 p.10: first-run chooser — one-time, three cards.

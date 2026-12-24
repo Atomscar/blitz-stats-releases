@@ -109,11 +109,14 @@ function createRecorder(deps) {
       d.installDir + '.blitz-backup',
       d.installDir + '.blitz-staging',
     ]) {
-      const markerPath = path.join(dir, fileName);
-      try {
-        fs.unlinkSync(markerPath);
-      } catch (e) {
-        if (e?.code !== 'ENOENT') note(e);
+      // П23MT234 (QC 00:59): сирота .tmp рядом с маркером убирается
+      // вместе с ним в тех же трёх папках.
+      for (const name of [fileName, fileName + '.tmp']) {
+        try {
+          fs.unlinkSync(path.join(dir, name));
+        } catch (e) {
+          if (e?.code !== 'ENOENT') note(e);
+        }
       }
     }
   }
