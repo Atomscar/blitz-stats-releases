@@ -197,6 +197,44 @@ function rolloutDecision(input) {
   ) {
     junk.push('краш-кластер шире числа отчитавшихся установок: данные несогласованы');
   }
+  // П23CN234 (QC 04:51): пороговый сигнал остановки сильнее
+  // несогласованности знаменателя — краш-кластер 10 при 0 установок
+  // и ошибки 30/20 дают stop с обеими причинами, не hold.
+  const stopReasons234 = [];
+  if (
+    validCount(i.newCrashClusterInstalls) &&
+    i.newCrashClusterInstalls >= ROLLOUT_CRASH_CLUSTER_STOP
+  )
+    stopReasons234.push(
+      'новый краш-кластер на ' +
+        i.newCrashClusterInstalls +
+        ' ПК (порог ' +
+        ROLLOUT_CRASH_CLUSTER_STOP +
+        ')',
+    );
+  if (
+    validCount(i.updateAttempts) &&
+    validCount(i.updateErrors) &&
+    i.updateAttempts >= ROLLOUT_UPDATE_MIN_ATTEMPTS &&
+    i.updateErrors / i.updateAttempts > ROLLOUT_UPDATE_ERROR_RATE_STOP
+  )
+    stopReasons234.push(
+      'ошибки обновления ' +
+        i.updateErrors +
+        '/' +
+        i.updateAttempts +
+        ' (> ' +
+        Math.round(ROLLOUT_UPDATE_ERROR_RATE_STOP * 100) +
+        '%)',
+    );
+  if (stopReasons234.length && junk.length) {
+    return {
+      action: 'stop',
+      currentPct: current,
+      nextPct: idx > 0 ? ROLLOUT_STAGES[idx - 1] : 0,
+      reasons: [...stopReasons234, ...junk],
+    };
+  }
   if (junk.length) {
     return { action: 'hold', currentPct: current, nextPct: current, reasons: junk };
   }
