@@ -1,6 +1,4 @@
 // live-diag230.js — 2.3.0 «Живая диагностика ИИ»: пульс здоровья, покрытие А-Я поверх существующих проверок, история с дедупом, объяснение
-// каждой проблемы (причина+действие), аномалии, решение об авто-отчёте при сбое, allowlist отчёта и план живого обновления экрана без
-// сброса выбора/ввода. Чистые функции без Electron и сети: сеть делает main и только когда решение/тумблер это разрешают.
 const HealthChecks = require('./health-checks230.js');
 const ReportGuard = require('./report-guard230.js');
 const DiagScrub = require('./diagnostics-scrub230.js'); // П26EK-VA07 основной scrub, не слабая копия
@@ -71,7 +69,6 @@ function publicCheckTitle(c, rawTitle) {
     ? 'Проверка без названия'
     : publicCheckId(c?.id);
 } // DH1746D16-ZFY01
-// Дедуп по id: худшее состояние побеждает (IX16), дубль не прячет fail.
 function dedupeChecks(checks) {
   const byId = new Map();
   let invalid = 0;
@@ -113,7 +110,6 @@ function applyFreshness(checks, opts) {
   const nowMs = opts && Number.isFinite(opts.now) ? opts.now : Date.now();
   const catalog = HealthChecks.CHECK_CATALOG || {};
   return checks.map((c) => {
-    // П24BK-NH07: ok без checkedAt — не зелень (unknown); числовая
     // checkedAt (мс или секунды) — настоящая дата свежести.
     if (c.checkedAt == null || c.checkedAt === '')
       return c.state === 'ok' ? Object.assign({}, c, { state: 'unknown', stale: true }) : c;
@@ -523,7 +519,10 @@ function planLivePatch(prevChecks, nextChecks, ui) {
 // DH2249-AM03: синхронный dep под бюджетом min(2000, остаток дедлайна); тяжёлые — в worker, замыкания main падают ReferenceError — fallback
 // в main.
 function createSyncDepRunner(deadlineAt) {
-  const budgetOf = () => Math.max(1, Math.min(2000, deadlineAt - Date.now()));
+  // П23DG234: тяжёлый dep (цифры) — бюджет 10 с: worker + fallback в
+  // main на медленном ПК/под coverage не укладывались в 2 с и давали
+  // ложный warn «цифры не подтверждены» при честных цифрах.
+  const budgetOf = (capMs) => Math.max(1, Math.min(capMs || 2000, deadlineAt - Date.now()));
   const runSyncDep = (fn, label) => {
     const budget = budgetOf();
     const t0 = Date.now();
@@ -552,7 +551,7 @@ function createSyncDepRunner(deadlineAt) {
     ]).finally(() => clearTimeout(timer));
   };
   const runHeavySyncDep = async (fn, label) => {
-    const budget = budgetOf();
+    const budget = budgetOf(10000);
     const t0 = Date.now();
     try {
       const { Worker } = require('node:worker_threads');
