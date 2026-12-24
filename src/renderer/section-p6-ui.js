@@ -71,7 +71,6 @@
         if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       }
     }
-    // ПDH0114D16-SU09 sweep: fallback как центральный fmt — группировка, «<1», отрицательное «—», без сырой десятичной точки.
     const n =
       typeof v === 'string' && /^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(v.trim()) ? Number(v) : v;
     if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) return '—';
@@ -87,11 +86,9 @@
         if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
       }
     }
-    // П28KX28-LA09: fallback как главный pct — кап 0..100 и края (99,999 не «100,00%», 0,001 честно «<0,01%»).
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100) return '—';
     let t = (()=>{ const s=String(Number(v.toFixed(10))); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return v.toFixed(2); const frac=(m[2]||'')+'000'; let cents=Number(m[1])*100+Number(frac.slice(0,2)); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })();
     if (v < 100 && t === '100.00') t = '99.99';
-    // ПDH0114D16-SU09: десятичный разделитель по локали ctx, как a12.
     const loc = ctx && (ctx.locale || ctx.uiLocale);
     const sep = loc === 'en-US' || loc === 'en' ? '.' : ',';
     if (v > 0 && t === '0.00') return '<0' + sep + '01%';
@@ -313,9 +310,7 @@
           fmtCap(ctx, d.battles, 1000000) +
           ' ' +
           plural(ctx, d.battles, 'бой', 'боя', 'боёв') +
-          (Number.isInteger(d.knownBattles) && d.knownBattles < d.battles
-            ? ', винрейт по ' + fmtCap(ctx, d.knownBattles, 1000000) + ' известным'
-            : '') +
+          (Number.isInteger(d.knownBattles) && d.knownBattles > 0 && d.knownBattles < d.battles ? ', винрейт по ' + fmtCap(ctx, d.knownBattles, 1000000) + ' ' + plural(ctx, d.knownBattles, 'известному', 'известным', 'известным') : '') /* П23DN234 */ +
           ')'
         : null;
     const wdParts = [wdEdge('Лучший день недели', cal.bestWeekday), wdEdge('худший', cal.worstWeekday)].filter(Boolean);
@@ -378,7 +373,7 @@
         : '') +
       ' · винрейт: ' +
       pct(ctx, pctOk(cal.winrate)) +
-      (Number.isInteger(cal.winrateKnownBattles) && cal.winrateKnownBattles < cal.totalBattles ? ' (по ' + fmtCap(ctx, cal.winrateKnownBattles, 1000000) + ' известным боям)' : '') +
+      (Number.isInteger(cal.winrateKnownBattles) && cal.winrateKnownBattles > 0 && cal.winrateKnownBattles < cal.totalBattles ? ' (по ' + fmtCap(ctx, cal.winrateKnownBattles, 1000000) + ' ' + plural(ctx, cal.winrateKnownBattles, 'известному бою', 'известным боям', 'известным боям') + ')' : '') +
       '. ' +
       esc(ctx, cal.note) +
       '</div>'
@@ -577,7 +572,7 @@
         ? v
         : v +
             (r.minutesBattles != null && r.minutesBattles !== r.battles
-              ? ' (по ' + fmt(ctx, r.minutesBattles) + ' боям с длительностью)'
+              ? ' (по ' + fmt(ctx, r.minutesBattles) + ' ' + plural(ctx, r.minutesBattles, 'бою', 'боям', 'боям') + ' с длительностью)'
               : '');
     };
     const rows = e.rows
