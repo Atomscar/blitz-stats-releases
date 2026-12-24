@@ -68,7 +68,6 @@ try {
 } catch (e) { /* линт не роняет приложение */ if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e); }
 function uiLang() { return SectionA.normalizeLang(store?.settings?.language); }
 const trU = (k) => SectionA.translate(uiLang(), k); // П25CM-PR03: диалоги main на языке интерфейса, как трей
-// П23BF-FA04: задачи jump list строятся по текущему языку; регистрация — при старте и повторно при смене языка интерфейса (без перезапуска).
 let jumpListOk = null;
 function setJumpListForLang() { try { if (process.platform === 'win32' && app.setJumpList && !process.defaultApp && !isPortableExe()) jumpListOk = app.setJumpList(jumpListTasks()) === true; } catch (e) { jumpListOk = false; noteSwallowedError(e); } } /* ПDH0509D16-VQ07 единый живой jump list */
 function jumpListTasks() {
@@ -80,7 +79,6 @@ function jumpListTasks() {
   ];
 }
 function aiAnswerLang() { return { ru: 'по-русски', en: 'in English', uk: 'українською' }[uiLang()]; }
-// П23WG234: язык интерфейса uk в Wargaming API недопустим (INVALID_LANGUAGE 407 у владельца 23 Dec 2026): API знает ru/en/pl/de/fr/es и др., но не uk. В запросы и метки кэша энциклопедии uk идёт как ru, интерфейс не переписывается.
 function wgLanguage() { return uiLang() === 'en' ? 'en' : 'ru'; }
 const SectionA3 = lazyRequire('./section-a3.js');
 const SectionA4 = require('./section-a4.js'); const { decodeImportTextBuffer } = require('./section-a4-core6.js'); const A12Main = lazyRequire('./section-a12-main.js'); // П7 А12; П23BP234 не после //
@@ -5612,7 +5610,7 @@ function updateDiscordPresence() {
     const ses = sessionStats();
     let inBattle = false;
     try { const st = wiring230().sessionStateOnly(); inBattle = st === 'battle'; } /* П26EL-VD02 */ catch (e) { noteSwallowedError(e); inBattle = !!(widgetAutoCompact?.gameRunning); }
-    discordPresence.update({ lang: uiLang(), nickname: store.settings.nickname || (store.account?.nickname) || '', tankName: currentSessionTankName(), session: ses, startedAt: store.session?.startedAt, inBattle: inBattle }); // MAXR2-W01
+    const ownerNick234 = store.account?.nickname || ''; discordPresence.update(ownerNick234 ? { lang: uiLang(), nickname: ownerNick234, tankName: currentSessionTankName(), session: ses, startedAt: store.session?.startedAt, inBattle: inBattle } : { lang: uiLang() }); // П23DP234 пустой аккаунт — только общая активность, ник не из настроек
   } catch (e) { noteSwallowedError(e); /* Discord — best effort, не роняет broadcast */ }
 }
 async function restartDiscordPresence() {
