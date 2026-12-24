@@ -29,7 +29,7 @@
     "updateErrors": 0,
     "hoursAtStage": 0,
     "reportingInstalls": 0,
-    "version": "2.3.3",
-    "reason": "канал 2.3.3 открыт по приказу владельца 22 Dec 2026, пропуск гейта репутации только для 2.3.3, заявки Microsoft поданы вечером 22 Dec 2026 поименно: Setup 1d414b18-2a8b-45e1-ae12-61561cf0ba38, Portable bc769b43-faec-4a40-b929-867444c0a7de, результат Pending, текущее определение Malware"
+    "version": "2.3.4",
+    "reason": "канал 2.3.4 открыт по приказу владельца без гейта репутации только для 2.3.4; Microsoft ожидание"
   }
 }
