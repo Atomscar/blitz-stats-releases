@@ -123,14 +123,14 @@ jobs:
       # 10:36 CET: инструмент гейта — из главной ветки с ремонтами,
       # НЕ из тега версии: тег выпущенной версии до ремонтов гейта.
       - name: "Checkout инструмента гейта из главной ветки"
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: main
       # NM2238-C F9: SBOM по исходникам тега релиза отдельным
       # checkout в подпапку; инструмент оттуда не исполняется.
       - name: "Checkout исходников тега только для SBOM"
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: v${{ inputs.version }}
@@ -268,7 +268,7 @@ jobs:
 
       - name: "Доказательство гейта (BV15: vt-${HASH}.json + sha256)"
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: av-gate-evidence
           path: |
@@ -280,7 +280,7 @@ jobs:
       # methods36-C M10: release evidence — SBOM, GitHub Attestations,
       # JUnit-артефакт go/no-go.
       - name: "SBOM (Syft/CycloneDX)"
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: release-src/src-build
           format: cyclonedx-json
@@ -289,7 +289,7 @@ jobs:
           upload-release-assets: false
 
       - name: "Attest build provenance"
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             av-gate/BlitzStats-Setup-${{ inputs.version }}.exe
@@ -299,7 +299,7 @@ jobs:
       # ПSKILL9-230: SBOM-аттестация + проверка ДО переключения канала.
       # Сломанная/отсутствующая аттестация = красный гейт, канал не трогаем.
       - name: "Attest SBOM"
-        uses: actions/attest-sbom@bd218ad0dbcb3e146bd073d1d9c6d78e08aa8a0b # v2
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
         with:
           subject-path: |
             av-gate/BlitzStats-Setup-${{ inputs.version }}.exe
@@ -334,7 +334,7 @@ jobs:
 
       - name: "JUnit + evidence bundle артефакт"
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-evidence-junit
           # ПDT1-230: go-no-go-junit/bundle генерирует p7-go-no-go, в этом
@@ -402,7 +402,7 @@ jobs:
           "Defender: чисто по трём файлам релиза $env:VERSION (MpCmdRun, windows-2022)" | Out-File -Append $env:GITHUB_STEP_SUMMARY
       - name: "Evidence Defender"
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: defender-evidence
           path: defender.json
@@ -422,15 +422,15 @@ jobs:
       # 10:36 CET: сборка evidence — инструментом из главной ветки,
       # не доремонтным из тега выпущенной версии.
       - name: "Checkout инструмента гейта из главной ветки"
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: main
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: av-gate-evidence
           path: gate-evidence
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: defender-evidence
           path: gate-evidence
@@ -453,7 +453,7 @@ jobs:
           node src-build/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" av-gate-evidence.json
           node src-build/tools/av-gate232.cjs channel-list av-gate-evidence.json "${VERSION}" gate-evidence/av-gate/sha256.txt
           echo "Гейт репутации зелёный целиком для ${VERSION}; evidence приложено артефактом av-gate-evidence-final." >> "${GITHUB_STEP_SUMMARY}"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: av-gate-evidence-final
           path: av-gate-evidence.json
