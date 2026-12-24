@@ -336,15 +336,12 @@ function disarmRelaunch() { relaunchArmed = false; relaunchPendingArgs = null; t
 function relaunchApp() {
   if (relaunchArmed) return; relaunchArmed = true;
   try { globalThis.__blitzRelaunchLockRelease = true; } catch (e) { noteSwallowedError(e); }
-  // П25DF-RL02: portable relaunch идёт из той же TEMP-распаковки, а лаунчер (portable.nsi) ждёт второй экземпляр из неё перед уборкой; флаги --portable-exe=/--portable-launcher= фильтр ниже не снимает.
   if (isPortable()) { /* relaunch portable: распаковку держит лаунчер до выхода второго экземпляра */ }
   // EC15-230: relaunch не повторяет --hidden/deep-link/test argv: скрытый автозапуск после перезапуска показывается, ссылка не проигрывается второй раз. Путь приложения (dev) сохраняется.
   const args = process.argv.slice(1).filter((a) =>
     a !== '--hidden' && a !== '--unregister-protocol' &&
     !a.toLowerCase().startsWith('blitz-stats:') /* DH1429-IN08 все формы */ && !a.startsWith('--blitz-test') && !/\.(wotbreplay|blitz-license)[. ]*$/i.test(a) &&
-    // П29PK29-PK03: опасные Chromium-переключатели relaunch не наследует (прямой запуск с ними — явное действие/аудит, перезапуск чистый).
     !/^--(remote-debugging-(port|address|pipe)|no-sandbox|disable-web-security|disable-gpu-sandbox|allow-running-insecure-content|ignore-certificate-errors|disable-site-isolation-trials|single-process|in-process-gpu|js-flags|inspect|inspect-brk|user-data-dir|load-extension|utility-cmd-prefix|renderer-cmd-prefix|gpu-launcher|browser-subprocess-path|proxy-server|proxy-pac-url|proxy-bypass-list|host-resolver-rules|auth-server-whitelist|auth-negotiate-delegate-whitelist|allow-insecure-localhost|ignore-certificate-errors-spki-list|enable-features|disable-features|app-path|plugin-path|ppapi-flash-path|widevine-cdm-path|crash-dump-dir|log-file|enable-logging|vmodule|debug-devtools|devtools-flags|gpu-process-host|utility-process-host|network-service|in-process-network-service)(=|$)/i.test(a)); /* DH2229D16-ZJU01 профиль/код/сеть Chromium relaunch не наследует */ // П23AV-EB03 // П23S-BD03 + DH0909-DF08: схема регистронезависима, как parseDeepLink
-  // П27ET-VM05: app.relaunch — только в will-quit. Вооружённый здесь relaunch нельзя снять при отменённом выходе (API отмены нет), и следующий ручной выход сам перезапускал приложение.
   relaunchPendingArgs = args;
   app.quit();
 }
@@ -1156,7 +1153,7 @@ const mergePartialPrimaryWithBak = (primary) => {
   // П26DT-SX01: как web — новое поколение того же аккаунта с явной пустотой побеждает старую копию.
   const primaryNewerGen = sameIdentity && revOf230(primary) > 0 && revOf230(primary) > revOf230(bak);
   const explicitEmptyWins = sameIdentity && !primaryOlderGen && !(Number.isSafeInteger(primary.storeRev) && primary.storeRev > Date.now() + 12 * 3600000); // П26DX-230 TM01/TM06
-  const sectionForeignZDQ = (kk, sec) => { if (!sec || typeof sec !== 'object' || Array.isArray(sec) || !bIdent) return false; const oid = normIdKeyEB(sec.accountId != null ? sec.accountId : sec.account_id); if (oid && bIdent.id) return oid !== bIdent.id; return !oid && ['career', 'tracking', 'duo', 'wgAuth'].includes(kk) && typeof sec.nickname === 'string' && !!sec.nickname.trim() && !!bIdent.nick && sec.nickname.trim().toLowerCase() !== bIdent.nick; }; /* DH1354D16-ZDQ03 */
+  const sectionForeignZDQ = (kk, sec) => { if (!sec || typeof sec !== 'object' || Array.isArray(sec) || !bIdent) return false; const oid = normIdKeyEB(sec.accountId != null ? sec.accountId : sec.account_id); if (oid && bIdent.id) return oid !== bIdent.id; if (!oid && kk === 'duo') return true; /* П23DU234 legacy-взвод без метки владельца — недоказанный, в карантин */ return !oid && ['career', 'tracking', 'wgAuth'].includes(kk) && typeof sec.nickname === 'string' && !!sec.nickname.trim() && !!bIdent.nick && sec.nickname.trim().toLowerCase() !== bIdent.nick; }; /* DH1354D16-ZDQ03 */
   const primaryForeignZDQ = ACCOUNT_BOUND_SECTIONS.concat(['license', 'wgAuth']).some((kk) => sectionForeignZDQ(kk, primary[kk])); /* DH1354D16-ZDQ03 */
   if (primaryOlderGen) { for (const k of Object.keys(primary)) { if (k === 'account' || k === 'settings' || k === 'storeRev') continue; const pvRP = primary[k]; if (pvRP != null && (typeof pvRP !== 'object' || Object.keys(pvRP).length > 0) && JSON.stringify(pvRP) !== JSON.stringify(bak[k] == null ? null : bak[k])) skippedRP.push(k); } const psZFN = primary.settings; const bsZFN = bak.settings && typeof bak.settings === 'object' && !Array.isArray(bak.settings) ? bak.settings : {}; if (psZFN && typeof psZFN === 'object' && !Array.isArray(psZFN)) { for (const k of Object.keys(psZFN)) if (JSON.stringify(psZFN[k] == null ? null : psZFN[k]) !== JSON.stringify(bsZFN[k] == null ? null : bsZFN[k])) skippedRP.push('settings.' + k); } else if (psZFN !== undefined && JSON.stringify(psZFN == null ? null : psZFN) !== JSON.stringify(bak.settings == null ? null : bak.settings)) skippedRP.push('settings'); } /* DH1706D16-ZFN04 старое поколение: расходящиеся настройки названы; DH1129D16-ZBU01 */
   for (const k of primaryOlderGen ? [] : Object.keys(primary)) {
@@ -10664,7 +10661,7 @@ async function refreshDuo(force) {
   if (duoInFlight) { if (force) { duoPendingForce = true; duoPendingForceGen = accountGen; } return { ok: false, reason: 'already-fetching', queued: !!force, message: 'Обновление уже идёт — подождите секунду.' }; } // ПDH0506D16-VM04 ручной force не теряется
   const now = Date.now();
   if (!force && now - lastDuoFetch >= 0 && now - lastDuoFetch < Math.max(currentRefreshMs(), 30000)) return { ok: true, view: duoView }; // ПМ п.4
-  if (!store.account || store.account.account_id !== (store.duo.accountId || store.account.account_id)) return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился — начните парную сессию заново.' };
+  if (!store.account || !store.duo.accountId || String(store.account.account_id) !== String(store.duo.accountId)) return { ok: false, reason: 'account-changed' /* П23DU234 отсутствие метки — чужой, не свой */, message: 'Аккаунт сменился — начните парную сессию заново.' };
   const k = requireApiKey(); if (!k.ok) return k;
   duoInFlight = true;
   const duoRef = store.duo; const duoStartedAt = duoRef.startedAt; const gen = accountGen;
