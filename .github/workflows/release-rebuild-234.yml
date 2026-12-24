@@ -1,4 +1,5 @@
 name: Release rebuild 2.3.4 (QC fixes before channel)
+# Пересборка: BC сторож new Function/document.write QC 10:39.
 # Пересборка: BA снимок регистрации QC 10:14, BB изоляция сессии виджета QC 10:19.
 # Пересборка: AZ дата журнала изменений QC 10:04.
 # Пересборка: AX prepackage biome, AY интервалы палитры QC 09:54.
