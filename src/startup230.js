@@ -154,6 +154,7 @@ const ASAR_ORDERING = Object.freeze([
   'node_modules/electron-updater/package.json', 'node_modules/electron-updater/out/main.js',
   'node_modules/js-yaml/package.json', 'node_modules/tesseract.js/package.json', // ПDH0206D16-TN01 зеркало ordering
   'node_modules/zlibjs/package.json', 'node_modules/discord-rpc/package.json',
+  'revoked-list234.js', // П23RV234
 ]);
 
 const COMPILE_CACHE_STATUS_NAMES = Object.freeze({
