@@ -23,8 +23,8 @@
 Name "${APPNAME} ${VERSION}"
 OutFile "BlitzStats-Setup-${VERSION}.exe"
 InstallDir "$PROGRAMFILES64\${APPNAME}"
-Icon "${__FILEDIR__}\src\assets\icon.ico"
-UninstallIcon "${__FILEDIR__}\src\assets\icon.ico"
+Icon "${__FILEDIR__}\src-build\assets\icon.ico"
+UninstallIcon "${__FILEDIR__}\src-build\assets\icon.ico"
 RequestExecutionLevel admin
 ; ПLIC-NSIS-230: Unicode явно — страница лицензии читает LICENSE-nsis.txt
 ; в UTF-16LE с BOM (UTF-8 LICENSE без BOM давала кракозябры на ПК владельца).
@@ -260,8 +260,8 @@ SetCompressor lzma
 ; first MUI page macro) makes makensis embed the branded icon at compile
 ; time — no post-processing of the finished installer, ever.
 !define MUI_ABORTWARNING
-!define MUI_ICON "${__FILEDIR__}\src\assets\icon.ico"
-!define MUI_UNINSTALLICON "${__FILEDIR__}\src\assets\icon.ico"
+!define MUI_ICON "${__FILEDIR__}\src-build\assets\icon.ico"
+!define MUI_UNINSTALLICON "${__FILEDIR__}\src-build\assets\icon.ico"
 ; ПИ 2.2.8: весь установщик в фирменном дизайне EMBERCHARGE (приказ
 ; пользователя 12 Dec 07:50 «смени на наш логотип и фон»): sidebar
 ; 164x314 с эмблемой на emblem background — приветствие/завершение и
@@ -273,14 +273,14 @@ SetCompressor lzma
 ; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
 ; ${__FILEDIR__} (каталог самого installer.nsi): они не зависят от того,
 ; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11.
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 ; ПИ 2.2.8: NOSTRETCH у header-битмапа убран — дока MUI прямо
 ; запрещает его для битмапа точного размера: при кастомном DPI поле
 ; заголовка другого размера и картинка не встанет по полю.
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
-!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 
 
 Var SafeDir
@@ -4238,6 +4238,29 @@ Section "Install"
   ; при живой непринятой прежней папке не ставится молча в папку по
   ; умолчанию (QC 21 Dec 2026 14:02 CET).
   Call GuardSilentMove
+  ; П24SO234 (QC 05:44): структурная валидация папки — первым шагом
+  ; секции после стража тихого переезда, до очистки отложенных
+  ; удалений (запись HKLM PendingFileRenameOperations) и проверки
+  ; места: явная недопустимая папка из командной строки (профиль,
+  ; системная, корень) отказывает поименно, не отменив сначала чужие
+  ; отложенные удаления под ней и не получив чужую причину нехватки
+  ; места. 2.3.1: ACL папки вне системного Program Files не отказ, а
+  ; обязательное ужесточение staging ниже (HardenDirAcl, fail-closed).
+  ; PrevRelaunchDir здесь — из .onInit, как у GuardSilentMove выше.
+  StrCpy $0 $INSTDIR
+  Call IsSafeInstDirStructural
+  ${If} $SafeDir == 0
+    MessageBox MB_OK|MB_ICONSTOP "$(MsgSafeDir)" /SD IDOK
+    ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
+    ${If} $OtaUpdated == 1
+    ${AndIf} $PrevRelaunchDir != ""
+      Call RelaunchPrevCopy
+    ${EndIf}
+    !insertmacro InstallerLogLine fv_safe_dir "Отказ установщика: недопустимая папка установки $INSTDIR, причина=$SafeDirReason, exit 2"
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+  StrCpy $INSTDIR $0
   Call GuardPendingDeletes ; П22PD232 до копирования: отложенные удаления прежней копии не снесут новую
   ; П23FS234 (QC 23:29): место проверяется до копирования и в тихом
   ; режиме: AddSize работает только на странице папки, тихая установка
@@ -4252,6 +4275,11 @@ Section "Install"
       SetErrorLevel 2
       Abort
     ${EndIf}
+  ${Else}
+    ; П24SO234 (QC 05:44): пустой DriveSpace — место неизвестно, а не
+    ; достаточно: поименная строка лога и названное решение продолжать
+    ; (копирование честно упадёт при настоящей нехватке), не молчание.
+    !insertmacro InstallerLogLine fv_space_unknown "Свободное место для папки $INSTDIR проверить не удалось (DriveSpace вернул пустой результат, нужно 363375 КБ): место считается неизвестным, установка продолжается до копирования"
   ${EndIf}
   ; ПDT3-230: прежняя версия для отката реестра + место под staging:
   ; пик = старая папка + staging (2 копии), NSIS считает одну File-копию.
@@ -4793,7 +4821,7 @@ Section "Install"
   ${EndIf}
   StrCpy $StagingPhase "copy-icon"
   ClearErrors
-  File "${__FILEDIR__}\src\assets\icon.ico"
+  File "${__FILEDIR__}\src-build\assets\icon.ico"
   IfErrors staging_failed
   StrCpy $StagingPhase "copy-refresh-taskbar-icon"
   ClearErrors
