@@ -4638,7 +4638,7 @@ function refreshIntervalMs() {
 }
 function refreshIntervalLabel() {
   const v = refreshIntervalMs();
-  return v === 0 ? 'вручную' : v === 1000 ? '1 секунда' : v === 5000 ? '5 секунд' : v === 30000 ? '30 секунд' : v === 120000 ? '2 минуты' : v === 300000 ? '5 минут' : '1 минута';
+  return v === 0 ? 'вручную' : v === 1000 ? '1 секунда' : v === 5000 ? '5 секунд' : v === 30000 ? '30 секунд' : v === 60000 ? '1 минута' : v === 120000 ? '2 минуты' : v === 300000 ? '5 минут' : v < 60000 ? Math.round(v / 1000) + ' с' : Math.round(v / 60000) + ' мин'; // П23IL234 незнакомое значение не называется минутой
 }
 // Throttle floor for automatic (non-forced) refreshes: in manual mode there is no timer at all, but a stray auto call still waits 30 s.
 function currentRefreshMs() { const v = refreshIntervalMs(); return v === 0 ? 30000 : v; }
