@@ -652,8 +652,8 @@ function main(argv) {
   process.exit(2);
 }
 
-if (require.main === module) main(process.argv);
-
+// Экспорты до main: process-ci230.cjs лениво требует isDate обратно (цикл),
+// при запуске как main модуль ещё не дошёл бы до module.exports (234, gate/all).
 module.exports = {
   isDate,
   libyears,
@@ -668,3 +668,5 @@ module.exports = {
   appDirName,
   HOST_IMPACT_CEILING,
 };
+
+if (require.main === module) main(process.argv);

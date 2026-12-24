@@ -17,6 +17,7 @@ const {
   defenderVerdict,
   channelVerdict,
   VT_MIN_CLEAN_ENGINES,
+  VT_MAX_ENGINES,
 } = require('./av-gate232.cjs');
 
 // 15:59 CET: ID отправки — UUID портала Microsoft; фикстуры в том
@@ -2152,4 +2153,92 @@ test('П24AC234: неизвестные категории VirusTotal и дуб�
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// П24AS234 (QC 09:04 CET 24 Dec 2026): у статистики VirusTotal не
+// было верхней границы числа движков — миллион чистых зеленил гейт,
+// дробная дата скана тоже. Граница поименно 200 (у службы около
+// 70), суммарная статистика, включая type-unsupported, не больше
+// границы; дата скана только целыми секундами. Имя файла в списке
+// хэшей без регистра (Windows) при точном хэше и позиции.
+test('П24AS234: верхняя граница движков VirusTotal и целая дата скана поименно', () => {
+  const { parseHashList } = require('./av-gate232.cjs');
+  assert.equal(VT_MAX_ENGINES, 200);
+  // Известные значения: обычный скан и ровно граница зелёные.
+  assert.equal(vtVerdict(vt({}), NOW).ok, true);
+  const atMax = vtVerdict(vt({ undetected: VT_MAX_ENGINES - 5, harmless: 5 }), NOW);
+  assert.equal(atMax.ok, true, atMax.problems.join('; '));
+  assert.equal(atMax.total, 200);
+  // Миллион чистых и граница+1 красные поименно.
+  for (const stats of [
+    { undetected: 1000000, harmless: 0 },
+    { undetected: VT_MAX_ENGINES - 4, harmless: 5 },
+    // Сумма с type-unsupported тоже не больше границы.
+    { undetected: 60, harmless: 5, 'type-unsupported': 136 },
+  ]) {
+    const v = vtVerdict(vt(stats), NOW);
+    assert.equal(v.ok, false, 'нереальная статистика зелёная: ' + JSON.stringify(stats));
+    assert.match(
+      v.problems.join(' '),
+      /нереальная статистика VirusTotal: всего движков \d+, максимум 200/,
+    );
+  }
+  const sumAtMax = vtVerdict(vt({ 'type-unsupported': 135 }), NOW);
+  assert.equal(sumAtMax.ok, true, sumAtMax.problems.join('; '));
+  assert.equal(sumAtMax.total, 200);
+  // Дробная дата скана красная поименно, целая зелёная.
+  const frac = vtVerdict(vt({}, NOW - 3600.5), NOW);
+  assert.equal(frac.ok, false);
+  assert.match(frac.problems.join(' '), /дата скана last_analysis_date=.* дробная/);
+  assert.equal(vtVerdict(vt({}, NOW - 3600), NOW).ok, true);
+  // Sweep путей: то же в evidence канала красное поименно.
+  const evMillion = evidence();
+  evMillion.files.setup.virustotal.stats.undetected = 1000000;
+  const chMillion = channelVerdict(evMillion, '2.3.2', HASHES);
+  assert.equal(chMillion.ok, false);
+  assert.match(chMillion.problems.join(' '), /setup: нереальная статистика VirusTotal/);
+  const evFrac = evidence();
+  evFrac.files.portable.virustotal.lastAnalysisDate = Math.floor(Date.now() / 1000) - 3600.5;
+  const chFrac = channelVerdict(evFrac, '2.3.2', HASHES);
+  assert.equal(chFrac.ok, false);
+  assert.match(chFrac.problems.join(' '), /portable: дата скана .* дробная/);
+  // Имя файла без регистра зелёное, перестановка и чужая версия
+  // в нижнем регистре по-прежнему красные поименно.
+  const lower = parseHashList(
+    [
+      HASHES.setup + '  blitzstats-setup-2.3.4.exe',
+      HASHES.portable + '  BLITZSTATS-PORTABLE-2.3.4.EXE',
+      HASHES.repair + '  BlitzStats-Repair-2.3.4.zip',
+    ].join('\n'),
+    '2.3.4',
+  );
+  assert.equal(lower.ok, true, lower.problems.join('; '));
+  assert.deepEqual(lower.hashes, HASHES);
+  const swappedLower = parseHashList(
+    [
+      HASHES.portable + '  blitzstats-portable-2.3.4.exe',
+      HASHES.setup + '  blitzstats-setup-2.3.4.exe',
+      HASHES.repair + '  blitzstats-repair-2.3.4.zip',
+    ].join('\n'),
+    '2.3.4',
+  );
+  assert.equal(swappedLower.ok, false);
+  assert.match(swappedLower.problems.join(' '), /перестановка строк/);
+  const wrongVersionLower = parseHashList(
+    [
+      HASHES.setup + '  blitzstats-setup-2.3.3.exe',
+      HASHES.portable + '  blitzstats-portable-2.3.4.exe',
+      HASHES.repair + '  blitzstats-repair-2.3.4.zip',
+    ].join('\n'),
+    '2.3.4',
+  );
+  assert.equal(wrongVersionLower.ok, false);
+  assert.match(wrongVersionLower.problems.join(' '), /чужой файл/);
+  // Мутация-сторож: граница, её проверка, целая дата и регистр
+  // имени обязаны стоять в настоящем коде поименно.
+  const src = fs.readFileSync(path.join(__dirname, 'av-gate232.cjs'), 'utf8');
+  assert.match(src, /const VT_MAX_ENGINES = 200;/);
+  assert.match(src, /if \(total > VT_MAX_ENGINES\)/);
+  assert.match(src, /!Number\.isInteger\(date\)/);
+  assert.match(src, /name\.toLowerCase\(\) === file\.toLowerCase\(\)/);
 });

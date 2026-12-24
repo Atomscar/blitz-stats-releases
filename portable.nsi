@@ -177,7 +177,7 @@ Name "${APPNAME} ${VERSION} Portable"
 OutFile "BlitzStats-Portable-${VERSION}.exe"
 ; ПИ 2.2.8: пути абсолютные через ${__FILEDIR__}, как в installer.nsi
 ; (относительные ломали Windows makensis — класс сборки #6, 2.2.5).
-Icon "${__FILEDIR__}\src\assets\icon.ico"
+Icon "${__FILEDIR__}\src-build\assets\icon.ico"
 ManifestDPIAware true
 ; MAXC6-230: длинные пути в манифесте portable-лаунчера.
 ManifestLongPathAware true
@@ -525,8 +525,8 @@ Section "Run"
   ; (icon.ico, refresh-taskbar-icon.ps1) кладутся рядом с exe, как в
   ; установщике, иначе проверка целостности portable всегда красная
   ; на исправной распаковке.
-  File "${__FILEDIR__}\src\assets\icon.ico"
-  File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
+  File "${__FILEDIR__}\src-build\assets\icon.ico"
+  File "${__FILEDIR__}\src-build\tools\refresh-taskbar-icon.ps1"
   IfErrors extract_failed
   IfFileExists "$INSTDIR\Blitz Stats.exe" 0 extract_failed
   ${GetFileVersion} "$INSTDIR\Blitz Stats.exe" $0

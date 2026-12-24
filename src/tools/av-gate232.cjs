@@ -102,6 +102,20 @@
 // distinctHashProblems. Один vtVerdict и один parseHashList на все
 // пути: vt, сборка evidence (в памяти и из каталога), channel,
 // channel-list, hashes и publish.
+// Контроль качества 24 Dec 2026 09:04 CET (P3, П24AS234): у
+// статистики VirusTotal был минимум чистых движков, но не было
+// верхней границы — миллион чистых движков при нуле детектов и
+// дробная дата скана с половиной секунды зеленили гейт, хотя у
+// службы около 70 движков и дата отдаётся целыми секундами.
+// Теперь суммарное число движков ограничено поименно сверху
+// (VT_MAX_ENGINES), дробная дата скана красная поименно. Тем же
+// пакетом наблюдение того же среза: имя файла в списке хэшей в
+// нижнем регистре было ложно-красным — файловая система Windows
+// регистр имени не различает, поэтому имя сверяется без регистра
+// при точном хэше, точной позиции строки и точной версии в имени;
+// привязка хэша к файлу от этого не слабеет (два ожидаемых имени
+// различаются не только регистром и на Windows сосуществовать как
+// разные файлы не могут).
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -129,6 +143,12 @@ const VT_ALLOWED_CATEGORIES = [...VT_CATEGORIES, 'type-unsupported'];
 // большинство из ~70 движков службы с запасом на
 // type-unsupported, но не «один движок сказал чисто».
 const VT_MIN_CLEAN_ENGINES = 40;
+// Верхняя граница суммарного числа движков поименно (П24AS234):
+// у VirusTotal около 70 движков, 200 — запас почти втрое на рост
+// службы и type-unsupported, но миллион чистых движков — не
+// настоящий ответ службы, а выдуманная или повреждённая
+// статистика, и гейт её не зеленит.
+const VT_MAX_ENGINES = 200;
 const VT_MAX_AGE_SEC = 30 * 24 * 3600;
 const VT_CLOCK_SKEW_SEC = 300;
 
@@ -183,6 +203,13 @@ function vtVerdict(payload, nowEpoch) {
   const clean = stats.harmless + stats.undetected;
   const unsupported = stats['type-unsupported'] || 0;
   const total = VT_CATEGORIES.reduce((sum, key) => sum + stats[key], unsupported);
+  if (total > VT_MAX_ENGINES) {
+    problems.push(
+      `нереальная статистика VirusTotal: всего движков ${total}, максимум ${VT_MAX_ENGINES} ` +
+        `(у службы около 70 движков, type-unsupported ${unsupported}) — ` +
+        'такое значение не настоящий ответ службы',
+    );
+  }
   if (clean < VT_MIN_CLEAN_ENGINES) {
     problems.push(
       `тонкий скан VirusTotal: чистых вердиктов ${clean}, минимум ${VT_MIN_CLEAN_ENGINES} ` +
@@ -201,6 +228,12 @@ function vtVerdict(payload, nowEpoch) {
   const now = Number(nowEpoch) || Math.floor(Date.now() / 1000);
   if (typeof date !== 'number' || !Number.isFinite(date) || date <= 0) {
     problems.push('нет даты скана last_analysis_date');
+  } else if (!Number.isInteger(date)) {
+    // П24AS234: служба отдаёт дату скана целыми секундами epoch;
+    // дробная секунда — не настоящий ответ службы.
+    problems.push(
+      `дата скана last_analysis_date=${date} дробная — служба отдаёт целые секунды поименно`,
+    );
   } else if (date > now + VT_CLOCK_SKEW_SEC) {
     problems.push(`дата скана в будущем: last_analysis_date=${date}, now=${now}`);
   } else if (now - date > VT_MAX_AGE_SEC) {
@@ -908,7 +941,9 @@ function parseHashList(text, version) {
     }
     const hash = normHash(match[1]);
     const file = match[2].trim().split(/[\\/]/).pop();
-    const owner = expected.find(([, name]) => name === file);
+    // П24AS234: регистр имени не значим (Windows), значимы точный
+    // хэш, позиция строки и версия в имени — см. шапку файла.
+    const owner = expected.find(([, name]) => name.toLowerCase() === file.toLowerCase());
     if (!owner) {
       problems.push(
         `список хэшей: строка ${index + 1} называет чужой файл ${file}, ожидались поименно ${expected
@@ -1111,4 +1146,5 @@ module.exports = {
   DEFENDER_SKIP_REASONS,
   MICROSOFT_RESULTS,
   VT_MIN_CLEAN_ENGINES,
+  VT_MAX_ENGINES,
 };

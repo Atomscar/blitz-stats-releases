@@ -23,8 +23,8 @@
 Name "${APPNAME} ${VERSION}"
 OutFile "BlitzStats-Setup-${VERSION}.exe"
 InstallDir "$PROGRAMFILES64\${APPNAME}"
-Icon "${__FILEDIR__}\src\assets\icon.ico"
-UninstallIcon "${__FILEDIR__}\src\assets\icon.ico"
+Icon "${__FILEDIR__}\src-build\assets\icon.ico"
+UninstallIcon "${__FILEDIR__}\src-build\assets\icon.ico"
 RequestExecutionLevel admin
 ; ПLIC-NSIS-230: Unicode явно — страница лицензии читает LICENSE-nsis.txt
 ; в UTF-16LE с BOM (UTF-8 LICENSE без BOM давала кракозябры на ПК владельца).
@@ -260,8 +260,8 @@ SetCompressor lzma
 ; first MUI page macro) makes makensis embed the branded icon at compile
 ; time — no post-processing of the finished installer, ever.
 !define MUI_ABORTWARNING
-!define MUI_ICON "${__FILEDIR__}\src\assets\icon.ico"
-!define MUI_UNINSTALLICON "${__FILEDIR__}\src\assets\icon.ico"
+!define MUI_ICON "${__FILEDIR__}\src-build\assets\icon.ico"
+!define MUI_UNINSTALLICON "${__FILEDIR__}\src-build\assets\icon.ico"
 ; ПИ 2.2.8: весь установщик в фирменном дизайне EMBERCHARGE (приказ
 ; пользователя 12 Dec 07:50 «смени на наш логотип и фон»): sidebar
 ; 164x314 с эмблемой на emblem background — приветствие/завершение и
@@ -273,14 +273,14 @@ SetCompressor lzma
 ; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
 ; ${__FILEDIR__} (каталог самого installer.nsi): они не зависят от того,
 ; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11.
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 ; ПИ 2.2.8: NOSTRETCH у header-битмапа убран — дока MUI прямо
 ; запрещает его для битмапа точного размера: при кастомном DPI поле
 ; заголовка другого размера и картинка не встанет по полю.
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
-!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 
 
 Var SafeDir
@@ -2027,6 +2027,8 @@ Var UninstOwnsProtocol
 Var UninstOwnsAssoc
 Var UninstReplayOurs
 Var UninstLicenseOurs
+Var UninstCapsReplayOurs ; П24AW234 снимок HKLM-владения Replay для Capabilities до удаления ассоциаций
+Var UninstCapsLicenseOurs ; П24AW234 снимок HKLM-владения License для Capabilities до удаления ассоциаций
 ; HO01-230 (остаток EB03): ассоциации .wotbreplay/.blitz-license
 ; объявлены в package.json, но сборка electron-builder только --dir,
 ; поэтому реестр пишет кастомный NSIS: свой ProgId + OpenWithProgids
@@ -4999,7 +5001,7 @@ Section "Install"
   ${EndIf}
   StrCpy $StagingPhase "copy-icon"
   ClearErrors
-  File "${__FILEDIR__}\src\assets\icon.ico"
+  File "${__FILEDIR__}\src-build\assets\icon.ico"
   IfErrors staging_failed
   StrCpy $StagingPhase "copy-refresh-taskbar-icon"
   ClearErrors
@@ -5820,6 +5822,14 @@ Section "Uninstall"
   StrCpy $UninstLicenseOurs 0
   !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstReplayOurs
   !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstLicenseOurs
+  ; П24AW234 (QC 09:29): снимок владения для Capabilities — только
+  ; HKLM в виде по умолчанию, где установщик пишет Capabilities, и
+  ; строго до удаления ассоциаций ниже: блок Capabilities стоит
+  ; после UnDeleteFileAssocs HKLM, повторное чтение ProgId там уже
+  ; мертво. HKCU и 64-битный вид ниже снимок не расширяют: владение
+  ; только в HKCU чужие Capabilities другой копии не сносит.
+  StrCpy $UninstCapsReplayOurs $UninstReplayOurs
+  StrCpy $UninstCapsLicenseOurs $UninstLicenseOurs
   !insertmacro UnCheckValueOurs HKCU "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstReplayOurs
   !insertmacro UnCheckValueOurs HKCU "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstLicenseOurs
   ${If} ${RunningX64}
@@ -6019,11 +6029,11 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ReadRegStr $0 HKLM "Software\RegisteredApplications" "${APPNAME}"
   StrCpy $UninstOwnsAssoc 0
   !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Protocol\shell\open\command" "" $UninstOwnsAssoc
-  ${If} $UninstOwnsAssoc == 0 ; DH1914D16-ZHH04 Capabilities могли писаться только за свои файловые ассоциации без протокола
-    !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" "" $UninstOwnsAssoc
+  ${If} $UninstOwnsAssoc == 0 ; DH1914D16-ZHH04 Capabilities могли писаться только за свои файловые ассоциации без протокола; П24AW234 владение — ранним снимком до удаления, ProgId к этому месту уже снесены UnDeleteFileAssocs HKLM выше и повторное чтение мертво
+    StrCpy $UninstOwnsAssoc $UninstCapsReplayOurs
   ${EndIf}
   ${If} $UninstOwnsAssoc == 0
-    !insertmacro UnCheckValueOurs HKLM "Software\Classes\BlitzStats.License\shell\open\command" "" $UninstOwnsAssoc
+    StrCpy $UninstOwnsAssoc $UninstCapsLicenseOurs
   ${EndIf}
   ${If} $0 == "Software\BlitzStats\Capabilities"
   ${AndIf} $UninstOwnsAssoc == 1

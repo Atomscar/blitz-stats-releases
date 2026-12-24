@@ -154,6 +154,51 @@
       if (el.value && !/^\u2022+$/.test(el.value.trim())) pwCapEV[el.id] = el.value;
     });
     window.__dropBusy = true;
+    // П24AV (QC 24 Dec 2026 09:24): уже применённое переживает отказ —
+    // пакеты поименно и лицензия в routedMsg, счётчики завершённых пачек
+    // реплеев в dropAgg; общий catch дописывает их, а не стирает итог.
+    var routedMsg = '';
+    var dropAgg = null;
+    var dropBatchesDone = 0;
+    var dropFailedBatches = 0;
+    var dropFailedBatchPaths = 0;
+    var dropFirstBatchErr = '';
+    var dropVirtualMsg = '';
+    var replaySummaryOf = (agg) => {
+      return (
+        trDrop(
+          'drop.droppedSummary',
+          'Перетащено реплеев: добавлено {added}, уже были {skipped}, в карантине {quarantined}, не удалось {failed}{ignored}{deep}.',
+          {
+            added: agg.added,
+            skipped: agg.skipped,
+            quarantined: agg.quarantined,
+            failed: agg.failed,
+            ignored: agg.ignored
+              ? trDrop('drop.ignoredNonReplay', ', пропущено не реплеев: {n}', { n: agg.ignored })
+              : '',
+            deep: agg.truncatedDirs
+              ? trDrop('drop.deepDirs', ', слишком глубоких папок пропущено: {n}', {
+                  n: agg.truncatedDirs,
+                })
+              : '',
+          },
+        ) + (agg.message ? ' ' + agg.message : '')
+      );
+    };
+    var batchFailNoteOf = () => {
+      return dropFailedBatches
+        ? trDrop(
+            'drop.replayBatchesFailed',
+            ' Не обработано пачек реплеев: {batches} (путей в них: {paths}), первая ошибка: {msg}. Остальные пачки обработаны отдельно, уже добавленные бои сохранены.',
+            {
+              batches: dropFailedBatches,
+              paths: dropFailedBatchPaths,
+              msg: dropFirstBatchErr,
+            },
+          )
+        : '';
+    };
     try {
       var files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
       var paths = files
@@ -249,6 +294,7 @@
       var virtualFiles = virtualFilesAll.filter(function (f) {
         return jsonFiles.indexOf(f) === -1;
       });
+      dropVirtualMsg = virtualMsgOf(virtualFiles); // П24AV: и в итоге отказа
       var licPaths = paths.filter(function (p) {
         return /\.blitz-license[. ]*$/i.test(p);
       }); // ПDH0826D16-ZH05 лицензия с хвостом [. ] маршрутизируется, как main importLicenseFromPath
@@ -260,7 +306,6 @@
           return window.blitz && window.blitz.pathForFile && window.blitz.pathForFile(f) === p;
         });
       });
-      var routedMsg = '';
       if (jsonFiles.length) {
         var peekImportDetail = '';
         var peekTexts = new Map();
@@ -412,25 +457,38 @@
                 ); /* DH0949D16-ZAH06 честный состав набора */
       }
       for (var lp of licPaths.slice(0, 1)) {
-        if (
-          window.confirm(
-            trDrop(
-              'drop.licenseConfirm',
-              'Импортировать лицензию из брошенного файла?\n\nТекущая лицензия на этом ПК будет заменена резервной копией из файла. Сохранённый ключ перестанет храниться, доступ — только до срока офлайн-токена копии.',
-            ),
-          )
-        ) {
-          // П28JQ KB02
-          var lr = await window.blitz.importLicense(lp);
+        // П24AV: сбой лицензии назван поименно и не отменяет реплеи
+        // набора и не прячет уже применённый пакет, как обещано в
+        // подтверждении отдельной обработки.
+        try {
+          if (
+            window.confirm(
+              trDrop(
+                'drop.licenseConfirm',
+                'Импортировать лицензию из брошенного файла?\n\nТекущая лицензия на этом ПК будет заменена резервной копией из файла. Сохранённый ключ перестанет храниться, доступ — только до срока офлайн-токена копии.',
+              ),
+            )
+          ) {
+            // П28JQ KB02
+            var lr = await window.blitz.importLicense(lp);
+            routedMsg += trDrop('drop.licenseResult', ' Лицензия: {msg}', {
+              msg:
+                lr && lr.ok
+                  ? lr.message ||
+                    trDrop('drop.licenseRestored', 'восстановлена из резервной копии.')
+                  : trDrop('drop.licenseRejected', 'импорт отклонён: {msg}.', {
+                      msg: (lr && lr.message) || trDrop('drop.unknownError', 'неизвестная ошибка'),
+                    }),
+            }); // П28JQ KB02
+          } else routedMsg += trDrop('drop.licenseCancelled', ' Импорт лицензии отменён.');
+        } catch (licErr) {
+          noteSwallowedError(licErr);
           routedMsg += trDrop('drop.licenseResult', ' Лицензия: {msg}', {
-            msg:
-              lr && lr.ok
-                ? lr.message || trDrop('drop.licenseRestored', 'восстановлена из резервной копии.')
-                : trDrop('drop.licenseRejected', 'импорт отклонён: {msg}.', {
-                    msg: (lr && lr.message) || trDrop('drop.unknownError', 'неизвестная ошибка'),
-                  }),
-          }); // П28JQ KB02
-        } else routedMsg += trDrop('drop.licenseCancelled', ' Импорт лицензии отменён.');
+            msg: trDrop('drop.licenseRejected', 'импорт отклонён: {msg}.', {
+              msg: licErr?.message || licErr,
+            }),
+          });
+        }
       }
       if (licPaths.length > 1)
         routedMsg += trDrop(
@@ -439,7 +497,7 @@
           { n: licPaths.length - 1 },
         ); // П23BS-GC03
       if (!paths.length && routedMsg) {
-        updateMsg = (routedMsg + virtualMsgOf(virtualFiles)).trim();
+        updateMsg = (routedMsg + dropVirtualMsg).trim();
         load();
         return;
       } // DH1534-JE03
@@ -465,8 +523,22 @@
         truncatedDirs: 0,
         message: '',
       };
+      dropAgg = agg; // П24AV: счётчики видны и общему отказу
       for (var i = 0; i < paths.length; i += 200) {
-        var r = await window.blitz.importReplaysPaths(paths.slice(i, i + 200));
+        // П24AV: сбой одной пачки не прячет предыдущие и не отменяет
+        // следующие — упавшая пачка названа в итоге поименно числом.
+        var batchPaths = paths.slice(i, i + 200);
+        var r;
+        try {
+          r = await window.blitz.importReplaysPaths(batchPaths);
+        } catch (batchErr) {
+          noteSwallowedError(batchErr);
+          dropFailedBatches++;
+          dropFailedBatchPaths += batchPaths.length;
+          if (!dropFirstBatchErr) dropFirstBatchErr = String(batchErr?.message || batchErr);
+          continue;
+        }
+        dropBatchesDone++;
         if (r) {
           agg.added += r.added || 0;
           agg.skipped += r.skipped || 0;
@@ -484,35 +556,23 @@
           }
         }
       }
-      updateMsg =
-        trDrop(
-          'drop.droppedSummary',
-          'Перетащено реплеев: добавлено {added}, уже были {skipped}, в карантине {quarantined}, не удалось {failed}{ignored}{deep}.',
-          {
-            added: agg.added,
-            skipped: agg.skipped,
-            quarantined: agg.quarantined,
-            failed: agg.failed,
-            ignored: agg.ignored
-              ? trDrop('drop.ignoredNonReplay', ', пропущено не реплеев: {n}', { n: agg.ignored })
-              : '',
-            deep: agg.truncatedDirs
-              ? trDrop('drop.deepDirs', ', слишком глубоких папок пропущено: {n}', {
-                  n: agg.truncatedDirs,
-                })
-              : '',
-          },
-        ) +
-        (agg.message ? ' ' + agg.message : '') +
-        routedMsg +
-        virtualMsgOf(virtualFiles); // П23AV-EB04 + DH1534-JE03
+      updateMsg = replaySummaryOf(agg) + batchFailNoteOf() + routedMsg + dropVirtualMsg; // П23AV-EB04 + DH1534-JE03 + П24AV
       load();
     } catch (err) {
       // П23S-BD05: отказ импорта виден пользователю, а не только в логе.
+      // П24AV: итог отказа дописывает уже применённое — счётчики
+      // завершённых пачек, упавшие пачки, пакеты поименно и лицензию
+      // из routedMsg, пропущенные без пути; фраза нейтральная, отказ
+      // мог случиться не в реплеях.
       noteSwallowedError(err);
-      updateMsg = trDrop('drop.dropFailed', 'Импорт перетащенных реплеев не удался: {msg}', {
-        msg: (err && err.message) || err,
-      });
+      updateMsg =
+        trDrop('drop.dropFailed', 'Импорт перетащенных файлов не удался: {msg}', {
+          msg: (err && err.message) || err,
+        }) +
+        (dropAgg && dropBatchesDone ? ' ' + replaySummaryOf(dropAgg) : '') +
+        batchFailNoteOf() +
+        routedMsg +
+        dropVirtualMsg;
       load();
     } finally {
       window.__dropBusy = false;

@@ -7,8 +7,8 @@
 # ЖИВОЙ канал (raw.githubusercontent.com) перед каждым релизом и nightly:
 #   1) version парсится, files[].url — абсолютный https-URL;
 #   2) каждый URL отвечает 200 (HEAD, с редиректами);
-#   3) sha512 из latest.yml совпадает с sha512 скачанного ассета;
-#   4) size совпадает с размером ассета.
+#   3) sha512 из latest.yml обязателен и совпадает с sha512 ассета;
+#   4) size обязателен и совпадает с размером ассета (П24AU234).
 # Тот же инвариант — в юнит-тесте tests/real-bugs/06-latest-yml.test.js
 # (на фикстуре); здесь — на живом канале.
 # Бесплатно: публичный репо, ubuntu-latest, ~1 мин. Секретов нет.
@@ -53,39 +53,87 @@ jobs:
           cat channel.yml
         id: fetch
 
+      # П24AU234 (QC 09:19): пара — только стабильный канал. Бета-манифест
+      # со стабильной ступенью flags не сравнивается: исправный бета-канал
+      # не краснеет ложно. Правила ниже повторяют верификатор дерева
+      # поименно (строгий semver, канонический процент 0..100): в репозитории
+      # канала дерева верификатора нет, слабые выражения запрещены.
       - name: Pair check latest.yml + flags.json (П23CP234 --flags)
+        if: ${{ (inputs.channel || 'latest.yml') == 'latest.yml' }}
         run: |
           curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/flags.json" -o flags.json
           cp channel.yml latest.yml
-          node -e "const fs=require('fs');const y=fs.readFileSync('latest.yml','utf8');const v=(y.match(/^version:\s*'?([0-9.]+)'?/m)||[])[1];const pct=Number((y.match(/^stagingPercentage:\s*(\d+)/m)||[])[1]||100);const f=JSON.parse(fs.readFileSync('flags.json','utf8'));if(!f.rollout||f.rollout.version!==v||f.rollout.currentPct!==pct){console.error('::error::пара канала рассинхронена: flags '+(f.rollout&&f.rollout.version)+'/'+(f.rollout&&f.rollout.currentPct)+' != манифест '+v+'/'+pct+' (П23CP234)');process.exit(1)}console.log('пара канала согласована: '+v+'/'+pct+' (П23CP234 --flags)')" 
+          node <<'PAIR_EOF'
+          const fs = require('fs');
+          const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:alpha|beta|rc)\.(0|[1-9]\d*)))?$/;
+          const PCT_RE = /^(0|[1-9]\d*)$/;
+          const fail = (m) => { console.error('::error::' + m); process.exit(1); };
+          const y = fs.readFileSync('latest.yml', 'utf8');
+          const v = (y.match(/^version:\s*'?([^\s']+)'?\s*$/m) || [])[1];
+          if (!v || !SEMVER_RE.test(v)) fail('пара канала: версия манифеста ' + v + ' — не строгий semver (П24AU234)');
+          const staging = y.match(/^stagingPercentage:\s*(\S+)\s*$/m);
+          let pct = 100;
+          if (staging) {
+            if (!PCT_RE.test(staging[1]) || Number(staging[1]) > 100)
+              fail('пара канала: stagingPercentage=' + staging[1] + ' — нужно каноническое целое 0..100 (П24AU234)');
+            pct = Number(staging[1]);
+          }
+          const flagsText = fs.readFileSync('flags.json', 'utf8');
+          let f;
+          try { f = JSON.parse(flagsText); } catch (e) { fail('пара канала: flags.json не читается: ' + e.message); }
+          const pctToken = (flagsText.match(/"currentPct"\s*:\s*([^\s,}\]]+)/) || [])[1];
+          if (!pctToken || !PCT_RE.test(pctToken) || Number(pctToken) > 100)
+            fail('пара канала: flags currentPct=' + pctToken + ' — нужно каноническое целое 0..100 (П24AU234)');
+          if (!f.rollout || f.rollout.version !== v || f.rollout.currentPct !== pct)
+            fail('пара канала рассинхронена: flags ' + (f.rollout && f.rollout.version) + '/' + (f.rollout && f.rollout.currentPct) + ' != манифест ' + v + '/' + pct + ' (П23CP234)');
+          console.log('пара канала согласована: ' + v + '/' + pct + ' (П23CP234 --flags)');
+          PAIR_EOF
       - name: Revoked list form check (П23RV234 --revoked)
         run: |
           curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/revoked.json" -o revoked.json
           node -e "const fs=require('fs');const t=fs.readFileSync('revoked.json','utf8');const n=(t.match(/\"revokedKeys\"\s*:/g)||[]).length;let d;try{d=JSON.parse(t)}catch(e){console.error('::error::revoked.json не читается (П23RV234)');process.exit(1)}const bad=!d||Array.isArray(d)||!Array.isArray(d.revokedKeys)||n!==1||d.revokedKeys.some(v=>typeof v!=='string'||v!==v.trim()||!/^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/.test(v.trim()));if(bad){console.error('::error::форма revoked.json кривая: дубль поля, не массив или запись с пробелами/не той формы (П23RV234 --revoked)');process.exit(1)}console.log('revoked.json: форма честная, записей '+d.revokedKeys.length+' (П23RV234)')"
+      # П24AU234 (QC 09:19): sha512 и size обязательны поименно, как в
+      # верификаторе дерева, — манифест без суммы или размера не зелёный.
       - name: Verify channel (absolute URLs, 200, sha512, size)
         run: |
-          node -e "
-            const fs = require('fs');
-            const { execSync } = require('child_process');
-            const crypto = require('crypto');
-            const text = fs.readFileSync('channel.yml', 'utf8');
-            const ver = text.match(/^version:\s*['\"]?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)['\"]?/m);
-            if (!ver) { console.error('FAIL: нет version в канале'); process.exit(1); }
-            const urls = [...text.matchAll(/^\s*-?\s*url:\s*(\S+)/gm)].map(m => m[1].replace(/['\"]/g, ''));
-            const sha = (text.match(/sha512:\s*(\S+)/) || [])[1];
-            const size = (text.match(/^\s+size:\s*(\d+)/m) || [])[1];
-            if (!urls.length) { console.error('FAIL: нет files[].url'); process.exit(1); }
-            for (const u of urls) {
-              if (!/^https:\/\//.test(u)) { console.error('FAIL: относительный URL в канале: ' + u); process.exit(1); }
-            }
-            console.log('version=' + ver[1] + ' urls=' + urls.join(','));
-            for (const u of urls) {
-              execSync('curl -fsSL -o asset.bin ' + JSON.stringify(u), { stdio: 'inherit' });
-              const got = crypto.createHash('sha512').update(fs.readFileSync('asset.bin')).digest('base64');
-              const gotSize = fs.statSync('asset.bin').size;
-              if (sha && got !== sha) { console.error('FAIL: sha512 mismatch: канал=' + sha + ' ассет=' + got); process.exit(1); }
-              if (size && String(gotSize) !== String(size)) { console.error('FAIL: size mismatch: канал=' + size + ' ассет=' + gotSize); process.exit(1); }
-              console.log('OK: ' + u + ' sha512 совпал, size=' + gotSize);
-            }
-            console.log('CHANNEL OK');
-          "
+          node <<'VERIFY_EOF'
+          const fs = require('fs');
+          const { execSync } = require('child_process');
+          const crypto = require('crypto');
+          const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:alpha|beta|rc)\.(0|[1-9]\d*)))?$/;
+          const fail = (m) => { console.error('FAIL: ' + m); process.exit(1); };
+          const text = fs.readFileSync('channel.yml', 'utf8');
+          const ver = (text.match(/^version:\s*'?([^\s']+)'?\s*$/m) || [])[1];
+          if (!ver || !SEMVER_RE.test(ver)) fail('версия канала ' + ver + ' — не строгий semver (П24AU234)');
+          const staging = text.match(/^stagingPercentage:\s*(\S+)\s*$/m);
+          if (staging && (!/^(0|[1-9]\d*)$/.test(staging[1]) || Number(staging[1]) > 100))
+            fail('stagingPercentage=' + staging[1] + ' — нужно каноническое целое 0..100 (П24AU234)');
+          const urls = [...text.matchAll(/^\s*-?\s*url:\s*(\S+)\s*$/gm)].map((m) => m[1].replace(/['"]/g, ''));
+          if (!urls.length) fail('нет files[].url');
+          for (const u of urls) {
+            if (!/^https:\/\//.test(u)) fail('относительный URL в канале: ' + u);
+          }
+          const shaMatches = [...text.matchAll(/^(\s*)sha512:\s*(\S+)\s*$/gm)];
+          const fileSha = shaMatches.filter((m) => m[1].length > 0).map((m) => m[2]);
+          const topSha = shaMatches.filter((m) => m[1].length === 0).map((m) => m[2]);
+          if (fileSha.length !== 1 || topSha.length !== 1)
+            fail('нет sha512 поименно: files[].sha512 найдено ' + fileSha.length + ', верхний sha512 найдено ' + topSha.length + ' (П24AU234)');
+          const sha = fileSha[0];
+          if (!/^[A-Za-z0-9+/]{85}[AQgw]==$/.test(sha)) fail('sha512 не строгий base64 sha512 (88 символов с ==) (П24AU234)');
+          if (topSha[0] !== sha) fail('files[].sha512 != верхний sha512 (П24AU234)');
+          const sizeMatches = [...text.matchAll(/^\s+size:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+          if (sizeMatches.length !== 1) fail('нет files[].size поименно: найдено ' + sizeMatches.length + ' (П24AU234)');
+          if (!/^(0|[1-9]\d*)$/.test(sizeMatches[0]) || Number(sizeMatches[0]) <= 0)
+            fail('files[].size=' + sizeMatches[0] + ' — нужно положительное целое (П24AU234)');
+          const size = sizeMatches[0];
+          console.log('version=' + ver + ' urls=' + urls.join(','));
+          for (const u of urls) {
+            execSync('curl -fsSL -o asset.bin ' + JSON.stringify(u), { stdio: 'inherit' });
+            const got = crypto.createHash('sha512').update(fs.readFileSync('asset.bin')).digest('base64');
+            const gotSize = fs.statSync('asset.bin').size;
+            if (got !== sha) fail('sha512 mismatch: канал=' + sha + ' ассет=' + got);
+            if (String(gotSize) !== String(size)) fail('size mismatch: канал=' + size + ' ассет=' + gotSize);
+            console.log('OK: ' + u + ' sha512 совпал, size=' + gotSize);
+          }
+          console.log('CHANNEL OK');
+          VERIFY_EOF
