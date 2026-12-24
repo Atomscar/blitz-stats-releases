@@ -1,6 +1,5 @@
 // Blitz Stats 2.2.8, пакет П6: проводка main-процесса (№119–123,
 // biome-ignore-all format: уплотнённый модуль (лимит 560 строк); только переносы, код прежний.
-// 132, 134). Логика — в renderer/section-p6.js; здесь только доступ к store/сети/Electron через deps, чтобы main.js не рос.
 
 const nodeFs = require('node:fs');
 const AtomicWrite = require('./atomic-write.js'); // П23S-BE01: карточки/картинка — атомарно, как экспорты main (DY14); уже в build.files
@@ -63,7 +62,6 @@ function createP6(deps) {
   let compareSeq = 0;
 
   async function enrichCompare(r, key) {
-    // ПП6-КАРТА230: новый запрос сразу сбрасывает прошлую модель — упавшее обогащение не печатает карточку предыдущего соперника как
     // текущую.
     const seq = ++compareSeq;
     lastCompareModel = null;
@@ -74,7 +72,6 @@ function createP6(deps) {
     try {
       const store = d.getStore();
       const meCareer = Object.assign({}, store.career || {});
-      // ПCG4-230: личность и топ танков фиксируем ДО await — смена аккаунта во время fetch не строит compare для нового игрока.
       const meNick = cleanName(store.account?.nickname);
       const meAccountId = store.account?.account_id ?? store.account?.accountId ?? null;
       const meRegion = typeof store.account?.region === 'string' ? store.account.region.trim().toLowerCase().replace(/^com$/, 'na') : null; // П29RE29-RE04 владелец — пара ID+регион
@@ -92,7 +89,6 @@ function createP6(deps) {
       r.meUpdatedAt = store.lastFetchAt || null;
       const oppCareer = Object.assign({}, r.player.career || {});
       oppCareer.wn8 = wn8ok(oppCareer.wn8);
-      // GA16-230: личность соперника фиксируем ДО await — мутация r.player.nickname во время fetch не переподписывает карточку.
       const oppNick = cleanName(r.player.nickname);
       const oppAccountId = r.player.account_id;
       const oppRegion = r.player.region;
@@ -185,7 +181,6 @@ function createP6(deps) {
   }
 
   function p6State(coreStats) {
-    // GR19-230: частичный результат вместо all-or-nothing null; каждая секция падает независимо, coreStats=null берёт данные из store.
     let store = {};
     try {
       store = d.getStore() || {};
@@ -359,7 +354,6 @@ function createP6(deps) {
           let pathname = decodeURIComponent(new URL(params.srcURL).pathname);
           // Windows: /C:/... -> C:/...
           if (/^\/[a-zA-Z]:\//.test(pathname)) pathname = pathname.slice(1);
-          // DY03: только файлы внутри каталога приложения — произвольный file:// из рендерера не читаем (личные фото/win.ini). GA14-230:
           // dot-сегменты разрешаются лексически (..%2f после decode — тот же выход наружу), symlink — через realpath.
           const norm = (s) => {
             const raw = String(s || '').replace(/\\/g, '/');
@@ -439,8 +433,6 @@ function createP6(deps) {
             if (!isWholePng(pngBufSave)) throw new Error('save-image: битый PNG'); /* П25CI-PF03: прежний файл не тронут */
             { const __etTD = ensureExtTarget(r.filePath, 'png', (p) => d.fs.existsSync(p)); if (__etTD.needsConfirm) { await showMessageBoxZX(win, { type: 'warning', title: 'Blitz Stats', message: __etTD.message }); } else if (typeof d.isOwnAppFilePath === 'function' && d.isOwnAppFilePath(__etTD.path)) { await showMessageBoxZX(win, { type: 'warning', title: 'Blitz Stats', message: 'Выбранный файл — служебный файл Blitz Stats (живые данные приложения). Экспорт туда запрещён: выберите другое имя или папку.' }); } else AtomicWrite.writeAtomicSync(d.fs, __etTD.path, pngBufSave); } /* DH1926D16-ZHM01 */
           } catch (e) {
-            // ПНЕИЗВ2-230: Controlled Folder Access (защита от шифровальщиков) блокирует запись в Документы/Рабочий стол/Изображения
-            // незнакомому приложению как обычный EPERM; раньше ошибка уходила только в лог и картинка «молча не сохранялась». Честный
             // диалог с причиной и выходом: другая папка или разрешить приложение в Windows Security.
             log('[p6-menu] save-image write: ' + e?.message);
             await showMessageBoxZX(win, {
@@ -471,6 +463,9 @@ function createP6(deps) {
   // MAXR2-T8: текст копирования только из физически возможных цифр.
   function copyPageStatsText(st, lang) {
     const copyLang = (() => { const l = typeof lang === 'string' ? lang.trim().toLowerCase().split(/[-_]/)[0] : ''; return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru'; })(); // ПDH0144D17-ZLV02
+    const canonRegion234 = (r) => (typeof r === 'string' && ['eu', 'na', 'asia'].includes(r.trim().toLowerCase().replace(/^com$/, 'na')) ? r.trim().toLowerCase().replace(/^com$/, 'na') : null); // П23CS234 владелец карьеры парой ID+регион, как трей
+    const accId234 = st?.account?.account_id != null ? String(st.account.account_id) : ''; const careerId234 = st?.career?.accountId != null ? String(st.career.accountId) : '';
+    if (!accId234 || !careerId234 || careerId234 !== accId234 || !canonRegion234(st?.account?.region) || canonRegion234(st?.career?.region) !== canonRegion234(st?.account?.region)) return '';
     const c = st?.career && typeof st.career === 'object' ? st.career : {};
     const cnt = (v) => (Number.isSafeInteger(v) && v >= 0 && v <= 1000000 ? v : null);
     const dmg = cnt(c.regularBattles) > 0 && typeof c.avgDamage === 'number' && Number.isFinite(c.avgDamage) && c.avgDamage >= 0 && c.avgDamage <= Math.max(20000, 50000 / c.regularBattles) ? c.avgDamage : null; // П28OC28DH-OC01/OC02 динамический кап и знаменатель боёв
@@ -614,7 +609,6 @@ function createP6(deps) {
       };
       const text = typeof snap.text === 'string' ? snap.text.slice(0, 4000) : '';
       const parsed = text ? d.SectionA.parseBattleResultText(text) : {};
-      // ПП6-КАРТА230: честный парсинг — «12,5» это 12.5 (не 125), «1e3» и «-500» не превращаются в 13/+500 вырезанием символов, а
       // отклоняются. Пробелы-разделители тысяч («30 000») допустимы.
       const numOrUndef = (v, signed) => {
         if (typeof v === 'number') return Number.isFinite(v) && (signed || v >= 0) ? v : undefined;
