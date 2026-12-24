@@ -297,7 +297,13 @@ const data = fs.readFileSync(latestYmlPath);
                               : staging !== undefined &&
                                   (!/^\d+$/.test(staging) || Number(staging) > 100)
                                 ? 'stagingPercentage вне 0..100'
-                                : null;
+                                : !/^releaseNotes:\s*"(?:[^"\\]|\\.)+"\s*$/m.test(text) ||
+                                    !JSON.parse(
+                                      (text.match(/^releaseNotes:\s*("(?:[^"\\]|\\.)*")\s*$/m) ||
+                                        [])[1] || '""',
+                                    ).trim()
+                                  ? 'нет непустых releaseNotes (П23SN234 заметки обязательны перед подписью)'
+                                  : null;
   if (bad) {
     console.error('ERROR: ' + latestYmlPath + ' — не latest.yml канала: ' + bad);
     process.exit(1);

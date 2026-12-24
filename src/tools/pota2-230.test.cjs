@@ -64,6 +64,7 @@ function fixtureYml(inst, overrides) {
     'path: BlitzStats-Setup-' + version + '.exe',
     'sha512: ' + (o.sha512 || inst.sha512),
     "releaseDate: '2026-12-12T00:00:00.000Z'",
+    'releaseNotes: "• фикстура"', // П23SN234
     '',
   ];
   if (o.stagingPercentage != null) lines.splice(1, 0, 'stagingPercentage: ' + o.stagingPercentage);
