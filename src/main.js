@@ -2147,7 +2147,6 @@ function classifyUpdateAttemptOnLaunch(integrityResult) {
   updateJournal();
   return updateAttemptRecorder.classify(integrityResult, integrityRuntime.manifestMissing === true);
 }
-// ------ redactSecrets (dev-security P0) ------ Единая чистка секретов для ВСЕХ логов: updater.log (его игрок шлёт продавцу), error.log, console. Правила: - буквальные значения живых ключей (WG apiKey, aiKey, лицензионный ключ, wgAuth access_token) — если они вдруг попали в текст; - application_id=/apiKey:/access_token=... — значение скрыто; - Authorization: Bearer ... — скрыто; - 32 hex подряд (application_id и похожие) — скрыто. - email и имя пользователя ОС в путях (C:\Users\<имя>, /home/<имя>) — скрыто (поток 3, п.292). Никнейм и account_id НЕ маскируются — они нужны для отладки по скриншотам игрока. Чистка никогда не роняет запись: всё внутри try/catch, а вызовы идут только в местах записи в лог, а не в горячих путях. Ключ в URL query (application_id=... в каждом запросе к WG) убрать нельзя — так требует сам API Wargaming; зато URL с ключом никогда не пишется в лог (fetchJson/postForm не логируют URL, см. проверку в тестах).
 function redactSecrets(text) {
   // Одна чистка на все логи и отчёты: Diagnostics.scrubText (JSON-форма, голые ключи/JWT, Cookie целиком, имя пользователя с пробелами). П26DW-TH01: список живых секретов один на логи и диагностику.
   return Diagnostics.scrubText(String(text == null ? '' : text).slice(0, 65536), liveSecretValuesDW()); /* DH0106D17-ZLN10 pre-cap */
@@ -3702,7 +3701,6 @@ async function downloadFileTo(url, dest, size) {
     } finally { clearTimeout(idleTimer); }
   }
 }
-// ------ Taskbar icon cache refresh (2.1.15) ------ The icon file itself has been the new logo-4 (orange 3D tank + BLITZ) since 2.1.8 — verified byte-for-byte inside the app exe, the Setup and the shortcuts. The OLD icon users still see on the taskbar is NOT in the build: a pinned taskbar shortcut is stored separately (%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar) and Windows caches its icon at pin time; reinstalling never refreshes it, and the taskbar shows the shortcut's icon, not the window's. So the app now refreshes the Windows icon cache itself: once on the first launch after a version change, and on demand from a Settings button. ie4uinit.exe -show (Windows 10/11) asks Explorer to rebuild the icon cache. Best-effort: any failure is only logged to updater.log, the app never crashes over it. If the old icon survives, the user must unpin the app from the taskbar and pin it again — the button says so.
 let refreshTaskbarInFlight230 = null; /* DH1026D16-ZAT01 один проход ie4uinit/PowerShell: кнопка и автообновление не гоняются за ярлыками */
 function refreshTaskbarIcon(reason) {
   if (refreshTaskbarInFlight230) return refreshTaskbarInFlight230;
@@ -5660,7 +5658,7 @@ function startGameWatcher() {
         if (!store.settings.autoDetectGame) { detectedLaunch = false; return; }
         detectedLaunch = true; // П25CJ-PI10
         console.log('[game-detect] игра запущена: ' + (ev?.processName)); try { wiring230().observe('hangar', 0.95, Date.now()); } catch (e) { noteSwallowedError(e); /* автомат сессии */ }
-        if (store.settings.autoSessionOnGameLaunch) { const trk = store.tracking; const sesStart = store.session?.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStart = trk?.startedAt ? Date.parse(trk.startedAt) : NaN; const sameSessionTracking = !!(trk && store.account && String(trk.accountId) === String(store.account.account_id) && (!Number.isFinite(sesStart) || !Number.isFinite(trkStart) || trkStart >= sesStart)); if (!sameSessionTracking) { try { const r = startTracking(); if (r?.catch) r.catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} } } // DH1649-KX01: автозапуск не перебазирует трекинг той же сессии (перезапуск игры после вылета посреди сессии): старт только когда трекинга нет, он чужого аккаунта или старше сессии.
+        if (store.settings.autoSessionOnGameLaunch) { const trk = store.tracking; const sesStart = store.session?.startedAt ? Date.parse(store.session.startedAt) : NaN; const trkStart = trk?.startedAt ? Date.parse(trk.startedAt) : NaN; const sameSessionTracking = !!(trk && store.account && String(trk.accountId) === String(store.account.account_id) && String(trk.region || '').trim().toLowerCase().replace(/^com$/, 'na') === String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') && /* П23TR234 регион в страже автозапуска */ (!Number.isFinite(sesStart) || !Number.isFinite(trkStart) || trkStart >= sesStart)); if (!sameSessionTracking) { try { const r = startTracking(); if (r?.catch) r.catch((e) => { noteSwallowedError(e); }); } catch (e) { noteSwallowedError(e);} } } // DH1649-KX01: автозапуск не перебазирует трекинг той же сессии (перезапуск игры после вылета посреди сессии): старт только когда трекинга нет, он чужого аккаунта или старше сессии.
         const mainFocused = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused()); // 2.2.7 (п.1): авто-показ виджета при запуске игры (без кражи фокуса — setWidgetMode использует showInactive). Активное главное окно не прячем из-под пользователя: авто- виджет только когда окно не в фокусе. DH1029-EU02: видимое главное окно (даже без фокуса, второй монитор) не прячем.
         const mainVisible = !!(mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized());
         if (store.settings.widgetAutoShow !== false && !widgetMode && !mainFocused && !mainVisible) { try { widgetAutoShown = true; setWidgetMode(true); } catch (e) { noteSwallowedError(e);} }
@@ -8056,7 +8054,7 @@ async function startTracking(opts) {
     if (gen !== accountGen) return { ok: true, stale: true };
     const tracking = { startedAt: new Date().toISOString(), accountId: account.account_id, region: account.region || null, nickname: account.nickname, baseTotal: trackingTotals(career), baseTanks: tanks, meta, fieldsV2: true }; // П25BY-OC06: регион в идентичности трекинга
     if (opts && opts.apply === false) return { ok: true, tracking, tanks, career };
-    if (!store.account || store.account.account_id !== account.account_id) return { ok: true, stale: true };
+    if (!store.account || store.account.account_id !== account.account_id || normRegion(store.account.region) !== normRegion(account.region)) return { ok: true, stale: true }; // П23TR234
     setStoreField('tracking', tracking);
     trackingView = computeTrackingView(tanks, career);
     lastTrackingFetch = Date.now();
@@ -8077,7 +8075,7 @@ async function refreshTracking(force) {
   if (trackingInFlight) { if (force) { trackingPendingForce = true; trackingPendingForceGen = accountGen; } return { ok: false, reason: 'already-fetching', queued: !!force, message: 'Обновление уже идёт — подождите секунду.' }; } // DH1714-LM01: форсированный повтор в очереди, не потерян
   const now = Date.now();
   if (!force && !trackingDirty && now - lastTrackingFetch >= 0 && now - lastTrackingFetch < Math.max(currentRefreshMs(), WidgetSessionSync.TRACKING_MIN_INTERVAL_MS) /* СИНХ230: пол 5 с, не 30 с */) return { ok: true, view: trackingView }; // ПМ п.4
-  if (!store.account || store.account.account_id !== store.tracking.accountId || (store.tracking.region && store.account.region && store.tracking.region !== store.account.region)) { sessionTanksError = 'Аккаунт сменился — начните отслеживание заново.'; return { ok: false, reason: 'account-changed', message: sessionTanksError }; } // П25CR-QC03 владелец базы — ID+регион
+  if (!store.account || store.account.account_id !== store.tracking.accountId || (String(store.tracking.region || '').trim().toLowerCase().replace(/^com$/, 'na') !== String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na')) /* П23TR234 */) { sessionTanksError = 'Аккаунт сменился — начните отслеживание заново.'; return { ok: false, reason: 'account-changed', message: sessionTanksError }; } // П25CR-QC03 владелец базы — ID+регион
   const k = requireApiKey(); if (!k.ok) return k;
   trackingInFlight = true;
   const dirtyGenAtStart = trackingDirtyGen; // DH1714-LM01
@@ -8085,7 +8083,7 @@ async function refreshTracking(force) {
   const gen = accountGen;
   const account = store.account;
   const trackingRef = store.tracking;
-  const staleTracking = () => gen !== accountGen || !store.account || store.account.account_id !== account.account_id || store.tracking !== trackingRef;
+  const staleTracking = () => gen !== accountGen || !store.account || store.account.account_id !== account.account_id || String(store.account.region || '').trim().toLowerCase().replace(/^com$/, 'na') !== String(account.region || '').trim().toLowerCase().replace(/^com$/, 'na') || store.tracking !== trackingRef; // П23TR234
   try {
     const tanks = await fetchTankStats(account, k.key);
     if (staleTracking()) return { ok: true, stale: true, view: trackingView };
