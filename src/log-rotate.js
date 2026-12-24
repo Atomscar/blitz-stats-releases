@@ -1,8 +1,5 @@
 // log-rotate.js — ротация логов и чистка Crashpad-дампов (2.2.7, пакет 6,
-// находка 03:06; ПАТ 2.2.8: огромная строка не обходит ротацию, trim
-// читает только хвост и не ломает UTF-8, keep=0 честно удаляет всё).
 // updater.log рос без ротации (у error.log она была), дампы Crashpad
-// не чистились никогда: при серии крашей мегабайты копились в userData
 // навсегда.
 //
 // Чистый модуль без Electron: пути и время приходят аргументами,
@@ -686,6 +683,7 @@ function pruneCrashDumpsInner(dir, opts) {
       ? o.maxTotalBytes
       : CRASH_DUMP_MAX_TOTAL_BYTES;
   let keptBytes = 0;
+  let failedRemovals = 0; // П23DB234 неудавшееся удаление заряжает бюджет
   dumps.forEach((d, i) => {
     // П31ZLW-ZLW10: иммунитет новейшего не перекрывает явный
     // maxAgeDays=0 («по возрасту не хранить ничего»).
@@ -713,11 +711,13 @@ function pruneCrashDumpsInner(dir, opts) {
       else fs.unlinkSync(d.path);
       removed.push(d.path);
     } catch (_e) {
-      // Заблокирован/уже удалён — следующая чистка повторит.
+      // П23DB234: неудалённое заряжает бюджет и считается поименно.
+      failedRemovals++;
+      keptBytes += Math.max(0, d.size || 0);
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
     }
   });
-  return { scanned: dumps.length, removed, kept: dumps.length - removed.length };
+  return { scanned: dumps.length, removed, kept: dumps.length - removed.length, failedRemovals };
 }
 
 // JZ13-230: exports заморожен, как у ipc-* модулей.

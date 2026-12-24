@@ -609,8 +609,8 @@ setImmediate(() => {
     try { dumpsDir = app.getPath('crashDumps'); } catch (e) { noteSwallowedError(e); /* старый Electron без crashDumps */ }
     if (!dumpsDir) dumpsDir = path.join(app.getPath('userData'), 'Crashpad');
     const pruned = LogRotate.pruneCrashDumps(dumpsDir);
-    if (pruned.removed.length) {
-      try { console.log('[crashpad] удалено старых дампов: ' + pruned.removed.length + ', осталось: ' + pruned.kept); } catch (e) { noteSwallowedError(e);}
+    if (pruned.removed.length || pruned.failedRemovals) {
+      try { console.log('[crashpad] удалено старых дампов: ' + pruned.removed.length + ', не удалось удалить: ' + (pruned.failedRemovals || 0) + ', осталось: ' + pruned.kept); } catch (e) { noteSwallowedError(e);}
     }
   } catch (e) { noteSwallowedError(e); /* чистка дампов не должна мешать запуску */ }
 });
