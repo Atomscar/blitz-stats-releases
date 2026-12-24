@@ -1,5 +1,4 @@
 // biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
-// diag-sections230.js — секции самодиагностики поверх 19 проверок: чистые функции, allowlist-поля, секреты/пути в detail не попадают, clean() режет текст. {status, detail, action}; mergeVerdict только ухудшает.
 const {
   isObj,
   snap,
@@ -12,7 +11,6 @@ const {
   updateSection,
   integritySection,
 } = require('./diag-sections-core230.js');
-// JH15/JH16-230: «в будущем» судим по сырому значению, а не по dateOrNull: тот капит диапазон <2100 и 2999 год превращал в null, из-за чего будущий ack/захват выглядел просто отсутствующим и секция оставалась ok/подтверждённой. Допуск 5 мин на расхождение часов; непарсящееся — не будущее (его честно назовёт fmtDate=null).
 function isFutureAt(v) {
   let t = null;
   if (typeof v === 'number' && Number.isFinite(v) && v > 0) t = v < 4102444800 ? v * 1000 : v;
@@ -22,7 +20,6 @@ function isFutureAt(v) {
   }
   return t != null && t > Date.now() + 5 * 60000;
 }
-// LJ06-230: доказательство старше 30 дней или без даты — не свежее подтверждение.
 const EVIDENCE_MAX_AGE_MS = 30 * 24 * 3600000;
 function evidenceStale(v) {
   const d = dateOrNull(v);
@@ -38,7 +35,6 @@ function screenshotSection(s) {
     };
   }
   s = snap(s, ['enabled', 'lastCaptureAt', 'lastCaptureOk', 'message', 'ocrRead', 'ocrReadAt']);
-  // IF05-230: skip — только явное enabled===false; отсутствие поля не доказательство выключения и не прячет захват/OCR ниже.
   if (s.enabled === false) {
     return {
       status: 'skip',
@@ -54,7 +50,6 @@ function screenshotSection(s) {
   let action = toggleUnknown
     ? 'Проверьте настройку «Попап по экрану результатов»: состояние тумблера не передано.'
     : '';
-  // JH16-230: даты захвата/OCR из будущего — не доказательство ok.
   if (isFutureAt(s.lastCaptureAt) || isFutureAt(s.ocrReadAt)) {
     status = 'warn';
     parts.push('Время захвата/OCR в будущем — свежесть не доказана.');
@@ -93,7 +88,6 @@ function screenshotSection(s) {
       if (!action) action = 'Сыграйте бой до экрана результатов: OCR проверится сам.';
     }
   } else {
-    // IX05: ocrRead не true (в т.ч. отсутствует) — OCR не доказан.
     if (status === 'ok') status = 'warn';
     parts.push('OCR экран результатов ещё не читал — не доказано.');
     if (!action) action = 'Сыграйте бой до экрана результатов: OCR проверится сам.';
@@ -122,7 +116,6 @@ const LICENCE_HARD_DIAG = {
 const licenceHardDiag230 = (v) =>
   typeof v === 'string' && Object.hasOwn(LICENCE_HARD_DIAG, v) ? LICENCE_HARD_DIAG[v] : null; // DH0814D16-ZD03 constructor/__proto__ — не жёсткая причина
 function trialLicenceVerdict(lic) {
-  // П28NH28-NH12 поля только через snap, бросающий getter не роняет вердикт
   if (!isObj(lic)) return null;
   lic = snap(lic, [
     'keyExpired',
@@ -134,7 +127,6 @@ function trialLicenceVerdict(lic) {
   ]); // П28NW28-NW02
   if (lic.keyExpired === true) return ['fail', 'Срок ключа истёк — продлите его у продавца.'];
   if (licenceHardDiag230(lic.revokedCheck)) return ['fail', licenceHardDiag230(lic.revokedCheck)];
-  // П29RL29-RL01: свежий store NO_TRIAL + trialExpired=true штатно — «триал не начат и доступен», не warn.
   if (lic.trialState === 'NO_TRIAL' && lic.keySaved === true)
     return [
       'warn',
@@ -211,9 +203,18 @@ function licenceSection(lic) {
   } else if (lic.activated === true) {
     parts.push('План: PRO.');
     const days = countOrNull(lic.keyDaysLeft);
+    const remKind234 = lic.licenseRemaining && lic.licenseRemaining.kind;
+    const remHours234 = lic.licenseRemaining && lic.licenseRemaining.hoursLeft;
     if (days === 0 && lic.keyExpired !== true) {
       if (status == null) status = 'warn';
-      parts.push('Срок ключа: 0 дн. — ключ на грани истечения.');
+      // П23KL234: одна строка с часами вместо двух строк с нулём.
+      parts.push(
+        remKind234 === 'expires_tomorrow'
+          ? 'Срок ключа: истекает завтра, осталось меньше суток (около ' + remHours234 + ' ч.) — ключ на грани истечения.'
+          : remKind234 === 'expires_today'
+            ? 'Срок ключа: истекает сегодня, осталось около ' + remHours234 + ' ч. — ключ на грани истечения.'
+            : 'Срок ключа: 0 дн. — ключ на грани истечения.',
+      );
       if (!action) action = 'Продлите ключ у продавца.';
     }
     if (days != null && days > 3660) {
@@ -226,7 +227,7 @@ function licenceSection(lic) {
       status = 'fail';
       parts.push('Срок ключа истёк.');
       action = 'Продлите ключ у продавца и активируйте заново.';
-    } else if (days != null && days <= 3660) parts.push('Срок ключа: осталось ' + days + ' дн.');
+    } else if (days != null && days > 0 && days <= 3660) parts.push('Срок ключа: осталось ' + days + ' дн.');
     else if (
       // CG06-230: бессрочный ключ (licenseRemaining.kind='perpetual') называется бессрочным, а не «срок не доказан».
       (() => {
@@ -314,7 +315,6 @@ function licenceSection(lic) {
     );
     action = 'Откройте вкладку «Лицензия»: проверьте сохранённый ключ или деактивируйте его.';
   } else if (lic.trialState === 'NO_TRIAL') {
-    // П29RL29-RL01 штатная пара свежего store, не warn CG05-230: не начатый триал — не fail «закончился»: он доступен.
     parts.push('План: пробный период ещё не начат и доступен бесплатно.');
     action = 'Начните пробный период или активируйте ключ на вкладке «Лицензия».';
   } else if (lic.trialState === 'TRIAL_REVOKED') {
@@ -326,7 +326,6 @@ function licenceSection(lic) {
     parts.push('План: пробный период на этом ПК или почте уже использовался.');
     action = 'Активируйте приложение ключом на вкладке «Лицензия».';
   } else if (lic.trialState === 'TRIAL_ACTIVE') {
-    // П28NW28-NW02 активный триал не «закончился»: trialExpired из main = Pro по триалу закрыт
     const d = countOrNull(lic.trialDaysLeft);
     if (lic.keySaved === true || d === 0 || (d != null && d > 3)) status = 'warn'; // П28NW28-NW02 неправдоподобный остаток активного триала — warn, как IF06
     const remTextZET =
@@ -564,7 +563,6 @@ function dataSection(s, nowMs) {
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   if (interval != null && interval > 0 && lastAt) {
     const ageMs = now - lastAt.getTime();
-    // Допуск: три интервала или минута — паузы игры/фона не поломка.
     const limit = Math.max(interval * 3, 60000);
     if (ageMs >= 0 && ageMs <= limit) {
       parts.push('Интервал обновления соблюдается (' + intervalLabel + ').');

@@ -1,4 +1,3 @@
-// Экраны диагностики и лицензии (ППЕРФ230, С13); глобалы — в момент вызова.
 
 window.diagnosticsHtml = function diagnosticsHtml() {
   const d = S.diagnostics || {};
@@ -10,19 +9,16 @@ window.diagnosticsHtml = function diagnosticsHtml() {
   } catch (e) {
     noteSwallowedError(e);
   }
-  // Пакет 2: подпись статуса — в diagRowHtml.
   const anomalyIds = diagAnomalyIds(checks);
   const rows = checks.length
     ? checks
         .map((c, i) => diagRowHtml(c, anomalyIds, i === 0))
         .join('') /* ПDH1439IP04: roving — одна Tab-остановка */
     : '<div class="hint">Проверка ещё не выполнялась — нажмите «Проверить сейчас».</div>';
-  // ПА 2.2.8: триаж — класс, причина, шаг; не сырая ошибка.
   const tri = d.triage && Array.isArray(d.triage.incidents) ? d.triage.incidents : [];
   const triHtml = tri.length
     ? `<div class="card" style="margin-top:10px;padding:10px 12px"><h2 class="lab">Что случилось и что делать</h2>${tri.map((x) => `<div style="margin-top:6px"><b>${escHtml(x.title || '')}</b><div class="hint" style="margin-top:2px">${escHtml(x.cause || '')}</div><div style="margin-top:2px">${escHtml(x.nextStep || '')}</div><div class="hint" style="margin-top:2px">Приложение само: ${escHtml(x.autoAction || '')}</div></div>`).join('')}</div>`
     : '';
-  // ИИ-мониторинг: кластеры ошибок и целостность файлов.
   const mon = d.monitoring && typeof d.monitoring === 'object' ? d.monitoring : null;
   const monClusters = mon && Array.isArray(mon.clusters) ? mon.clusters.slice(0, 5) : [];
   const monHtml =
@@ -68,7 +64,6 @@ window.diagnosticsHtml = function diagnosticsHtml() {
     <div id="diagRows" role="listbox" aria-label="Проверки диагностики" style="margin-top:6px">${rows}</div></div>
     ${updAttemptHtml}${triHtml}${monHtml}${osRegHtml}${recHtml}${safeHtml}${(() => {
       const w = S.wgAccuracy || {};
-      // П25CJ-PI01: чужие турниры не показываются; Ф53 guard null.
       if (w.tournaments) {
         const canonRegDiag = (v) => {
           const r = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -332,10 +327,12 @@ window.licenseHtml = function licenseHtml() {
           ? `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ без срока действия на этом ПК (онлайн-проверка нужна, если офлайн дольше 14 дней).`
           : rem.kind === 'expires_today'
             ? `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. <b>Истекает сегодня</b> (${rem.dateText}).`
-            : rem.kind === 'unknown'
-              ? // CG08-230: битый срок — честное «неизвестно», не «null дн.».
-                `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. Срок ключа: <b>неизвестно</b> (запись срока повреждена) — проверьте ключ онлайн или напишите продавцу.`
-              : `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. Осталось: <b>${rem.daysLeft} дн.</b> (до ${rem.dateText}).`
+            : rem.kind === 'expires_tomorrow'
+              ? `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. <b>Истекает завтра</b> (${rem.dateText}), осталось меньше суток (около ${rem.hoursLeft} ч.).`
+              : rem.kind === 'unknown'
+                ? // CG08-230: битый срок — честное «неизвестно», не «null дн.».
+                  `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. Срок ключа: <b>неизвестно</b> (запись срока повреждена) — проверьте ключ онлайн или напишите продавцу.`
+                : `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. Осталось: <b>${rem.daysLeft} дн.</b> (до ${rem.dateText}).`
         : lic.keyExpired
           ? rem.dateText && rem.dateText !== '—'
             ? `<b>Срок действия ключа истёк.</b> Ключ действовал до ${rem.dateText}. Для продления купите новый ключ. Пробный период при сохранённом ключе не начнётся и не сгорит.`

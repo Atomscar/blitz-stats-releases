@@ -345,7 +345,6 @@ function relaunchApp() {
   relaunchPendingArgs = args;
   app.quit();
 }
-// П25CI-PE02: push в главное окно — очередью до did-finish-load, как deep-link; свежесозданное окно слушателя ещё не имеет.
 function sendMainWhenReady(channel, payload) {
   if (!mainWin || mainWin.isDestroyed()) return false;
   const win = mainWin;
@@ -512,7 +511,6 @@ const crashMarkerStore = Stability.createCrashMarkerStore({ fs, markerPath: cras
 const readCrashMarker = crashMarkerStore.readCrashMarker; const writeCrashMarker = crashMarkerStore.writeCrashMarker;
 let hwAccelerationDisabled = false; let gpuSafeModeAuto = false; let gpuSafeModeJustEnabled = false; // AM10: диалог — только на переходе
 try {
-  // Находка #115: boot-маркер + постоянный gpuSafeMode читаются ДО ready.
   const boot = Stability.bootDecision(Stability.pruneCrashMarker(readCrashMarker(), Date.now()), Date.now());
   const consumed = Stability.consumeHwDisable(boot.marker, Date.now());
   // AM10: авто-safe-mode живёт, пока жив gpuSafeMode+gpuSafeModeAuto в маркере, а не только в буте перехода: иначе со 2-го бута сырые фичи снова включены при программном рендере.
@@ -565,7 +563,6 @@ let updaterLogWriteFailed = false;
 // П23S-BE02: писатель error.log — diagnostics-core7.createErrorLog, результат записи проверяется.
 const errorLog = DiagCore7.createErrorLog({ path: errorLogPath, maxBytes: ERROR_LOG_MAX_BYTES, keepBytes: LogRotate.ERROR_LOG_KEEP_BYTES, append: LogRotate.appendLogRotated, formatLine: Stability.formatLogLine, redact: redactSecrets, suppressor: errorLogSuppressor, note: noteSwallowedError });
 const logAppError = errorLog.logAppError; const writeErrorLogLine = errorLog.writeErrorLogLine;
-// П24Q-1279: Node process.report — excludeEnv первым, каталог рядом с error.log, ротация 5 (diagnostics-core7).
 const processReportDir = path.join(app.getPath('userData'), 'diagnostic-reports');
 try { DiagCore7.setupProcessReport({ report: process.report, directory: processReportDir }); } catch (e) { noteSwallowedError(e); }
 // Сводки подавленных повторов, если ошибка прекратилась внутри окна: счётчик ×N не теряется. Таймер лёгкий, процесс не держит (unref).
@@ -4080,6 +4077,8 @@ async function activateLicenseViaServer(keyInput, layoutNote) {
     ? 'Активация успешна! Полный доступ открыт бессрочно на этом ПК.'
     : rem.kind === 'expires_today'
       ? `Активация успешна! Полный доступ открыт на этом ПК. Ключ истекает сегодня (${rem.dateText}).`
+      : rem.kind === 'expires_tomorrow'
+        ? `Активация успешна! Полный доступ открыт на этом ПК. Ключ истекает завтра (${rem.dateText}), осталось меньше суток (около ${rem.hoursLeft} ч.).`
       : `Активация успешна! Полный доступ открыт на этом ПК. Осталось: ${rem.daysLeft} дн. (до ${rem.dateText}).`;
   setStoreField('activationMsg', { text: 'Ключ активирован (проверено на сервере)' + (layoutNote ? ' ' + layoutNote : ''), kind: 'ok', at: new Date().toISOString() });
   await refreshKeyEncs(); saveStore(); flushSaveStoreSync(); // Y16: шифртекст до записи; DH0854-CT04: успех только после диска

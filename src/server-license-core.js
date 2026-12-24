@@ -8,7 +8,6 @@ const PUBLIC_KEY_JWK = Object.freeze({
   kty: 'OKP',
   crv: 'Ed25519',
   x: 'jL1r68UXkGGMEADY2uGxpSoNP35H3N4FuqsOD5zCqM0',
-  // ПЛИЦМАКС-230: kid закреплён — токен с чужим kid (другой сервис тем же ключом / чужая ротация) локально отклоняется, а не только на сервере.
   kid: 'ed25519-1',
 }); // KA17-230: заморожен, мутация снаружи не отравляет проверку; публичный ключ (JWK-ОБЪЕКТ, не секрет)
 const GRACE_MS = 14 * 24 * 60 * 60 * 1000;
@@ -29,17 +28,13 @@ function parseNowMs230(nowMs) {
 }
 function daysLeftUntil(expiresAtMs, nowMs) {
   if (expiresAtMs === null || expiresAtMs === undefined) return null;
-  // ПDA1046D15-YP06: ISO/числовая строка срока — тот же момент (VY08); boolean/мусор — 0, не бессрочно.
   const parsedMs = parseServerTsMs(expiresAtMs);
-  // ПЛИЦ2-230: мусорный срок (Infinity/NaN) — не «бессрочно» (null), а 0.
   if (!Number.isFinite(parsedMs)) return 0;
   const now = parseNowMs230(nowMs); // ПDH0024D16-SG05
-  // П26EA-TU04: срок в epoch-секундах — тот же момент, что в мс, как formatLicenseRemaining; не истёкший ключ.
   const expMs = normExpiresAtMs(parsedMs);
   // GX16-230: кап дней — срок 9e15 не даёт 104 млн дней в UI.
   return Math.min(3660, Math.max(0, Math.ceil((expMs - now) / DAY_MS)));
 }
-// Серверное время якоря: только конечное в границах, иначе NaN/fail-open.
 function sanitizeServerTime(v) {
   // П26EN-VA02: серверное время в epoch-секундах — тот же момент, что в мс, как expiresAt; иначе якорь часов молча терялся. П27FG-VY08: ISO и числовая строка — тот же момент, не потеря якоря.
   v = parseServerTsMs(v);
@@ -120,8 +115,12 @@ function formatLicenseRemaining(expiresAtMs, nowMs) {
   if (now >= expiresAt) return { kind: 'expired', daysLeft: 0, expiresAt, dateText };
   const daysLeft = Math.max(0, Math.floor((expiresAt - now) / DAY_MS)); // 232: подпись «Осталось X дн.» не обещает больше фактического остатка (2,5 дня — 2, не 3); DH0814D16-ZD06 не капится 3660 против даты; числовой контракт доступа — daysLeftUntil
   const sameDay = new Date(expiresAt).toDateString() === new Date(now).toDateString();
-  if (sameDay) return { kind: 'expires_today', daysLeft, expiresAt, dateText };
-  return { kind: 'active', daysLeft, expiresAt, dateText };
+  const hoursLeft = Math.max(0, Math.floor((expiresAt - now) / 3600000));
+  if (sameDay) return { kind: 'expires_today', daysLeft, hoursLeft, expiresAt, dateText };
+  // П23KL234 (QC 04:24): остаток меньше суток через полночь — не
+  // «Осталось: 0 дн.» рядом с завтрашней датой, а честные часы.
+  if (daysLeft === 0) return { kind: 'expires_tomorrow', daysLeft, hoursLeft, expiresAt, dateText };
+  return { kind: 'active', daysLeft, hoursLeft, expiresAt, dateText };
 }
 // Эффективный срок ключа из всех источников (чистая функция, для тестов): приоритет — подписанный токен (сервер), запас — сохранённый expiresAt.
 function resolveKeyExpiry(input) {
