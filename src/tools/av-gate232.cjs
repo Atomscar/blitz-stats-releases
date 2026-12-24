@@ -206,10 +206,25 @@ function longestHexRun(hex, step) {
 // известных ID между Setup и Portable. Список пополняется при
 // каждой новой подаче (чеклист docs/wdsi-checklist-230.md).
 const KNOWN_PAST_SUBMISSION_IDS = new Map([
-  ['1d414b18-2a8b-45e1-ae12-61561cf0ba38', { version: '2.3.3', kind: 'Setup' }],
-  ['bc769b43-faec-4a40-b929-867444c0a7de', { version: '2.3.3', kind: 'Portable' }],
+  [
+    '1d414b18-2a8b-45e1-ae12-61561cf0ba38',
+    {
+      version: '2.3.3',
+      kind: 'Setup',
+      sha256: '1d3a6997a9639170126254052b66eaf599b1e634b69da5804903fd8b6bb0c1d4',
+    },
+  ],
+  [
+    'bc769b43-faec-4a40-b929-867444c0a7de',
+    {
+      version: '2.3.3',
+      kind: 'Portable',
+      sha256: '52dbe06cfa57f96ad4fcf6d0d7d3b95c93b3874a1e25137d9a32651a0ab56ed3',
+    },
+  ],
 ]);
-function submissionIdProblem(label, value, gateVersion) {
+function submissionIdProblem(label, value, gateVersion, sha256) {
+  // П23KH234 известная заявка привязана к хэшу
   const id = String(value || '').trim();
   if (!id) return `нет идентификатора отправки в Microsoft для ${label}`;
   if (/\s/.test(id)) return `идентификатор отправки для ${label} содержит пробелы`;
@@ -229,6 +244,9 @@ function submissionIdProblem(label, value, gateVersion) {
       (gateVersion ? ` за версию ${gateVersion}` : '') +
       ': ID прошлой версии гейт не зеленит, дубль не подавать'
     );
+  }
+  if (knownPast && sha256 && String(sha256).trim().toLowerCase() !== knownPast.sha256) {
+    return `известная заявка ${label} версии ${knownPast.version} подавалась по другому SHA-256 — пересборка старыми заявками гейт не зеленит (П23KH234)`;
   }
   if (knownPast && knownPast.kind !== label) {
     return (
@@ -346,10 +364,10 @@ function microsoftResultProblem(label, value) {
 // Portable — разные файлы с разными хэшами, репутация одного не
 // покрывает другой. ID без чистого результата Microsoft гейт не
 // зеленит (09:53 CET).
-function submissionVerdict(setupId, portableId, setupResult, portableResult, version) {
+function submissionVerdict(setupId, portableId, setupResult, portableResult, version, hashes) {
   const problems = [
-    submissionIdProblem('Setup', setupId, version),
-    submissionIdProblem('Portable', portableId, version),
+    submissionIdProblem('Setup', setupId, version, hashes?.setup),
+    submissionIdProblem('Portable', portableId, version, hashes?.portable),
     microsoftResultProblem('Setup', setupResult),
     microsoftResultProblem('Portable', portableResult),
   ].filter(Boolean);
@@ -553,6 +571,7 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
       evidence.files?.setup?.microsoft?.result,
       evidence.files?.portable?.microsoft?.result,
       version,
+      hashes,
     ).problems,
   );
   for (const name of ['setup', 'portable']) {
@@ -667,6 +686,7 @@ function buildEvidence(input, nowEpoch) {
       input?.setupResult,
       input?.portableResult,
       input?.version,
+      input?.hashes,
     ).problems,
   );
   problems.push(
