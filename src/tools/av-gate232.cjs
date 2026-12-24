@@ -543,9 +543,25 @@ function chronologyProblems(evidence) {
         : null,
     ]),
   ];
-  return verdicts
+  const problems = verdicts
     .filter(([, t]) => t != null && built + VT_CLOCK_SKEW_SEC < t)
     .map(([label]) => `evidence собрано раньше вердикта ${label} поименно — хронология нарушена`);
+  // П23MS234 (QC 03:49 CET 24 Dec 2026): определение Microsoft раньше
+  // подачи известной заявки поименно красное.
+  for (const name of ['setup', 'portable']) {
+    const ms = evidence.files?.[name]?.microsoft;
+    const known = KNOWN_PAST_SUBMISSION_IDS.get(
+      String(ms?.submissionId || '')
+        .trim()
+        .toLowerCase(),
+    );
+    const determined = strictIsoEpoch(ms?.determinedAt);
+    if (known?.submittedAt && determined != null && determined < strictIsoEpoch(known.submittedAt))
+      problems.push(
+        `дата определения Microsoft ${name} раньше подачи известной заявки поименно — хронология нарушена (П23MS234)`,
+      );
+  }
+  return problems;
 }
 
 function channelVerdict(evidence, version, hashes, nowEpoch) {
