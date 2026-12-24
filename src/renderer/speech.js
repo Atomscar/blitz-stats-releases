@@ -600,7 +600,8 @@
           fired = true;
           if (myGen !== speakGen) return; // пришёл новый speak/stop — старый текст молчит
           pendingCallbacks = null; // колбэки переходят активной озвучке ниже
-          speak(clean, deferredOpts);
+          const started234 = speak(clean, deferredOpts); // П23DS234 итог отложенного старта — вызывающему
+          if (typeof opts.onstart === 'function') opts.onstart(started234);
         };
         settlePending(); // прежняя отложенная озвучка отменена этой
         // П27IL-ZD06: вход в pending сразу гасит активную речь и
