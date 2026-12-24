@@ -101,7 +101,7 @@ async function downloadDeltaInner(opts) {
   let completedBytes = 0;
   let networkBytes = 0;
   const inFlight = new Map();
-  const highWater = { percent: 0, bytes: 0 }; // IM03-230: монотонность
+  const highWater = { percent: 0, bytes: 0, phase: null }; // П23DL234 монотонность внутри фазы, сброс на границе фаз
   const emitProgress = (phase) => {
     if (!onProgress) return;
     let received = completedBytes;
@@ -128,6 +128,10 @@ async function downloadDeltaInner(opts) {
                 received > 0 ? 1 : 0,
                 Math.min(99, Math.floor((received / plan.downloadBytes) * 100)),
               );
+    if (highWater.phase !== phase) {
+      highWater.phase = phase;
+      highWater.percent = 0;
+    } // П23DL234
     if (percent != null) {
       percent = Math.max(highWater.percent, percent);
       highWater.percent = percent;
