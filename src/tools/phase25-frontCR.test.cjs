@@ -24,7 +24,10 @@ test('QC01/QC07 exe: trackingTotals null, dailyProgress кап', () => {
   });
   const main = read(path.join(ROOT, 'main.js'));
   assert.match(main, /dayDamage <= Math\.max\(20000 \* battles, 50000\)/); // Ф31
-  assert.match(main, /store\.tracking\.region !== store\.account\.region/);
+  assert.match(
+    main,
+    /store\.tracking\.region \|\| ''\)\.trim\(\)\.toLowerCase\(\)\.replace\(\/\^com\$\/, 'na'\) !== String\(store\.account\.region/,
+  ); // П23TR234 канон com=na
 });
 
 test('QC02-QC06 web: база null, регион, contradiction, before-поля', () => {

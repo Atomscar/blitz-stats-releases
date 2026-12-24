@@ -41,9 +41,8 @@ function reportPreview(report) {
 function strictIsoMs(v) {
   if (typeof v !== 'string') return NaN;
   const m =
-    /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2}))?$/.exec(
-      v.trim(),
-    );
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})$/ /* П23RP234 контракт приёмника: полная форма с T и зоной */
+      .exec(v.trim());
   if (!m) return NaN;
   const d = new Date(Date.UTC(2000, +m[2] - 1, +m[3]));
   d.setUTCFullYear(+m[1]);
