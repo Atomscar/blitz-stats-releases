@@ -103,7 +103,7 @@ test('JD05/JD06: AddSize 5% и PE только version-resource', () => {
     assert.throws(() => makensis.checkAddSize(dir), /вторая копия/);
     fs.writeFileSync(
       path.join(dir, 'installer.nsi'),
-      'AddSize 1024\nMsgDirTop 100 MB\nMsgDirTop 100 MB\nMsgDirTop 100 MB\n',
+      'AddSize 1024\nMsgDirTop 100 MB\nMsgDirTop 100 MB\nMsgDirTop 100 MB\n$0 < 101024\nMsgNoSpace 101 MB\nMsgNoSpace 101 MB\nMsgNoSpace 101 MB\n', // П23FS234 тихий порог и тексты отказа
     );
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
     fs.writeFileSync(

@@ -427,6 +427,25 @@ function checkAddSize(rootDir) {
   );
   if (dirTexts.length !== 3 || dirTexts.some((v) => Math.abs(v - dirMb) > dirMb * 0.05))
     throw new Error('подпись MsgDirTop installer.nsi не равна ' + dirMb + ' МБ по dist');
+  // П23FS234 остаток (QC 01:44): тихий порог установщика и тексты
+  // отказа сверяются с dist+запас той же формой, что portable.
+  const quiet = /\$0 < (\d+)/.exec(installerNsi);
+  if (!quiet) throw new Error('в installer.nsi нет тихого порога свободного места');
+  const quietKB = Number(quiet[1]);
+  if (Math.abs(quietKB - (distKB + addSize)) > distKB * 0.05)
+    throw new Error(
+      'тихий порог installer.nsi ' +
+        quietKB +
+        ' KB расходится с dist+запас ' +
+        (distKB + addSize) +
+        ' KB (>5%)',
+    );
+  const quietMb = Math.round(quietKB / 1000);
+  const noSpaceTexts = [...installerNsi.matchAll(/MsgNoSpace[^\n]*?(\d+)\s*(?:MB|МБ)/g)].map((x) =>
+    Number(x[1]),
+  );
+  if (noSpaceTexts.length !== 3 || noSpaceTexts.some((v) => v !== quietMb))
+    throw new Error('текст MsgNoSpace installer.nsi не равен ' + quietMb + ' МБ по тихому порогу');
   return { addSize, distKB, unpackedKB };
 }
 
