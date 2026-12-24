@@ -49,6 +49,7 @@ const KNOWN_ARGS = [
   '--local-installer',
   '--integrity-manifest',
   '--flags', // П23CP234 пара канала
+  '--revoked', // П23RV234 форма списка отозванных ключей
 ];
 const argValues = new Map();
 {
@@ -430,6 +431,22 @@ if (stagingMatch) {
           pct,
       );
     else ok('пара канала: ступень flags = stagingPercentage ' + pct);
+  }
+}
+// П23RV234 (QC 04:04): форма revoked.json валидируется поименно —
+// дубль поля, не-массив, кривые записи и пробелы по краям краснеют.
+{
+  const revokedPath = arg('--revoked');
+  if (revokedPath) {
+    let revokedText = '';
+    try {
+      revokedText = fs.readFileSync(revokedPath, 'utf8');
+    } catch (e) {
+      fail('revoked.json не читается: ' + e.message);
+    }
+    const problems = require('../revoked-list234.js').validateRevokedText(revokedText);
+    if (problems.length) for (const problem of problems) fail(problem);
+    else ok('revoked.json: форма списка отозванных ключей честная (П23RV234)');
   }
 }
 // П23RN234 (QC 17:19): заметки о выпуске обязаны доходить до баннера:

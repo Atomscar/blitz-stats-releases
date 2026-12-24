@@ -279,20 +279,16 @@ if (!gotSingleInstanceLock) {
   });
 }
 const APP_VERSION = app.getVersion();
-// ПНЕИЗВ1-230: системный стек (Electron net/Chromium) для всех main-сетей определён рано: лицензия/trial/отчёты зовут его из функций выше по файлу. Политика двух стеков — system-net230.js; fetchJson/postForm (WG, нужен __netFetch+rateGate) собираются ниже у wgRateGate.
 const __systemNetDeps = { systemFetch: (u, init) => electronNet.fetch(u, init), resolveProxy: (u) => session.defaultSession.resolveProxy(u), userAgent: 'BlitzStats/' + APP_VERSION };
 const systemFetchMain = SystemNet230.createSystemFetch({ primary: (u, init) => globalThis.fetch(u, init), ...__systemNetDeps });
 const __systemPostJson = SystemNet230.createSystemPostJson({ primary: (u, o, h, t) => postJsonPrimary(u, o, h, t), ...__systemNetDeps });
 const systemDeltaBuffer = SystemNet230.createSystemFetchBuffer({ primary: (u, o) => DeltaUpdate.defaultFetchBuffer(u, o), ...__systemNetDeps });
 const systemDeltaRange = (url, start, end, o) => systemDeltaBuffer(url, { ...(o || {}), rangeStart: start, rangeEnd: end, maxBytes: end - start + 1 });
-// Целевой ремонт (repair-zip Range): primary — integrity.defaultFetchRange.
 const systemRepairBuffer = SystemNet230.createSystemFetchBuffer({ primary: (u, o) => Integrity.defaultFetchRange(u, o.rangeStart, o.rangeEnd), ...__systemNetDeps });
 const systemRepairRange = (url, start, end) => systemRepairBuffer(url, { rangeStart: start, rangeEnd: end, maxBytes: end - start + 1, timeoutMs: 60000 });
-// 2.2.8 (п.80): deep-link blitz-stats:// — регистрация протокола и маршрутизация. Параметры валидирует SectionA4.parseDeepLink (белый список вкладок, tankId только цифры), чужое молча игнорируется. DH17: очередь deep-link, а не одна ссылка — вторая до ready-to-show не перезаписывает первую, порядок сохраняется.
 for (const link of SectionA4.deepLinksFromArgv(process.argv)) { if (pendingDeepLinks.length < 20) pendingDeepLinks.push({ link: link, silent: startHidden }); } // П23S-BD10 + ПDH0009D16-SD02: silent каждой ссылки хранится в очереди
 let protocolRegistered = null; // П27ET-VM08: true/false честно в диагностике, null — portable/неизвестно, не «рабочий»
 try {
-  // Не перехватываем ассоциацию на каждом старте (две копии приложения воевали за протокол): регистрируемся, только если ещё не мы. В установщике протокол также прописан через build.protocols. ПBI19-230: portable распаковывается в %TEMP% — регистрировать протокол на временный exe нельзя: после уборки TEMP ссылка мертва, а ассоциация украдена у установленной копии. DH13: граница разделителя — TempEvil не считается portable.
   const protoPortable = BLITZ_E2E_MODE ? true : isPortableExe(); // Ф45-B: в e2e регистрацию протокола и синхронный reg.exe (timeout 3 с до окна) пропускаем, protocolRegistered честно null; П25CZ-RD03: единый источник portable (guard корня TEMP и разбор значения флага), второй копии логики нет
   const isDefaultProto = protoPortable ? true
     : (protoArgs ? app.isDefaultProtocolClient('blitz-stats', process.execPath, protoArgs) : app.isDefaultProtocolClient('blitz-stats'));
@@ -10721,7 +10717,9 @@ async function isKeyRevoked(key) {
       const normKey = String(key).toUpperCase().replace(/[^A-Z0-9]/g, '');
       const licenseKeyHash = crypto.createHash('sha256').update('license-key:' + normKey).digest('hex');
       const keyId = licenseKeyHash.slice(0, 16);
-      const listed = new Set(d.revokedKeys.map((v) => String(v).toLowerCase()));
+      const revokedNorm234 = require('./revoked-list234.js').normalizeRevokedList(d.revokedKeys); // П23RV234 обрезка пробелов
+      if (revokedNorm234.dropped.length) logUpdater('revoked.json: отброшено записей не той формы: ' + revokedNorm234.dropped.length);
+      const listed = revokedNorm234.listed;
       return (
         listed.has(hash) ||
         listed.has(licenseKeyHash) ||

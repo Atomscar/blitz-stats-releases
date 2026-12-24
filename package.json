@@ -191,6 +191,7 @@
       "discord-activity.js",
       "farm.js",
       "fingerprint.js",
+      "revoked-list234.js",
       "fingerprint-drift.js",
       "game-detect.js",
       "hotkeys.js",

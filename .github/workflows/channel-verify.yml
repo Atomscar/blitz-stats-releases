@@ -17,10 +17,10 @@ name: Channel verify (OTA latest.yml)
 on:
   push:
     branches: [main]
-    paths: ['latest.yml', 'beta.yml', 'flags.json']
+    paths: ['latest.yml', 'beta.yml', 'flags.json', 'revoked.json']
   pull_request:
     branches: [main]
-    paths: ['latest.yml', 'beta.yml', 'flags.json']
+    paths: ['latest.yml', 'beta.yml', 'flags.json', 'revoked.json']
   schedule:
     - cron: '0 4 * * *' # nightly: канал проверяется и без релиза
   workflow_dispatch:
@@ -58,6 +58,10 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/flags.json" -o flags.json
           cp channel.yml latest.yml
           node -e "const fs=require('fs');const y=fs.readFileSync('latest.yml','utf8');const v=(y.match(/^version:\s*'?([0-9.]+)'?/m)||[])[1];const pct=Number((y.match(/^stagingPercentage:\s*(\d+)/m)||[])[1]||100);const f=JSON.parse(fs.readFileSync('flags.json','utf8'));if(!f.rollout||f.rollout.version!==v||f.rollout.currentPct!==pct){console.error('::error::пара канала рассинхронена: flags '+(f.rollout&&f.rollout.version)+'/'+(f.rollout&&f.rollout.currentPct)+' != манифест '+v+'/'+pct+' (П23CP234)');process.exit(1)}console.log('пара канала согласована: '+v+'/'+pct+' (П23CP234 --flags)')" 
+      - name: Revoked list form check (П23RV234 --revoked)
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/Atomscar/blitz-stats-releases/main/revoked.json" -o revoked.json
+          node -e "const fs=require('fs');const t=fs.readFileSync('revoked.json','utf8');const n=(t.match(/\"revokedKeys\"\s*:/g)||[]).length;let d;try{d=JSON.parse(t)}catch(e){console.error('::error::revoked.json не читается (П23RV234)');process.exit(1)}const bad=!d||Array.isArray(d)||!Array.isArray(d.revokedKeys)||n!==1||d.revokedKeys.some(v=>typeof v!=='string'||v!==v.trim()||!/^[A-Za-z0-9][A-Za-z0-9-]{7,127}$/.test(v.trim()));if(bad){console.error('::error::форма revoked.json кривая: дубль поля, не массив или запись с пробелами/не той формы (П23RV234 --revoked)');process.exit(1)}console.log('revoked.json: форма честная, записей '+d.revokedKeys.length+' (П23RV234)')"
       - name: Verify channel (absolute URLs, 200, sha512, size)
         run: |
           node -e "

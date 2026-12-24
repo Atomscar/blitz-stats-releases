@@ -143,7 +143,7 @@ function main() {
     const hash = crypto.createHash('sha256').update(key).digest('hex');
     console.log('SHA-256 хеш ключа: ' + hash);
     console.log(
-      'ВАЖНО: добавьте ЭТОТ ХЕШ (не сам ключ!) в revokedKeys в канале обновлений (страница Blitz Stats Updates), чтобы приложение при следующей проверке обновлений отключило его.',
+      'ВАЖНО: добавьте ЭТОТ ХЕШ (не сам ключ!) в revokedKeys в канале обновлений (страница Blitz Stats Updates), чтобы приложение при следующей проверке обновлений отключило его. Перед публикацией проверьте форму списка: node tools/verify-release-channel.js --revoked revoked.json (П23RV234).',
     );
     return 0;
   }
