@@ -4969,7 +4969,12 @@ Section "Install"
   ; CW05-230: каждая критическая запись после swap'а проверяется
   ; IfErrors; успех не объявляется без Uninstall.exe/маркера/ярлыков/
   ; реестра, ошибка откатывает папку из backup.
-  CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  ; П23SM234 (QC 03:29 CET 24 Dec 2026): прежнее отсутствие папки
+  ; «Пуск» при обновлении уважается, как рабочий стол.
+  ${If} $PrevInstallLocation == ""
+  ${OrIf} $PrevStartShortcut == 1
+    CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  ${EndIf}
   ${If} $ForeignStartAll != 1
     Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   ${EndIf}
@@ -4992,13 +4997,22 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     IfErrors install_failed_rollback
   ${EndIf}
   ${If} $ForeignStartAll != 1
+  ${AndIf} $PrevInstallLocation == ""
     ClearErrors
     CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0 ; П26EF-UJ06 аргументы сохранены
     IfErrors install_failed_rollback
+  ${ElseIf} $ForeignStartAll != 1
+  ${AndIf} $PrevStartShortcut == 1
+    ClearErrors
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0
+    IfErrors install_failed_rollback
   ${EndIf}
-  ClearErrors
-  CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
-  IfErrors install_failed_rollback
+  ${If} $PrevInstallLocation == ""
+  ${OrIf} $PrevStartShortcut == 1
+    ClearErrors
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0
+    IfErrors install_failed_rollback
+  ${EndIf}
   ; ПDIFFA4-230: ярлыки 2.2.7/2.2.8 были per-user, теперь all-users:
   ; per-user копии текущего пользователя убираем, иначе дубли на
   ; рабочем столе и битые ярлыки после переезда папки. Чужие профили
