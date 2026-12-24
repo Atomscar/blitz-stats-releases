@@ -1,6 +1,8 @@
 'use strict';
 process.env.MS_SETUP_DETERMINED_AT = new Date().toISOString();
 process.env.MS_PORTABLE_DETERMINED_AT = new Date().toISOString();
+process.env.MS_SETUP_SUBMITTED_AT = new Date(Date.now() - 3600000).toISOString(); // П23SA234
+process.env.MS_PORTABLE_SUBMITTED_AT = new Date(Date.now() - 3600000).toISOString();
 // Детектор класса «гейт обещает шаг, который сам не проверяет»
 // (контроль качества 21 Dec 2026 23:13 CET + остатки вечера:
 // подтверждённые тайм-ауты, дата скана в будущем, пустой скан,
@@ -205,6 +207,7 @@ function evidence() {
           result: 'clean',
           sha256: HASHES.setup,
           determinedAt: new Date().toISOString(),
+          submittedAt: new Date(Date.now() - 3600000).toISOString(),
         },
         virustotal: vtEvidence(HASHES.setup),
       },
@@ -215,6 +218,7 @@ function evidence() {
           result: 'clean',
           sha256: HASHES.portable,
           determinedAt: new Date().toISOString(),
+          submittedAt: new Date(Date.now() - 3600000).toISOString(),
         },
         virustotal: vtEvidence(HASHES.portable),
       },
@@ -426,6 +430,8 @@ test('П22AV232: симуляция полного пути гейта — сб�
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
     setupDeterminedAt: new Date().toISOString(),
+    setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+    portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
     portableResult: 'clean',
     portableDeterminedAt: new Date().toISOString(),
   };
@@ -653,6 +659,8 @@ test('12:15 CET: одинаковые хэши трёх файлов и отве
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
     setupDeterminedAt: new Date().toISOString(),
+    setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+    portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
     portableResult: 'clean',
     portableDeterminedAt: new Date().toISOString(),
   };
@@ -911,6 +919,8 @@ test('15:59 CET: заглушки ID Microsoft красные поименно, 
     portableId: MS_PORTABLE_ID,
     setupResult: 'clean',
     setupDeterminedAt: new Date().toISOString(),
+    setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+    portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
     portableResult: 'clean',
     portableDeterminedAt: new Date().toISOString(),
   };
@@ -1053,6 +1063,8 @@ test('16:49 CET: канонические примеры, версия/вари�
     portableId: neighbour,
     setupResult: 'clean',
     setupDeterminedAt: new Date().toISOString(),
+    setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+    portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
     portableResult: 'clean',
     portableDeterminedAt: new Date().toISOString(),
   };
@@ -1129,6 +1141,8 @@ test('05:38 CET: регистр хэшей гейта не меняет верд
       portableId: MS_PORTABLE_ID,
       setupResult: 'clean',
       setupDeterminedAt: new Date().toISOString(),
+      setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+      portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
       portableResult: 'clean',
       portableDeterminedAt: new Date().toISOString(),
     },
@@ -1422,4 +1436,37 @@ test('П23DD234 дата Defender с семью знаками дроби зел
   assert.strictEqual(strictIsoEpoch('12/24/2026'), null);
   assert.strictEqual(strictIsoEpoch('2026-02-30T10:00:00Z'), null);
   assert.strictEqual(strictIsoEpoch('2026-12-24T00:00:00'), null);
+});
+
+test('П23SA234: дата подачи новой заявки поименно, определение раньше подачи красное', () => {
+  const ev = evidence();
+  ev.files.setup.microsoft.submissionId = '11111111-2222-4333-8444-555555555555';
+  ev.files.setup.microsoft.submittedAt = new Date(Date.now() + 3600000).toISOString();
+  const verdict = channelVerdict(ev, '2.3.2', HASHES);
+  assert.equal(verdict.ok, false);
+  assert.ok(
+    verdict.problems.some((p) => p.includes('раньше даты подачи') && p.includes('setup')),
+    'новая заявка: определение раньше подачи красное поименно',
+  );
+  const ev2 = evidence();
+  delete ev2.files.portable.microsoft.submittedAt;
+  const verdict2 = channelVerdict(ev2, '2.3.2', HASHES);
+  assert.equal(verdict2.ok, false);
+  assert.ok(
+    verdict2.problems.some((p) => p.includes('дата подачи') && p.includes('portable')),
+    'без даты подачи доказательство красное поименно',
+  );
+  // Проводка workflow: входы дат подачи поименно.
+  const wf = require('node:fs').readFileSync(
+    require('node:path').join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+    'utf8',
+  );
+  for (const needle of [
+    'microsoft_submitted_at_setup:',
+    'microsoft_submitted_at_portable:',
+    'MS_SETUP_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_setup }}',
+    'MS_PORTABLE_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_portable }}',
+  ]) {
+    assert.ok(wf.includes(needle), 'workflow без проводки даты подачи: ' + needle);
+  }
 });

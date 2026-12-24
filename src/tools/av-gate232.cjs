@@ -560,6 +560,17 @@ function chronologyProblems(evidence) {
       problems.push(
         `дата определения Microsoft ${name} раньше подачи известной заявки поименно — хронология нарушена (П23MS234)`,
       );
+    // П23SA234 (QC 04:38): дата подачи новой заявки поименно в
+    // доказательстве; определение раньше подачи красное на всех путях.
+    const submitted = strictIsoEpoch(ms?.submittedAt);
+    if (submitted == null)
+      problems.push(
+        `дата подачи заявки Microsoft ${name} отсутствует или не строгий ISO поименно (П23SA234)`,
+      );
+    else if (determined != null && determined < submitted)
+      problems.push(
+        `дата определения Microsoft ${name} раньше даты подачи заявки поименно — хронология нарушена (П23SA234)`,
+      );
   }
   return problems;
 }
@@ -715,12 +726,14 @@ function buildEvidence(input, nowEpoch) {
     result: String(input.setupResult).trim().toLowerCase(),
     sha256: normHash(input.hashes.setup),
     determinedAt: input.setupDeterminedAt || null,
+    submittedAt: input.setupSubmittedAt || null,
   };
   files.portable.microsoft = {
     submissionId: String(input.portableId).trim(),
     result: String(input.portableResult).trim().toLowerCase(),
     sha256: normHash(input.hashes.portable),
     determinedAt: input.portableDeterminedAt || null,
+    submittedAt: input.portableSubmittedAt || null,
   };
   const evidence = {
     version: input.version,
@@ -841,6 +854,8 @@ function buildEvidenceFromDir(
       portableResult,
       setupDeterminedAt: process.env.MS_SETUP_DETERMINED_AT || null,
       portableDeterminedAt: process.env.MS_PORTABLE_DETERMINED_AT || null,
+      setupSubmittedAt: process.env.MS_SETUP_SUBMITTED_AT || null,
+      portableSubmittedAt: process.env.MS_PORTABLE_SUBMITTED_AT || null,
     },
     nowEpoch,
   );
