@@ -1,0 +1,102 @@
+{
+  "entries": [
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0604-known-submissions",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 гейта репутации (06:04 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:04" },
+      "status": "open-in-prose-0739",
+      "title": "Неполный список известных заявок Microsoft и пара идентификаторов с общим хвостом"
+    },
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0609-event-listeners",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 защиты классов (06:09 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:09" },
+      "status": "open-in-prose-0739",
+      "title": "Слушатели событий на окне и документе без сторожа класса"
+    },
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0614-registry-boundary-prose",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 учёта реестра (06:14 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:14" },
+      "status": "open-in-prose-0739",
+      "title": "Противоречащая строка честной границы реестра 338"
+    },
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0619-download-mirrors",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 зеркал скачивания (06:19 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:19" },
+      "status": "open-in-prose-0739",
+      "title": "Зеркала скачивания впереди канала на невыпущенную версию"
+    },
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0624-small-deletions",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 подтверждений (06:24 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:24" },
+      "status": "open-in-prose-0739",
+      "title": "Четыре мелких удаления без подтверждения и без отмены"
+    },
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0629-noncanonical-version",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 установщика (06:29 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:29" },
+      "status": "open-in-prose-0739",
+      "title": "Неканоническая форма установленной версии обходит запрет понижения"
+    },
+    {
+      "closureEvidence": null,
+      "id": "P3-20261224-0634-compare-owner-guard",
+      "kind": "invisible-remainder",
+      "proseMarker": "Невидимое P3 изоляции аккаунтов (06:34 CET)",
+      "severity": "P3",
+      "source": { "journalSection": 576, "qcEntryCet": "07:39", "timeCet": "06:34" },
+      "status": "open-in-prose-0739",
+      "title": "Мёртвый страж владельца в боевом пути сравнения танков"
+    },
+    {
+      "closureEvidence": null,
+      "id": "REMAINDER-20261224-0739-severity-unclassified",
+      "kind": "accounting-remainder",
+      "proseMarker": "тяжесть в машинном реестре не классифицирована ни в одной из 1096 строк",
+      "severity": "accounting-remainder",
+      "source": { "journalSection": null, "qcEntryCet": "07:39", "timeCet": "07:39" },
+      "status": "open-in-prose-0739",
+      "title": "Тяжесть в машинном реестре дефектов не классифицирована ни в одной из 1096 строк"
+    }
+  ],
+  "generatedFor": "пакет AJ, контроль качества 07:39 CET 24 Dec 2026",
+  "honestBoundary": "Машинный список только поименных P3/остатков из прозы журнала раздела 576 и записи контроля 07:39 CET. Тяжесть 1096 строк реестра дефектов этим списком не классифицируется и закрытия не выдумываются: классификация реестра — при следующем пересчёте после заморозки и дедупа, как сказано в записи 07:39 CET.",
+  "schema": 1,
+  "units": {
+    "defectRegistryRows": {
+      "generated": "12 Dec 2026",
+      "proofAssertions": 789,
+      "queuePackages": 307,
+      "severityUnclassifiedInSource": 1096,
+      "total": 1096
+    },
+    "queuePackagesLines": { "closed": 5432, "exact": false, "open": 2428, "total": 7860 },
+    "registry338": {
+      "rows": 338,
+      "statusesSnapshot": "17 Dec 2026, не готовность",
+      "worksAtMost": 299
+    }
+  }
+}

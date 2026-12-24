@@ -353,7 +353,15 @@ function main(argv) {
      остановки канала собирается инструментом целиком (флаги реестра,
      счётчики, привязка), а не ручной правкой JSON (P2 QC 19:50). */
   const rolloutOpt = {};
-  if (opt('--pct') != null) rolloutOpt.currentPct = Number(opt('--pct'));
+  // П24PG234: --pct той же канонической формой, что манифест канала:
+  // 5e1/050/+50/50.0 не принимаются числом молча.
+  if (opt('--pct') != null) {
+    if (!/^(0|[1-9]\d*)$/.test(opt('--pct')) || Number(opt('--pct')) > 100)
+      throw new Error(
+        '--pct нужно каноническое целое 0..100 (П24PG234), получено: ' + opt('--pct'),
+      );
+    rolloutOpt.currentPct = Number(opt('--pct'));
+  }
   if (opt('--version') != null) rolloutOpt.version = opt('--version');
   if (opt('--reason') != null) rolloutOpt.reason = opt('--reason');
   if (opt('--expires-at') != null) rolloutOpt.expiresAt = opt('--expires-at');

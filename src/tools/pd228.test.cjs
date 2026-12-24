@@ -429,6 +429,31 @@ test('ПД UI: кнопка «Сбросить настройки виджета
   );
   assert.ok(registry.widget.includes('reset-widget-settings'), 'IPC в реестре');
   assert.ok(html.includes('<script src="pd228.js" defer></script>'), 'модуль в рендерере');
+  // ПAF-234: CONFIRMATIONS вынесены в pd228-confirmations.js под
+  // ratchet; регистрация и порядок загрузки поименно, реэкспорт ===.
+  assert.ok(
+    html.indexOf('<script src="pd228-confirmations.js" defer></script>') >= 0 &&
+      html.indexOf('pd228-confirmations.js') < html.indexOf('<script src="pd228.js"'),
+    'тексты подтверждений грузятся перед pd228.js',
+  );
+  const ordering = fs.readFileSync(path.join(root, 'asar-ordering.txt'), 'utf8').split('\n');
+  assert.ok(
+    ordering.indexOf('renderer/pd228-confirmations.js') >= 0 &&
+      ordering.indexOf('renderer/pd228-confirmations.js') < ordering.indexOf('renderer/pd228.js'),
+    'asar-ordering: confirmations перед pd228',
+  );
+  const startup = fs.readFileSync(path.join(root, 'startup230.js'), 'utf8');
+  assert.ok(
+    startup.indexOf("'renderer/pd228-confirmations.js'") >= 0 &&
+      startup.indexOf("'renderer/pd228-confirmations.js'") < startup.indexOf("'renderer/pd228.js'"),
+    'startup integrity: confirmations перед pd228',
+  );
+  assert.equal(Pd.CONFIRMATIONS, require('../renderer/pd228-confirmations.js'), 'реэкспорт ===');
+  for (const f of ['pd228.js', 'pd228-confirmations.js']) {
+    const src = fs.readFileSync(path.join(root, 'renderer', f), 'utf8');
+    assert.ok(src.split('\n').length - 1 <= 600, f + ' ≤600 строк');
+    assert.ok(Buffer.byteLength(src) <= 40000, f + ' ≤40000 байт');
+  }
 });
 
 test('ПД: дефолты виджета — один источник (свежий store собирается из Pd228)', () => {

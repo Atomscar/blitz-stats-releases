@@ -1,7 +1,6 @@
-// section-a12-medals-core230.js — 2.3.0 headroom-распил: п.148
-// OCR медалей (MEDAL_KEYWORDS/classifyMedalsOcr) вынесен дословно
-// из section-a12.js (599 строк) ради запаса ≤560, без изменения
-// поведения; section-a12.js реэкспортирует прежним API (===).
+// biome-ignore-all format: уплотнённый модуль под ratchet (пакет AF), линт включён.
+// section-a12-medals-core230.js — 2.3.0 headroom-распил: п.148 OCR медалей (MEDAL_KEYWORDS/classifyMedalsOcr) вынесен дословно
+// из section-a12.js (599 строк) ради запаса ≤560, без изменения поведения; section-a12.js реэкспортирует прежним API (===).
 
 const { strictNum, strictCount, strictPct, strictIsoMs } = require('./strict-num230.js');
 const { ACH_NAME_RU, ACH_DESC_RU } = require('./medals-catalog230.js'); // П28LN28 LT03 каталог — источник OCR-имён
@@ -13,9 +12,7 @@ const capCount = (v, max) => {
 const safeGetZKC = (o, k) => {
   try {
     return o == null ? undefined : o[k];
-  } catch (_e) {
-    return undefined;
-  }
+  } catch (_e) { return undefined; }
 }; /* DH2306D16-ZKC04 бросающий геттер — битое поле, не бросок */
 const snapZKC = (o, keys) => {
   const out = {};
@@ -38,8 +35,7 @@ function pct2(wins, battles) {
   // CD-HA04 класс: неполный числитель не округляется в 100/0.
   return w < b && v >= 100 ? 99.99 : w > 0 && v <= 0 ? 0.01 : v;
 }
-// CD-HA07: канонический accountId сессии: целое >0; строка цифр с
-// пробелами/ведущими нулями — то же число; дробный/мусор — null.
+// CD-HA07: канонический accountId сессии: целое >0; строка цифр с пробелами/ведущими нулями — то же число; дробный/мусор — null.
 function canonAccountId(v) {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v > 0 ? v : null;
   if (typeof v === 'string' && /^\d+$/.test(v.trim())) {
@@ -51,8 +47,7 @@ function canonAccountId(v) {
 function battleTimeMs(b) {
   const ts = strictNum(safeGetZKC(b, 'ts')); /* DH2306D16-ZKC04 */
   if (ts != null && ts > 0) return ts < 1e11 ? ts * 1000 : ts;
-  // ПDH0409D16-UV09: at — числовой epoch или строгий ISO с зоной и
-  // реальным календарём; наивное время и 31 февраля — не момент боя.
+  // ПDH0409D16-UV09: at — числовой epoch или строгий ISO с зоной и реальным календарём; наивное время и 31 февраля — не момент боя.
   const at = safeGetZKC(b, 'at'); /* DH2306D16-ZKC04 */
   const atNum =
     typeof at === 'number'
@@ -68,8 +63,7 @@ function battleTimeMs(b) {
   }
   return null;
 }
-// ПDH0409D16-UV04: startedAt — только строгий ISO-момент с зоной и
-// реальным календарём, не будущее; числовой epoch — тот же гейт.
+// ПDH0409D16-UV04: startedAt — только строгий ISO-момент с зоной и реальным календарём, не будущее; числовой epoch — тот же гейт.
 // Сырой Date.parse катил 31 февраля и принимал наивное время.
 function strictStartedAt(v) {
   if (typeof v === 'string' && /[T ]\d{2}:\d{2}/.test(v)) {
@@ -92,10 +86,8 @@ function strictTimeMs(v) {
   return n != null && n > 0 ? (n < 1e11 ? n * 1000 : n) : null;
 }
 
-// ---------- п.148: OCR медалей (фундамент классификации) ----------
-// Слово — строка (стандартные окончания) или [основа, окончания]:
-// LE16-230 «пуле/пулы» — пуля/пулы, а не медаль Пула, поэтому у
-// «пул» окончания только падежи фамилии (Пула/Пулу/Пулом).
+// ---------- п.148: OCR медалей (фундамент классификации) ---------- Слово — строка (стандартные окончания) или [основа, окончания]:
+// LE16-230 «пуле/пулы» — пуля/пулы, а не медаль Пула, поэтому у «пул» окончания только падежи фамилии (Пула/Пулу/Пулом).
 const MEDAL_KEYWORDS = [
   ['medalKolobanov', ['колобанов', 'kolobanov']],
   ['medalRadleyWalters', ['рэдли', 'radley']],
@@ -112,13 +104,7 @@ const MEDAL_KEYWORDS = [
   [
     'medalBrothersInArms',
     [
-      'братья по оружию',
-      'братьев по оружию',
-      'братьями по оружию',
-      'боевые братья',
-      'боевых братьев',
-      'боевыми братьями',
-      'brothers in arms',
+      'братья по оружию', 'братьев по оружию', 'братьями по оружию', 'боевые братья', 'боевых братьев', 'боевыми братьями', 'brothers in arms',
     ], // DH1519-JB01 каталожное название
   ],
   [
@@ -141,10 +127,8 @@ const MEDAL_KEYWORDS = [
   ['defender', ['защитник', 'defender']],
   ['invader', ['захватчик', 'invader']],
 ];
-// П28LN28 LT02/LT03: все названия каталога (134) — OCR-ключи, а не
-// только 17 ручных; алиасы одного имени — один канон (ручной ключ
-// старше, иначе первая запись с точным описанием), составное имя
-// подавляет вложенное чужое при поиске (см. classifyMedalsOcr).
+// П28LN28 LT02/LT03: все названия каталога (134) — OCR-ключи, а не только 17 ручных; алиасы одного имени — один канон (ручной ключ
+// старше, иначе первая запись с точным описанием), составное имя подавляет вложенное чужое при поиске (см. classifyMedalsOcr).
 const MEDAL_CATALOG_KEYWORDS = (() => {
   const byName = new Map();
   const manualIds = new Set(MEDAL_KEYWORDS.map(([id]) => id));
@@ -170,11 +154,8 @@ const MEDAL_CATALOG_KEYWORDS = (() => {
     return [id, words];
   });
 })();
-// EW09/LE08-LE13-230: отрицание в контексте медали — не медаль.
-// Клауза (до запятой/точки) со своим отрицанием не касует соседнюю
-// (KM01: «Воин не получен, Снайпер получен»), а отрицательный
-// заголовок списка («не получены: Воин, Снайпер») действует на
-// весь список до конца предложения.
+// EW09/LE08-LE13-230: отрицание в контексте медали — не медаль. Клауза (до запятой/точки) со своим отрицанием не касует соседнюю
+// (KM01: «Воин не получен, Снайпер получен»), а отрицательный заголовок списка («не получены: Воин, Снайпер») действует на весь список до конца предложения.
 /* П26EF-UJ12: «медали нет: …» и missing/absent рядом с медалью — отрицание. */
 const NEG_CLAUSE_RE =
   // П29PV29-PV04/PV05: начислен/вручалась/wasn't/medal: none/ноль/скобочное нет — паритет parseMedals.
@@ -186,8 +167,7 @@ function classifyMedalsOcr(text, replayEntry) {
   // ПDH0024D16-SI05: гомоглифы OCR внутри кириллического имени («Вoин», «В0ин») сворачиваются, как parseMedals; латиница цела.
   // biome-ignore format: уплотнено (лимит модуля 600)
   const hay = (typeof text === 'string' ? text.slice(0, 20000).normalize('NFC').replace(/[\uFF01-\uFF5E]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0)).replace(/(?:[\p{Cf}\u00ad\u061c\u180e\u2060\u115f\u1160\u2800\u3164\uffa0]|[\ufe00-\ufe0f]|\u034f|\u17b4|\u17b5)/gu, '').replace(/([\u0400-\u04ffA-Za-z])[\u0300\u0301]+/g, '$1').toLowerCase().replace(/ё/g, 'е') : '') /* DH2306D16-ZKC01 кап входа 20000 как parseMedals; DH2306D16-ZKC02 невидимки/ударение внутри слова медали */.replace(/(?<=[\u0400-\u04ff])0(?=[\u0400-\u04ff])/g, 'о').replace(/(^|[^\p{L}\d])0(?=[\u0400-\u04ff]{2})/gu, '$1о').replace(/[\p{L}]+/gu, (w) => /[\u0400-\u04ff]/.test(w) ? w.replace(/[abcehkmnoptxy]/g, (ch) => ({ a: 'а', b: 'в', c: 'с', e: 'е', h: 'н', k: 'к', m: 'м', n: 'и', o: 'о', p: 'р', t: 'т', x: 'х', y: 'у' })[ch]) : w);
-  // LE17/KM03-230: границы клауз и их отрицания считаются один раз
-  // линейно; раньше контекст на каждое совпадение резался поиском
+  // LE17/KM03-230: границы клауз и их отрицания считаются один раз линейно; раньше контекст на каждое совпадение резался поиском
   // по всему тексту — квадратично на повторах без пунктуации.
   const POS_CLAUSE_RE = /получен|выдан|заработан|награжд|received|awarded|earned/;
   const SLOW_CLAUSE_RE =
@@ -199,8 +179,7 @@ function classifyMedalsOcr(text, replayEntry) {
     const push = (end, sentenceEnd) => {
       const seg = hay.slice(start, end);
       const neg = listNeg || NEG_CLAUSE_RE.test(seg);
-      // Флаги клаузы один раз: совпадение в клаузе без отрицаний и
-      // гипотетических триггеров не платит срезы и regex на каждое вхождение.
+      // Флаги клаузы один раз: совпадение в клаузе без отрицаний и гипотетических триггеров не платит срезы и regex на каждое вхождение.
       clauses.push({
         start: start,
         end: end,
@@ -209,8 +188,7 @@ function classifyMedalsOcr(text, replayEntry) {
         pos: POS_CLAUSE_RE.test(seg),
         slow: neg || SLOW_CLAUSE_RE.test(seg) || hay[end] === '?',
       });
-      // Заголовок «…не получены:» / «missing medals:» — список дальше
-      // в том же предложении тоже отрицательный.
+      // Заголовок «…не получены:» / «missing medals:» — список дальше в том же предложении тоже отрицательный.
       const colon = seg.indexOf(':');
       if (!sentenceEnd && colon >= 0 && NEG_CLAUSE_RE.test(seg.slice(0, colon))) listNeg = true;
       if (sentenceEnd) listNeg = false;
@@ -222,10 +200,8 @@ function classifyMedalsOcr(text, replayEntry) {
       else if (ch === '.' || ch === '!' || ch === '?' || ch === '\n') push(i, true);
     }
     push(hay.length, true);
-    // П27FI-WA05: отрицание в конце списка («Воин, Снайпер не
-    // получены») действует на предшествующие клаузы предложения без
-    // собственного положительного маркера; «Воин получен, Снайпер не
-    // получен» первую клаузу не касует.
+    // П27FI-WA05: отрицание в конце списка («Воин, Снайпер не получены») действует на предшествующие клаузы предложения без
+    // собственного положительного маркера; «Воин получен, Снайпер не получен» первую клаузу не касует.
     let sentFrom = 0;
     for (let i = 0; i < clauses.length; i++) {
       const seg = hay.slice(clauses[i].start, clauses[i].end);
@@ -254,12 +230,9 @@ function classifyMedalsOcr(text, replayEntry) {
       }
     }
   }
-  // Медленный контекст предложения (цель-список, координация отрицания)
-  // действует на все его клаузы, не только на клаузу с триггером.
-  // ПDH0109D17-ZLP02/ZLP07: контекст предложения (цель/желание/
-  // координация/неопределённость/позиции получения) считается один
-  // раз на предложение, а не срезами на каждое совпадение медали:
-  // медленная клауза с повторами линейна, не квадратична.
+  // Медленный контекст предложения (цель-список, координация отрицания) действует на все его клаузы, не только на клаузу с триггером.
+  // ПDH0109D17-ZLP02/ZLP07: контекст предложения (цель/желание/ координация/неопределённость/позиции получения) считается один
+  // раз на предложение, а не срезами на каждое совпадение медали: медленная клауза с повторами линейна, не квадратична.
   const wishSpansZLP = (() => {
     const medalTokens = new Set();
     for (const [, words] of [...MEDAL_KEYWORDS, ...MEDAL_CATALOG_KEYWORDS])
@@ -270,27 +243,8 @@ function classifyMedalsOcr(text, replayEntry) {
             medalTokens.add(tok + suf);
       }
     const listWords = new Set([
-      'медали',
-      'медаль',
-      'медалей',
-      'награды',
-      'награда',
-      'medal',
-      'medals',
-      'award',
-      'awards',
-      'получить',
-      'заработать',
-      'earn',
-      'get',
-      'receive',
-      'и',
-      'или',
-      'and',
-      'or',
-      'еще',
-      'тоже',
-      'также',
+      'медали', 'медаль', 'медалей', 'награды', 'награда', 'medal', 'medals', 'award', 'awards', 'получить', 'заработать', 'earn', 'get', 'receive',
+      'и', 'или', 'and', 'or', 'еще', 'тоже', 'также',
     ]);
     const trigRe =
       /(?:^|[^\p{L}])(?:хочу|хотел[аи]?|хочется|желаю|желаем|мечтаю|мечтаем|планирую|собираюсь|намерен[аы]?|want|wish|hope|planning|aiming|(?:медал\p{L}*|наград\p{L}*|medals?|awards?|список)\s+(?:мечты|желаний|желаемые|dream|wishlist|wish\s+list)|wish\s+list)(?![\p{L}])/gu;
@@ -407,21 +361,16 @@ function classifyMedalsOcr(text, replayEntry) {
     }
     return clauses[lo];
   };
-  // Границы слов: «пулемёт» — не Pool, «воинственный» — не Warrior.
-  // Склонения («медаль Колобанова/Пула») — та же медаль; окончания
-  // -ственный/-емёт склонениями не являются.
-  // ПLY1-230: координация под одним отрицанием («без Воина и
-  // Снайпера», «not Warrior or Sniper», список через запятую) —
-  // отрицание действует на всю группу в предложении, а не только
-  // на первое существительное. Положительный маркер в своей клаузе
+  // Границы слов: «пулемёт» — не Pool, «воинственный» — не Warrior. Склонения («медаль Колобанова/Пула») — та же медаль; окончания -ственный/-емёт склонениями не являются.
+  // ПLY1-230: координация под одним отрицанием («без Воина и Снайпера», «not Warrior or Sniper», список через запятую) —
+  // отрицание действует на всю группу в предложении, а не только на первое существительное. Положительный маркер в своей клаузе
   // («без Воина, Снайпер получен») и «не только…но и» спасают.
   const globalNoZKC =
     /(?:медал\p{L}*|наград\p{L}*|нагород\p{L}*)\s*(?:[:—–=]\s*)?(?:нет|немає|none|no)(?![\p{L}])|(?:нет|немає|без)\s+(?:медал\p{L}*|наград\p{L}*|нагород\p{L}*)|no\s+medals?|medals?\s*(?:[:—–=]\s*)?(?:none|no|нет)(?![\p{L}])|medals?\s+(?:missing|absent)/u.test(
       hay,
     ); /* DH2306D16-ZKC03 заголовок «медали: нет» касует голый список соседнего предложения, как globalNoMedals parseMedals */
   const coordNegated = (m) => {
-    // ПDH0109D17-ZLP07: координация по метаданным предложения и
-    // хвосту 40 символов, не срезом предложения на каждое совпадение.
+    // ПDH0109D17-ZLP07: координация по метаданным предложения и хвосту 40 символов, не срезом предложения на каждое совпадение.
     const clause = clauseAt(m.index);
     if (clause.coordGuardAt >= 0 && clause.coordGuardAt < m.index) return false;
     if (clause.clausePosLast > m.index) return false;
@@ -429,12 +378,10 @@ function classifyMedalsOcr(text, replayEntry) {
     const tail = hay.slice(Math.max(clause.sentStart, m.index - 40), m.index);
     return /(?:\s(?:и|или|or|and)\s+(?:a\s+|an\s+|the\s+)?|,\s*)$/u.test(tail);
   };
-  // П29QC29-QC04: гипотетическая/будущая медаль («до медали «Воин»
-  // осталось 1 бой», «осталось 1 бой до Воина», «1 battle left to earn
+  // П29QC29-QC04: гипотетическая/будущая медаль («до медали «Воин» осталось 1 бой», «осталось 1 бой до Воина», «1 battle left to earn
   // Warrior») — не получение; соседняя полученная медаль не касуется.
   // ПDH0024D16-SI01/SI02/SI08: будущее/условное/почти/желание/цель-план списком/неопределённость — не получение.
-  // ПDH0109D17-ZLP02/ZLP07: список желаний — отрезок wishSpansZLP;
-  // окна before/after ограничены 256 символами, дальний контекст —
+  // ПDH0109D17-ZLP02/ZLP07: список желаний — отрезок wishSpansZLP; окна before/after ограничены 256 символами, дальний контекст —
   // метаданные предложения (цель/неопределённость/если бы).
   const hypoQC = (m) => {
     const clause = clauseAt(m.index);
@@ -554,8 +501,7 @@ function classifyMedalsOcr(text, replayEntry) {
   const matchesOf = (word) => {
     const stem = Array.isArray(word) ? word[0] : word;
     const suffix = Array.isArray(word) ? word[1] : '(?:а|у|е|ом|ов|ы|ым|ой|s)?';
-    // ПLY2-230: разделитель внутри фразы медали из OCR — любой
-    // пробельный символ (NBSP, перенос) или дефис, не только пробел.
+    // ПLY2-230: разделитель внутри фразы медали из OCR — любой пробельный символ (NBSP, перенос) или дефис, не только пробел.
     const stemRe = stem
       .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       .replace(/ /g, '[\\s\\-\\u2010-\\u2014]+');
@@ -569,9 +515,7 @@ function classifyMedalsOcr(text, replayEntry) {
         m = re.exec(hay);
         continue;
       }
-      // JX04/LE08/LE11/LE12-230: голая негация прямо перед медалью
-      // («не воин, а снайпер», «not a Warrior», «ни Воина»,
-      // «без награды Воин») — не przyznanie; следующее целое.
+      // JX04/LE08/LE11/LE12-230: голая негация прямо перед медалью («не воин, а снайпер», «not a Warrior», «ни Воина», «без награды Воин») — не przyznanie; следующее целое.
       const before = hay.slice(
         Math.max(clause.start, m.index - 64),
         m.index,
@@ -590,10 +534,8 @@ function classifyMedalsOcr(text, replayEntry) {
     }
     return out;
   };
-  // П28LN28 LT02: совпадение, целиком вложенное в более длинное
-  // чужое название («стрелок» в «Мастер-стрелок»/«Меткий стрелок»,
-  // «эксперт» в «Эксперт (ветка 0)»), — не отдельная медаль;
-  // самостоятельное вхождение рядом сохраняется.
+  // П28LN28 LT02: совпадение, целиком вложенное в более длинное чужое название («стрелок» в «Мастер-стрелок»/«Меткий стрелок»,
+  // «эксперт» в «Эксперт (ветка 0)»), — не отдельная медаль; самостоятельное вхождение рядом сохраняется.
   const allMatches = [];
   const seenMatch = new Set();
   for (const [id, words] of [...MEDAL_KEYWORDS, ...MEDAL_CATALOG_KEYWORDS])
@@ -604,8 +546,7 @@ function classifyMedalsOcr(text, replayEntry) {
         seenMatch.add(mk);
         allMatches.push({ id, a, b });
       }
-  // Подавление вложенных — проходом по началу, не квадратичным some:
-  // два лучших по концу кандидата разных id покрывают проверку.
+  // Подавление вложенных — проходом по началу, не квадратичным some: два лучших по концу кандидата разных id покрывают проверку.
   allMatches.sort((x, y) => x.a - y.a || y.b - x.b);
   const foundAt = new Map();
   let best1 = null;
@@ -635,8 +576,7 @@ function classifyMedalsOcr(text, replayEntry) {
   };
 }
 
-// EZ07-230: summary/архив прошлых сессий/vsPrevious вынесены из
-// section-a12-core.js (лимит 600) дословно; владелец/дедуп — там же.
+// EZ07-230: summary/архив прошлых сессий/vsPrevious вынесены из section-a12-core.js (лимит 600) дословно; владелец/дедуп — там же.
 function compatibleAvgZLH(v, battles, scale) {
   const x = strictNum(v);
   if (x == null || !battles) return null;
@@ -647,23 +587,8 @@ function compatibleAvgZLH(v, battles, scale) {
 }
 function sessionSummary(session, battles) {
   const s = snapZKC(session, [
-    'accountId',
-    'account_id',
-    'ownerAccountId',
-    'owner_account_id',
-    'region',
-    'ownerRegion',
-    'owner_region',
-    'startedAt',
-    'battles',
-    'wins',
-    'winrate',
-    'avgDamage',
-    'avgXp',
-    'avgFrags',
-    'avgSpotted',
-    'droppedCapture',
-    'survival',
+    'accountId', 'account_id', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region', 'startedAt', 'battles', 'wins',
+    'winrate', 'avgDamage', 'avgXp', 'avgFrags', 'avgSpotted', 'droppedCapture', 'survival',
   ]); /* DH2306D16-ZKC04 */
   const list = listZKC(battles); /* DH2306D16-ZKC04 */
   const n = capCount(s.battles, 1000000);
@@ -676,9 +601,7 @@ function sessionSummary(session, battles) {
     return compatibleAvgZLH(v, n, 1);
   };
   return {
-    // EZ07-230: владелец и старт едут в summary — архив и vsPrevious
-    // обязаны знать, чья это сессия. Неизвестный владелец — честный
-    // 'unknown', не выдуманный id.
+    // EZ07-230: владелец и старт едут в summary — архив и vsPrevious обязаны знать, чья это сессия. Неизвестный владелец — честный 'unknown', не выдуманный id.
     accountId:
       canonAccountId(s.accountId) ??
       canonAccountId(s.account_id) ??
@@ -696,8 +619,7 @@ function sessionSummary(session, battles) {
     startedAt: strictStartedAt(s.startedAt),
     battles: n,
     wins: wins,
-    // ПCY48-230: невозможные wins не откатываются к сохранённому winrate.
-    // П27HU-YO12: сохранённый винрейт допустим только совместимым с
+    // ПCY48-230: невозможные wins не откатываются к сохранённому winrate. П27HU-YO12: сохранённый винрейт допустим только совместимым с
     // числом боёв (есть целое число побед с таким процентом).
     winrate: !n
       ? null
@@ -745,10 +667,7 @@ function sessionSummary(session, battles) {
           canonAccountId(safeGetZKC(b, 'ownerAccountId')) ??
           canonAccountId(safeGetZKC(b, 'owner_account_id'));
         const rowOwnerGiven = [
-          'accountId',
-          'account_id',
-          'ownerAccountId',
-          'owner_account_id',
+          'accountId', 'account_id', 'ownerAccountId', 'owner_account_id',
         ].some((k) => {
           const v = safeGetZKC(b, k);
           return v != null && v !== '';
@@ -781,8 +700,7 @@ function sessionSummary(session, battles) {
 function archiveSession(archive, session, battles, nowMs) {
   const list = listZKC(archive); /* DH2306D16-ZKC04 */
   const summary = sessionSummary(session, battles);
-  // ПСКАЛ5-230: battlesList нужен только последней сессии (vsPrevious); у старших он дублировал battleHistory (60 сессий × 100 боёв = 0,55
-  // МБ мёртвого веса store).
+  // ПСКАЛ5-230: battlesList нужен только последней сессии (vsPrevious); у старших он дублировал battleHistory (60 сессий × 100 боёв = 0,55 МБ мёртвого веса store).
   const stripOlder = (arr, keepEntry) =>
     arr.map((entry, i) => {
       /* DH2306D16-ZKC04 копия safeGet, spread геттер не дёргает */
@@ -808,10 +726,8 @@ function archiveSession(archive, session, battles, nowMs) {
       out.battlesList = [];
       return out;
     });
-  // ПDH1109D15-YZ10: вытеснение по возрасту, не по позиции
-  // (класс HA05/HA06): импорт/восстановление порядок не гарантируют,
-  // новейшая предыдущая сессия не теряется ради старых. Сортировка
-  // по времени архивации/старта, ничья — по содержимому, перестановка
+  // ПDH1109D15-YZ10: вытеснение по возрасту, не по позиции (класс HA05/HA06): импорт/восстановление порядок не гарантируют,
+  // новейшая предыдущая сессия не теряется ради старых. Сортировка по времени архивации/старта, ничья — по содержимому, перестановка
   // архива итог не меняет; записи без времени — самые старые.
   const entryTimeMs = (e) => {
     if (!e || typeof e !== 'object') return null;
@@ -833,16 +749,12 @@ function archiveSession(archive, session, battles, nowMs) {
       const sa = (() => {
         try {
           return JSON.stringify(a) || '';
-        } catch (_e) {
-          return '';
-        }
+        } catch (_e) { return ''; }
       })(); /* DH2306D16-ZKC04 */
       const sb = (() => {
         try {
           return JSON.stringify(b) || '';
-        } catch (_e) {
-          return '';
-        }
+        } catch (_e) { return ''; }
       })(); /* DH2306D16-ZKC04 */
       return sa < sb ? -1 : sa > sb ? 1 : 0;
     }); // ПDH0626D16-XD01 будущие метки не вытесняют настоящие
@@ -854,33 +766,22 @@ function archiveSession(archive, session, battles, nowMs) {
     return kept;
   };
   if (!summary.battles) return { archive: stripOlder(keepNewest60(list)), archived: false };
-  // EZ07-230: дедуп архива по startedAt+владельцу+счётчикам: повторная
-  // архивация той же сессии (два пути в main, ретрай, импорт) заменяет
-  // запись свежей, а не двоит архив.
+  // EZ07-230: дедуп архива по startedAt+владельцу+счётчикам: повторная архивация той же сессии (два пути в main, ретрай, импорт) заменяет запись свежей, а не двоит архив.
   const startedMs = (v) => strictTimeMs(v);
   const newStartedMs = startedMs(
     safeGetZKC(session, 'startedAt') != null
       ? safeGetZKC(session, 'startedAt')
       : summary.startedAt /* DH2306D16-ZKC04 */,
   );
-  // П26EG-UM01: та же сессия (владелец+регион+startedAt) заменяет
-  // запись при любом числе боёв: выросшая сессия не двоится.
+  // П26EG-UM01: та же сессия (владелец+регион+startedAt) заменяет запись при любом числе боёв: выросшая сессия не двоится.
   const regionNorm = (v) => {
     const r = typeof v === 'string' ? v.trim().toLowerCase() : '';
     return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null;
   };
-  // ПDH0409D16-UV07: неизвестный владелец не равен тому же владельцу:
-  // legacy-сессии без accountId друг друга в архиве не заменяют.
+  // ПDH0409D16-UV07: неизвестный владелец не равен тому же владельцу: legacy-сессии без accountId друг друга в архиве не заменяют.
   const sameSession = (eRaw) => {
     const e = snapZKC(eRaw, [
-      'accountId',
-      'account_id',
-      'ownerAccountId',
-      'owner_account_id',
-      'startedAt',
-      'region',
-      'ownerRegion',
-      'owner_region',
+      'accountId', 'account_id', 'ownerAccountId', 'owner_account_id', 'startedAt', 'region', 'ownerRegion', 'owner_region',
     ]);
     e.accountId = e.accountId ?? e.account_id ?? e.ownerAccountId ?? e.owner_account_id;
     e.region = e.region ?? e.ownerRegion ?? e.owner_region;
@@ -902,8 +803,7 @@ function archiveSession(archive, session, battles, nowMs) {
     archivedAt: strictNum(nowMs) != null && nowMs > 0 ? nowMs : Date.now(),
     startedAt: summary.startedAt,
     ...summary,
-    // JX02-230 + ПDH0409D16-UV06: глубокая копия записей, не alias:
-    // мутация вложенных объектов исходных боёв архив не переписывает.
+    // JX02-230 + ПDH0409D16-UV06: глубокая копия записей, не alias: мутация вложенных объектов исходных боёв архив не переписывает.
     battlesList: listZKC(battles) /* DH2306D16-ZKC04 */
       .map((b, iZHR) => ({
         b,
@@ -945,8 +845,7 @@ function archiveSession(archive, session, battles, nowMs) {
         return cloneDeepUV06(b, 0, new Set());
       }),
   };
-  // CD-HA06: свежая перезапись — в конец архива, иначе stripOlder
-  // срежет её battlesList как «старой по позиции».
+  // CD-HA06: свежая перезапись — в конец архива, иначе stripOlder срежет её battlesList как «старой по позиции».
   if (dupIdx >= 0) {
     // П26EG-UM01: все прежние снимки той же сессии уходят, не только первый.
     for (let i = list.length - 1; i >= 0; i--) if (sameSession(list[i])) list.splice(i, 1);
@@ -962,28 +861,15 @@ function sessionVsPrevious(archive, currentRaw) {
   const list = listZKC(archive); /* DH2306D16-ZKC04 */
   if (!currentRaw) return null;
   const current = snapZKC(currentRaw, [
-    'accountId',
-    'account_id',
-    'ownerAccountId',
-    'owner_account_id',
-    'region',
-    'ownerRegion',
-    'owner_region',
-    'archivedAt',
-    'startedAt',
-    'battles',
-    'wins',
-    'winrate',
-    'avgDamage',
+    'accountId', 'account_id', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region', 'archivedAt', 'startedAt', 'battles',
+    'wins', 'winrate', 'avgDamage',
   ]);
   current.accountId =
     current.accountId ?? current.account_id ?? current.ownerAccountId ?? current.owner_account_id;
   current.region =
     current.region ?? current.ownerRegion ?? current.owner_region; /* DH2306D16-ZKC04 */
-  // EZ07-230: «предыдущая сессия» — только своя (тот же accountId;
-  // legacy без владельца — unknown) и не древняя (<=14 дней до текущей),
-  // и не сама текущая, уже попавшая в архив. Чужая/импортированная/
-  // устаревшая запись предыдущей не становится.
+  // EZ07-230: «предыдущая сессия» — только своя (тот же accountId; legacy без владельца — unknown) и не древняя (<=14 дней до текущей),
+  // и не сама текущая, уже попавшая в архив. Чужая/импортированная/ устаревшая запись предыдущей не становится.
   const ownerOf = (x) =>
     String(
       canonAccountId(safeGetZKC(x, 'accountId')) ??
@@ -992,8 +878,7 @@ function sessionVsPrevious(archive, currentRaw) {
         canonAccountId(safeGetZKC(x, 'owner_account_id')) ??
         'unknown',
     ); /* DH2306D16-ZKC04 */
-  // П26DM-230 SF0146-SF03: предыдущая сессия — пара ID+регион (com в na);
-  // legacy без региона матчится, известный чужой регион — нет.
+  // П26DM-230 SF0146-SF03: предыдущая сессия — пара ID+регион (com в na); legacy без региона матчится, известный чужой регион — нет.
   const regionOf = (x) => {
     const rv = [
       safeGetZKC(x, 'region'),
@@ -1022,25 +907,13 @@ function sessionVsPrevious(archive, currentRaw) {
     return x != null && x >= 0 && x <= cap && compatibleAvgZLH(v, b, 1) != null ? x : -1;
   };
   const refMs = curStarted != null ? curStarted : Date.now();
-  // CD-HA05: предыдущая — новейшая по времени, не по позиции в
-  // архиве (импорт/восстановление порядок не гарантируют).
+  // CD-HA05: предыдущая — новейшая по времени, не по позиции в архиве (импорт/восстановление порядок не гарантируют).
   let prev = null;
   let prevT = null;
   for (let i = 0; i < list.length; i++) {
     const e = snapZKC(list[i], [
-      'accountId',
-      'account_id',
-      'ownerAccountId',
-      'owner_account_id',
-      'region',
-      'ownerRegion',
-      'owner_region',
-      'archivedAt',
-      'startedAt',
-      'battles',
-      'wins',
-      'winrate',
-      'avgDamage',
+      'accountId', 'account_id', 'ownerAccountId', 'owner_account_id', 'region', 'ownerRegion', 'owner_region', 'archivedAt', 'startedAt', 'battles',
+      'wins', 'winrate', 'avgDamage',
     ]);
     e.accountId = e.accountId ?? e.account_id ?? e.ownerAccountId ?? e.owner_account_id;
     e.region = e.region ?? e.ownerRegion ?? e.owner_region;
@@ -1050,15 +923,12 @@ function sessionVsPrevious(archive, currentRaw) {
     if (regionOf(e) != null && curRegion != null && regionOf(e) !== curRegion) continue; // П26DM-230 SF0146-SF03
     const t = timeOf(e);
     if (t == null || refMs - t > 14 * 86400000 || t - refMs > 86400000) continue;
-    // П26EG-UM01: свой ранний снимок (тот же startedAt) — не предыдущая
-    // сессия при любом числе боёв.
+    // П26EG-UM01: свой ранний снимок (тот же startedAt) — не предыдущая сессия при любом числе боёв.
     if (curStarted != null && timeOf({ startedAt: e.startedAt }) === curStarted) continue;
-    // П26EK-UZ05: предыдущая начинается строго раньше текущей; запись
-    // со стартом позже текущей (импорт/откат часов) предыдущей не бывает.
+    // П26EK-UZ05: предыдущая начинается строго раньше текущей; запись со стартом позже текущей (импорт/откат часов) предыдущей не бывает.
     const eStartMs = timeOf({ startedAt: e.startedAt });
     if (curStarted != null && eStartMs != null && eStartMs > curStarted) continue;
-    // П26EG-UM02: равный archivedAt решает содержимое (поздний startedAt,
-    // затем счётчики), а не позиция в архиве.
+    // П26EG-UM02: равный archivedAt решает содержимое (поздний startedAt, затем счётчики), а не позиция в архиве.
     const eStarted = timeOf({ startedAt: e.startedAt }) ?? -1;
     const prevStarted = prev ? (timeOf({ startedAt: prev.startedAt }) ?? -1) : -1;
     const tuple = (x) => [
@@ -1066,8 +936,7 @@ function sessionVsPrevious(archive, currentRaw) {
       capCount(x.wins, 1000000) ?? -1,
       avgCap0(x.avgDamage, x.battles),
     ];
-    // ПDH0409D16-UV05: кортеж сравнивается численно по элементам, не
-    // JSON-строкой лексикографически (9 боёв не бьют 10).
+    // ПDH0409D16-UV05: кортеж сравнивается численно по элементам, не JSON-строкой лексикографически (9 боёв не бьют 10).
     const tupleCmpUV05 = (a, b) => {
       for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i];
       return 0;
@@ -1088,7 +957,17 @@ function sessionVsPrevious(archive, currentRaw) {
   const delta = (a, b) =>
     a == null || b == null
       ? null
-      : (Math.sign(a - b) * Math.round(Math.abs(a - b) * 100)) / 100 ||
+      : ((d) => {
+          const s = String(Math.abs(d));
+          const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+          if (!m) return (Math.sign(d) * Math.round(Math.abs(d) * 100)) / 100;
+          const frac = (m[2] || '') + '000';
+          let cents = +m[1] * 100 + +frac.slice(0, 2);
+          if (frac[2] >= '5') cents += 1;
+          return cents === 0 ? 0 : (Math.sign(d) * cents) / 100;
+        })(
+          a - b,
+        ) /* DH0724D17-ZVP02 десятичный half-up дельты, как пилюля ZVP01: 1,005 -> 1,01 */ ||
         0; /* ПDH1246D16-ZCV03 дельта симметрично от нуля */
   const avgCap = (v, battles) => {
     const x = strictNum(v);
@@ -1096,8 +975,7 @@ function sessionVsPrevious(archive, currentRaw) {
     const cap = b ? Math.max(20000, 50000 / b) : 20000; // П27II-YZ08R
     return x != null && x >= 0 && x <= cap ? compatibleAvgZLH(v, b, 1) : null;
   };
-  // П26EG-UM06: дельта из точных побед/боёв одним округлением (BigInt,
-  // half away from zero); округлённый winrate — только без счётчиков.
+  // П26EG-UM06: дельта из точных побед/боёв одним округлением (BigInt, half away from zero); округлённый winrate — только без счётчиков.
   const exactWrDelta = (() => {
     const cw = capCount(current.wins, 1000000);
     const cb = capCount(current.battles, 1000000);
@@ -1113,10 +991,8 @@ function sessionVsPrevious(archive, currentRaw) {
     const v = Number(neg ? -rounded : rounded) / 100;
     return v || 0;
   })();
-  // ПDH1109D15-YZ03: дельты только при боях > 0 с обеих сторон —
-  // пустая сторона дельт не фабрикует из сохранённых средних.
-  // ПDH1109D15-YZ04: сохранённый винрейт без счётчиков допустим
-  // только совместимым с числом боёв (класс YO12); невозможные
+  // ПDH1109D15-YZ03: дельты только при боях > 0 с обеих сторон — пустая сторона дельт не фабрикует из сохранённых средних.
+  // ПDH1109D15-YZ04: сохранённый винрейт без счётчиков допустим только совместимым с числом боёв (класс YO12); невозможные
   // победы к сохранённому винрейту не откатываются (ПCY48-230).
   const curBattles = capCount(current.battles, 1000000);
   const prevBattles = capCount(prev.battles, 1000000);

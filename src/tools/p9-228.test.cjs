@@ -194,7 +194,7 @@ test('П9 getState: поля виджета не съедены // -коммен
 });
 test('П9 UI: нет undefined коэффициента, контраст w-expand через on-accent', () => {
   const html = fs.readFileSync(path.join(ROOT, 'renderer/index.html'), 'utf8');
-  assert.ok(!html.includes('Коэф. урона ${c.damageRatio}'));
+  assert.ok(!html.includes('Коэф. урона $' + '{c.damageRatio}'));
   assert.match(html, /\.w-expand\{[^}]*color:var\(--on-accent/);
   assert.ok(
     fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8').includes('Menu.setApplicationMenu(null)'),

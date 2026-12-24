@@ -75,7 +75,7 @@ test('BN02/DO класс: страж у AI-кнопок exe и сравнени�
 
 test('BN01 коуч: выражение UI показывает ai раньше text на чужих входах', () => {
   const i = webIndex.indexOf('const aiHtml = S.aiCoach');
-  const expr = (webIndex.slice(i, i + 400).match(/esc\((S\.aiCoach\.[^)]*)\)/) || [])[1];
+  const expr = (webIndex.slice(i, i + 700).match(/esc\((S\.aiCoach\.[^)]*)\)/) || [])[1]; // ПAG234 ветка устаревшего совета перед показом
   assert.ok(expr);
   const show = (coach) => Function('S', 'return String(' + expr + ')')({ aiCoach: coach });
   assert.strictEqual(show({ ai: 'A', text: 'T' }), 'A');

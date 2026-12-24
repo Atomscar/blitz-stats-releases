@@ -1363,11 +1363,13 @@ test('П23DT234: workflow передаёт даты определения Micro
   // обязаны краснеть поименно.
   const checkWiring = (text) => {
     assert.ok(
-      text.includes('MS_SETUP_DETERMINED_AT: ${{ inputs.microsoft_determined_at_setup }}'),
+      text.includes('MS_SETUP_DETERMINED_AT: $' + '{{ inputs.microsoft_determined_at_setup }}'),
       'дата Setup не передаётся в MS_SETUP_DETERMINED_AT поименно',
     );
     assert.ok(
-      text.includes('MS_PORTABLE_DETERMINED_AT: ${{ inputs.microsoft_determined_at_portable }}'),
+      text.includes(
+        'MS_PORTABLE_DETERMINED_AT: $' + '{{ inputs.microsoft_determined_at_portable }}',
+      ),
       'дата Portable не передаётся в MS_PORTABLE_DETERMINED_AT поименно',
     );
   };
@@ -1397,10 +1399,10 @@ test('П23MS234: проводка ID и результатов Microsoft точ�
   if (!fs.existsSync(wfPath)) return;
   const wf = fs.readFileSync(wfPath, 'utf8');
   const pairs = [
-    'SUBMISSION_ID_SETUP: ${{ inputs.submission_id_setup }}',
-    'SUBMISSION_ID_PORTABLE: ${{ inputs.submission_id_portable }}',
-    'MICROSOFT_RESULT_SETUP: ${{ inputs.microsoft_result_setup }}',
-    'MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}',
+    'SUBMISSION_ID_SETUP: $' + '{{ inputs.submission_id_setup }}',
+    'SUBMISSION_ID_PORTABLE: $' + '{{ inputs.submission_id_portable }}',
+    'MICROSOFT_RESULT_SETUP: $' + '{{ inputs.microsoft_result_setup }}',
+    'MICROSOFT_RESULT_PORTABLE: $' + '{{ inputs.microsoft_result_portable }}',
   ];
   const check = (text) => {
     for (const line of pairs) {
@@ -1468,8 +1470,8 @@ test('П23SA234: дата подачи новой заявки поименно,
   for (const needle of [
     'microsoft_submitted_at_setup:',
     'microsoft_submitted_at_portable:',
-    'MS_SETUP_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_setup }}',
-    'MS_PORTABLE_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_portable }}',
+    'MS_SETUP_SUBMITTED_AT: $' + '{{ inputs.microsoft_submitted_at_setup }}',
+    'MS_PORTABLE_SUBMITTED_AT: $' + '{{ inputs.microsoft_submitted_at_portable }}',
   ]) {
     assert.ok(wf.includes(needle), 'workflow без проводки даты подачи: ' + needle);
   }
@@ -1484,7 +1486,7 @@ test('П23SA234: дата подачи новой заявки поименно,
 // Честное доказательство с двумя разными новыми ID остаётся зелёным.
 test('П23KP234: ID Portable 2.3.2 и общий хвост пары красные на всех путях', () => {
   const { buildEvidence, buildEvidenceFromDir } = require('./av-gate232.cjs');
-  const { spawnSync } = require('node:child_process');
+  const { spawnNodeSync } = require('./spawn-checked230.cjs'); // пакет AF
   const now = Math.floor(Date.now() / 1000);
   // Общий хвост ровно 20 hex-символов с MS_SETUP_ID, префикс другой;
   // хвост из 19 символов — граница, честная пара зелёная.
@@ -1645,8 +1647,7 @@ test('П23KP234: ID Portable 2.3.2 и общий хвост пары красн�
     const evCli = evidence234();
     evCli.files.setup.microsoft.submissionId = MS_REAL_ID;
     fs.writeFileSync(path.join(dir, 'evidence.json'), JSON.stringify(evCli));
-    const cliChannel = spawnSync(
-      process.execPath,
+    const cliChannel = spawnNodeSync(
       [
         path.join(__dirname, 'av-gate232.cjs'),
         'channel-list',
@@ -1658,8 +1659,7 @@ test('П23KP234: ID Portable 2.3.2 и общий хвост пары красн�
     );
     assert.equal(cliChannel.status, 1, 'channel-list CLI зелёный на старом ID');
     assert.match(cliChannel.stderr, /известная заявка Portable версии 2\.3\.2/);
-    const cliSuffix = spawnSync(
-      process.execPath,
+    const cliSuffix = spawnNodeSync(
       [
         path.join(__dirname, 'av-gate232.cjs'),
         'submission',
@@ -1673,8 +1673,7 @@ test('П23KP234: ID Portable 2.3.2 и общий хвост пары красн�
     );
     assert.equal(cliSuffix.status, 1, 'submission CLI зелёный на общем хвосте');
     assert.match(cliSuffix.stderr, /общий хвост последних 20/);
-    const cliHonest = spawnSync(
-      process.execPath,
+    const cliHonest = spawnNodeSync(
       [
         path.join(__dirname, 'av-gate232.cjs'),
         'submission',
@@ -1703,7 +1702,7 @@ test('П23KP234: ID Portable 2.3.2 и общий хвост пары красн�
 // же момент в другой зоне — тот же момент.
 test('П24AB234: дата подачи известной заявки сверяется поименно на всех путях', () => {
   const { buildEvidence, buildEvidenceFromDir } = require('./av-gate232.cjs');
-  const { spawnSync } = require('node:child_process');
+  const { spawnNodeSync } = require('./spawn-checked230.cjs'); // пакет AF
   const setupId = '1d414b18-2a8b-45e1-ae12-61561cf0ba38';
   const portableId = 'bc769b43-faec-4a40-b929-867444c0a7de';
   const knownHashes = {
@@ -1924,8 +1923,7 @@ test('П24AB234: дата подачи известной заявки свер�
     assert.equal(pub.ok, false, 'publish со свежей датой известной заявки зелёный');
     assert.match(pub.problems.join(' '), namedSetup);
     // CLI submission и channel-list исполнением настоящего инструмента.
-    const cliFresh = spawnSync(
-      process.execPath,
+    const cliFresh = spawnNodeSync(
       [
         path.join(__dirname, 'av-gate232.cjs'),
         'submission',
@@ -1941,8 +1939,7 @@ test('П24AB234: дата подачи известной заявки свер�
     );
     assert.equal(cliFresh.status, 1, 'submission CLI зелёный на свежей дате');
     assert.match(cliFresh.stderr, namedSetup);
-    const cliHonest = spawnSync(
-      process.execPath,
+    const cliHonest = spawnNodeSync(
       [
         path.join(__dirname, 'av-gate232.cjs'),
         'submission',
@@ -1961,8 +1958,7 @@ test('П24AB234: дата подачи известной заявки свер�
       path.join(dir, 'evidence.json'),
       JSON.stringify(evidence233({ setup: fresh, portable: fresh })),
     );
-    const cliChannel = spawnSync(
-      process.execPath,
+    const cliChannel = spawnNodeSync(
       [
         path.join(__dirname, 'av-gate232.cjs'),
         'channel-list',
@@ -2018,7 +2014,7 @@ test('П24AB234: дата подачи известной заявки свер�
 // vt/hashes/channel-list; честные входы остаются зелёными.
 test('П24AC234: неизвестные категории VirusTotal и дубль хэша в списке красные поименно', () => {
   const { buildEvidence, buildEvidenceFromDir, parseHashList } = require('./av-gate232.cjs');
-  const { spawnSync } = require('node:child_process');
+  const { spawnNodeSync } = require('./spawn-checked230.cjs'); // пакет AF
   const now = Math.floor(Date.now() / 1000);
   // Лишняя, неизвестная и вариант регистра известной категории.
   for (const [key, value] of [
@@ -2131,7 +2127,7 @@ test('П24AC234: неизвестные категории VirusTotal и дуб�
     assert.match(pub.problems.join(' '), /SHA-256 файлов setup и portable одинаковые/);
     // CLI исполнением настоящего инструмента: vt, hashes, channel-list.
     const cli = (args) =>
-      spawnSync(process.execPath, [path.join(__dirname, 'av-gate232.cjs'), ...args], {
+      spawnNodeSync([path.join(__dirname, 'av-gate232.cjs'), ...args], {
         encoding: 'utf8',
       });
     fs.writeFileSync(path.join(dir, 'vt.json'), JSON.stringify(vt({ detected: 5 }, now - 3600)));

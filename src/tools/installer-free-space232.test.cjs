@@ -73,7 +73,7 @@ function checkTree(root, label) {
   }
   // П23FS234 (QC 23:29): тихая проверка места до копирования поименно.
   assert.ok(
-    installer.includes('${DriveSpace} "$INSTDIR" "/D=F /S=K" $0'),
+    installer.includes('$' + '{DriveSpace} "$INSTDIR" "/D=F /S=K" $0'),
     label + ': нет DriveSpace проверки места установщика',
   );
   assert.ok(installer.includes('$0 < 363375'), label + ': порог места установщика не назван');

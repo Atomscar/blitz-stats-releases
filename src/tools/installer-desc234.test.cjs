@@ -52,15 +52,18 @@ test('П23FD234: описания типов/приложения/протоко
   const text = fs.readFileSync(path.join(roots[0], 'installer.nsi'), 'utf8');
   assert.throws(
     () =>
-      check(text.replace('LangString MsgReplayDesc ${LANG_ENGLISH}', 'LangString MsgX'), 'seeded'),
+      check(
+        text.replace('LangString MsgReplayDesc $' + '{LANG_ENGLISH}', 'LangString MsgX'),
+        'seeded',
+      ),
     /MsgReplayDesc/,
   );
   assert.throws(
     () =>
       check(
         text.replace(
-          'LangString MsgProtocolDesc ${LANG_ENGLISH} "URL:Blitz Stats protocol"',
-          'LangString MsgProtocolDesc ${LANG_ENGLISH} "$(MsgProtocolDesc)"',
+          'LangString MsgProtocolDesc $' + '{LANG_ENGLISH} "URL:Blitz Stats protocol"',
+          'LangString MsgProtocolDesc $' + '{LANG_ENGLISH} "$(MsgProtocolDesc)"',
         ),
         'seeded',
       ),

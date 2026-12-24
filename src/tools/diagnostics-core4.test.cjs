@@ -10,7 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execNodeSync } = require('./spawn-checked230.cjs'); // пакет AF: проверяемый запуск
 const { createRequire } = require('node:module');
 
 const requireHere = createRequire(__filename);
@@ -220,26 +220,18 @@ test('ядра первыми: core4/core5/core3 грузятся без цик�
     "installId:'a'.repeat(64),diagnostics:[{id:'ai',title:'ИИ',status:'ok',detail:'ok',checkedAt:''}]," +
     'counters:{battlesSeen:1,refreshes:1,errors:0,uptimeSec:1}});' +
     'console.log(JSON.stringify({ok:built.ok,problems:Core.validateReport(built.report)}));';
-  const out4 = execFileSync(
-    process.execPath,
-    ['-e', script4, path.join(SRC, 'diagnostics-core4.js')],
-    {
-      encoding: 'utf8',
-    },
-  );
+  const out4 = execNodeSync(['-e', script4, path.join(SRC, 'diagnostics-core4.js')], {
+    encoding: 'utf8',
+  });
   assert.deepEqual(JSON.parse(out4), { ok: true, problems: [] });
 
   const script5 =
     'const Core=require(process.argv[1]);' +
     "const m=Core.createEventOrderMonitor({});m.observe('battle-popup',{});" +
     'console.log(JSON.stringify({v:m.violations().length,rng:typeof Core.seedRng(1)()}));';
-  const out5 = execFileSync(
-    process.execPath,
-    ['-e', script5, path.join(SRC, 'diagnostics-core5.js')],
-    {
-      encoding: 'utf8',
-    },
-  );
+  const out5 = execNodeSync(['-e', script5, path.join(SRC, 'diagnostics-core5.js')], {
+    encoding: 'utf8',
+  });
   assert.deepEqual(JSON.parse(out5), { v: 1, rng: 'number' });
 
   // core3 первым: очередь валидирует ленивым require через реэкспорт
@@ -253,13 +245,9 @@ test('ядра первыми: core4/core5/core3 грузятся без цик�
     "const bad=q.enqueue({kind:'error',error:{message:'x'},apiKey:'FAKE-1'});" +
     'console.log(JSON.stringify({ok,bad,size:q.size()}));' +
     'fs.rmSync(dir,{recursive:true,force:true});';
-  const out3 = execFileSync(
-    process.execPath,
-    ['-e', script3, path.join(SRC, 'diagnostics-core3.js')],
-    {
-      encoding: 'utf8',
-    },
-  );
+  const out3 = execNodeSync(['-e', script3, path.join(SRC, 'diagnostics-core3.js')], {
+    encoding: 'utf8',
+  });
   assert.deepEqual(JSON.parse(out3), { ok: true, bad: false, size: 1 });
 });
 

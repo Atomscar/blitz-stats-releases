@@ -192,7 +192,7 @@ test('OY02: установщик смотрит оба рабочих стола
   const nsi = read(path.join(SRC, '..', 'installer.nsi'));
   const snap = nsi.slice(nsi.indexOf('StrCpy $PrevDesktopShortcut 0'));
   assert.ok(snap.slice(0, 600).includes('SetShellVarContext current'));
-  assert.ok(nsi.includes('${If} $DesktopShortcut == 1'));
+  assert.ok(nsi.includes('$' + '{If} $DesktopShortcut == 1'));
 });
 
 test('OY04: канал web с BOM разбирается, тело капится потоком', async () => {

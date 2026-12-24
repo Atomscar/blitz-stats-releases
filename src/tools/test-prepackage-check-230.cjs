@@ -446,7 +446,7 @@ try {
     [
       "'use strict';",
       'function skeleton(fp) {',
-      '  return `// proof ${fp}',
+      '  return `// proof $' + '{fp}',
       "const M = require(path.join(SRC, 'ai-monitoring230.js'));",
       'process.exit(0);',
       '`;',

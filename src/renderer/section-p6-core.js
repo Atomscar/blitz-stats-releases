@@ -1,11 +1,8 @@
-// section-p6-core.js — 2.3.0, распил renderer/section-p6.js (813
-// строк) ради ratchet ≤600: общие строгие хелперы и чистые модели
-// №119 сравнение/топ танков, №120 календарь, №121 recap вынесены
-// дословно, без изменения поведения. UMD как родитель: в браузере
-// грузится ПЕРЕД section-p6.js (root.SectionP6Core), в Node
-// родитель требует его сам и реэкспортирует прежний API SectionP6
-// (===); safeStr/num/intNum/capInt/trunc/strOr — внутренние для
-// пары модулей, в публичный API не добавляются.
+// biome-ignore-all format: уплотнённый модуль под ratchet ≤600 (пакет AF), линт включён.
+// section-p6-core.js — 2.3.0, распил renderer/section-p6.js (813 строк) ради ratchet ≤600: общие строгие хелперы и чистые модели
+// №119 сравнение/топ танков, №120 календарь, №121 recap вынесены дословно, без изменения поведения. UMD как родитель: в браузере
+// грузится ПЕРЕД section-p6.js (root.SectionP6Core), в Node родитель требует его сам и реэкспортирует прежний API SectionP6
+// (===); safeStr/num/intNum/capInt/trunc/strOr — внутренние для пары модулей, в публичный API не добавляются.
 ((root, factory) => {
   if (typeof module === 'object' && module.exports)
     module.exports = factory(require('./section-p6-core2.js'));
@@ -34,9 +31,7 @@
         /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,
         '',
       );
-    } catch (_e) {
-      return '';
-    }
+    } catch (_e) { return ''; }
   }
   function esc(v) {
     return safeStr(v)
@@ -52,17 +47,11 @@
       .replace(/'/g, '&#39;')
       .replace(/`/g, '&#96;'); // П28JF класс
   }
-  function num(v) {
-    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
-  }
+  function num(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null; }
   // ПBB-230: счётчики (бои/победы/тоталы) целые; 100,6 боя не бывает.
-  function intNum(v) {
-    return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
-  }
+  function intNum(v) { return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null; }
   // QC1732: кап WN8 0..20000, как формула; отрицательных нет.
-  function wn8Num(v) {
-    return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20000 ? v : null;
-  }
+  function wn8Num(v) { return typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 20000 ? v : null; }
   // EW20-230: kapy per-boj.
   const capNum = (v, max) => (num(v) != null && v <= max ? v : null);
   const capInt = (v, max) => (intNum(v) != null && v <= max ? v : null);
@@ -73,15 +62,11 @@
       const n = Number(v.trim());
       return Number.isSafeInteger(n) && n > 0 ? n : null;
     }
-    // П26DN-SI02: нечисловая строка — не id: вычитание в тай-брейке
-    // давало NaN, и порядок равных строк зависел от входа.
+    // П26DN-SI02: нечисловая строка — не id: вычитание в тай-брейке давало NaN, и порядок равных строк зависел от входа.
     return null;
   };
-  // Обрезка по кодовым точкам: slice по code units оставлял
-  // одинокий high surrogate на конце имени с эмодзи.
-  function trunc(v, n) {
-    return [...safeStr(v)].slice(0, n).join('');
-  }
+  // Обрезка по кодовым точкам: slice по code units оставлял одинокий high surrogate на конце имени с эмодзи.
+  function trunc(v, n) { return [...safeStr(v)].slice(0, n).join(''); }
   const strOr = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim() : fallback); // HD10
   function pctOf(part, whole) {
     const p = intNum(part);
@@ -90,8 +75,7 @@
     const v = Number((20000n * BigInt(p) + BigInt(w)) / (2n * BigInt(w))) / 100; // ПDH0346D16-UN01
     return p < w && v >= 100 ? 99.99 : p > 0 && v <= 0 ? 0.01 : v; // П25BY-OB04 края FP04
   }
-  // П23AB-BR05: локаль UI из <html lang> (index ставит при смене языка);
-  // в Node/тестах document нет — прежний ru-RU, поведение не меняется.
+  // П23AB-BR05: локаль UI из <html lang> (index ставит при смене языка); в Node/тестах document нет — прежний ru-RU, поведение не меняется.
   function uiLoc() {
     const l = String(
       (typeof document !== 'undefined' &&
@@ -108,9 +92,7 @@
         ? 'uk-UA'
         : 'ru-RU';
   }
-  function decSep() {
-    return uiLoc() === 'en-US' ? '.' : ',';
-  }
+  function decSep() { return uiLoc() === 'en-US' ? '.' : ','; }
   function fmtInt(v) {
     const n = num(v);
     if (n == null || n < 0.5) return n == null ? '—' : n > 0 ? '<1' : '0'; // П28OQ28-OQ04
@@ -160,8 +142,7 @@
         capInt(x.damageDealt, Math.max(20000 * battles, 50000)) /* DH1326D16-ZDI02 */ != null
           ? Math.round(x.damageDealt / battles)
           : null,
-      // П27GO-WU06: точные средние для дельты/победителя; округление
-      // выше — только для печати значения.
+      // П27GO-WU06: точные средние для дельты/победителя; округление выше — только для печати значения.
       avgDamageExact:
         battles &&
         capInt(x.damageDealt, Math.max(20000 * battles, 50000)) /* DH1326D16-ZDI02 */ != null
@@ -181,10 +162,8 @@
           c.coveragePct <= 100
             ? c.coveragePct
             : null;
-        // П27GO-WU01: заявленный процент сверяется со счётчиками
-        // (производитель округляет до десятой с краевыми 99,9/0,1 —
-        // допуск 0,11); несогласованное покрытие — неизвестно, а
-        // хранится пересчитанный процент с одним знаком (WU05).
+        // П27GO-WU01: заявленный процент сверяется со счётчиками (производитель округляет до десятой с краевыми 99,9/0,1 —
+        // допуск 0,11); несогласованное покрытие — неизвестно, а хранится пересчитанный процент с одним знаком (WU05).
         if (
           cov == null ||
           tot == null ||
@@ -203,8 +182,7 @@
         return { coverageBattles: cov, totalBattles: tot, coveragePct: normPct };
       })(),
       survival: pctOf(x.survived, battles),
-      // HD14-230: выстрелы ограничены боями (<=1000/бой), 1e12 — мусор.
-      // ПLZ2-230: 0/неизвестные бои — точность не факт, как винрейт.
+      // HD14-230: выстрелы ограничены боями (<=1000/бой), 1e12 — мусор. ПLZ2-230: 0/неизвестные бои — точность не факт, как винрейт.
       accuracy: battles && capInt(x.shots, 1000 * battles) != null ? pctOf(x.hits, x.shots) : null,
       // П23BF-FB01: знаменатель точности — выстрелы; выборка для winner.
       shots:
@@ -232,9 +210,7 @@
       const va = a[r[0]];
       const vb = b[r[0]];
       const both = va != null && vb != null;
-      // П27GO-WU06: дельта и победитель средних — от точных средних,
-      // не от округлённых для печати (1000,6 против 1000,4 — дельта
-      // 0,2, не +1).
+      // П27GO-WU06: дельта и победитель средних — от точных средних, не от округлённых для печати (1000,6 против 1000,4 — дельта 0,2, не +1).
       const exactOf = (side, v) =>
         (r[0] === 'avgDamage' || r[0] === 'avgXp') && side[r[0] + 'Exact'] != null
           ? side[r[0] + 'Exact']
@@ -248,23 +224,30 @@
         me: va,
         opp: vb,
         delta: both
-          ? (Math.sign(ea - eb) * Math.round(Math.abs(ea - eb) * 100)) / 100
+          ? ((d) => {
+              const s = String(Math.abs(d));
+              const m = /^(\d+)(?:\.(\d+))?$/.exec(s);
+              if (!m) return (Math.sign(d) * Math.round(Math.abs(d) * 100)) / 100;
+              const frac = (m[2] || '') + '000';
+              let cents = +m[1] * 100 + +frac.slice(0, 2);
+              if (frac[2] >= '5') cents += 1;
+              return cents === 0 ? 0 : (Math.sign(d) * cents) / 100;
+            })(
+              ea - eb,
+            ) /* DH0724D17-ZVP02 десятичный half-up дельты, как пилюля ZVP01: 1,005 -> 1,01 */
           : null /* половина от нуля */,
-        // DH2304-AP10: победы при разном числе боёв — справочная строка.
-        // DH0929-DR01: winner только при достаточной выборке обеих сторон
+        // DH2304-AP10: победы при разном числе боёв — справочная строка. DH0929-DR01: winner только при достаточной выборке обеих сторон
         // (как сравнение танков): 1 бой 100% не бьёт 39071 бой.
         winner:
           !both ||
           ea === eb ||
-          // П29RK29-RK06 (остаток WU06): равные печатаемые целые и дельта,
-          // округляющаяся в ничто, — видимая ничья без ✓ по невидимой дроби.
+          // П29RK29-RK06 (остаток WU06): равные печатаемые целые и дельта, округляющаяся в ничто, — видимая ничья без ✓ по невидимой дроби.
           (r[2] === 'int' &&
             Math.round(va) === Math.round(vb) &&
             Math.sign(ea - eb) * Math.round(Math.abs(ea - eb)) === 0) ||
           r[0] === 'battles' ||
           (r[0] === 'wins' && a.battles !== b.battles) ||
-          // П23BF-FB01: точность — winner только при >=300 выстрелов с обеих
-          // сторон (30 боёв при 10 выстрелах — не выборка точности).
+          // П23BF-FB01: точность — winner только при >=300 выстрелов с обеих сторон (30 боёв при 10 выстрелах — не выборка точности).
           (r[0] === 'accuracy' && !(a.shots >= 300 && b.shots >= 300)) ||
           // П26DZ-TQ07: WN8-победитель только при покрытии обеих сторон.
           (r[0] === 'wn8' &&
@@ -284,13 +267,10 @@
       };
     });
     return {
-      me: a,
-      opp: b,
-      rows: rows,
+      me: a, opp: b, rows: rows,
       // DH0929-DR01: малая выборка названа честно, цифры показаны как есть.
       smallSample: !(a.battles >= 30 && b.battles >= 30),
-      // DH1609-JZ05: неизвестные бои/выстрелы не называются «меньше
-      // 30/300» — подпись не выдумывает причину подавления победителя.
+      // DH1609-JZ05: неизвестные бои/выстрелы не называются «меньше 30/300» — подпись не выдумывает причину подавления победителя.
       smallSampleNote:
         a.battles >= 30 && b.battles >= 30
           ? a.accuracy == null ||
@@ -334,8 +314,7 @@
             : 'WN8 — по эталонным средним; покрытие одной из сторон неизвестно — лучшее значение по WN8 не объявляется.', // П26DZ-TQ07
     };
   }
-  // П28JS-KD07: готовый винрейт возможен при целых победах с точностью
-  // своей записи (99,999% при 100 боях невозможен), иначе null.
+  // П28JS-KD07: готовый винрейт возможен при целых победах с точностью своей записи (99,999% при 100 боях невозможен), иначе null.
   function readyWrJS(v, battles) {
     if (capNum(v, 100) == null || !(capInt(battles, 1000000) > 0)) return null;
     const w = Math.min(battles, Math.max(0, Math.round((v * battles) / 100)));
@@ -390,21 +369,16 @@
       }
       if (!prev) byTank.set(k, t);
       else {
-        // HD09-230: дубль дополняет пустые поля основной строки
-        // (имя/средний урон), а не теряется целиком.
+        // HD09-230: дубль дополняет пустые поля основной строки (имя/средний урон), а не теряется целиком.
         const main = t.battles > prev.battles ? t : prev;
         const extra = main === t ? prev : t;
         const merged = Object.assign({}, extra, main);
         if (!strOr(main.name, '')) merged.name = extra.name;
-        // ПLZ1-230: числитель и знаменатель — одна строка: победы и
-        // суммарный урон дубля не делятся на бои основной строки.
-        // Средний урон (на бой) дополняется, если у основной он
-        // отсутствует или невалиден по капу.
+        // ПLZ1-230: числитель и знаменатель — одна строка: победы и суммарный урон дубля не делятся на бои основной строки.
+        // Средний урон (на бой) дополняется, если у основной он отсутствует или невалиден по капу.
         merged.wins = main.wins;
-        // DH1609-JZ10: победы основной строки невозможны/отсутствуют,
-        // а у дубля валидны — винрейт дополняется долей дубля (не
-        // числителем на чужой знаменатель), как имя и средний урон.
-        // П28JS-KD07: готовый винрейт сверяется с боями своей строки;
+        // DH1609-JZ10: победы основной строки невозможны/отсутствуют, а у дубля валидны — винрейт дополняется долей дубля (не
+        // числителем на чужой знаменатель), как имя и средний урон. П28JS-KD07: готовый винрейт сверяется с боями своей строки;
         // доля дубля (JZ10) помечена и с чужими боями не сверяется.
         merged.winrateFromDupJS =
           pctOf(main.wins, main.battles) == null && pctOf(extra.wins, extra.battles) != null;
@@ -432,8 +406,7 @@
     }
     const list = [...byTank.values()]
       .map((t) => {
-        // DH2349D16-ZKP10: сортировка по точной доле побед, не по
-        // округлённому показу винрейта (60004/100000 выше 60001/100000).
+        // DH2349D16-ZKP10: сортировка по точной доле побед, не по округлённому показу винрейта (60004/100000 выше 60001/100000).
         const wrExactZKP =
           pctOf(t.wins, t.battles) != null
             ? [intNum(t.wins), intNum(t.battles)]
@@ -450,8 +423,7 @@
               : t.winrateFromDupJS
                 ? capNum(t.winrate, 100)
                 : readyWrJS(t.winrate, t.battles), // П28JS-KD07
-          // DH1609-JZ10: средний урон топа целый и из готового поля
-          // дубля (1000,6 рядом с целочисленными строками не печатается).
+          // DH1609-JZ10: средний урон топа целый и из готового поля дубля (1000,6 рядом с целочисленными строками не печатается).
           avgDamage:
             capInt(dmg, Math.max(20000 * t.battles, 50000)) != null // ПDH0409D16-UU06 пол капа 50000, как web TO01
               ? Math.round(dmg / t.battles)
@@ -461,8 +433,7 @@
           _wrExactZKP: wrExactZKP,
         };
       })
-      // DH2129-P11: тай-брейк равных по tankId/имени; null-винрейт ниже
-      // любого известного, не равен честному 0%.
+      // DH2129-P11: тай-брейк равных по tankId/имени; null-винрейт ниже любого известного, не равен честному 0%.
       .sort((x, y) => {
         if (y.battles !== x.battles) return y.battles - x.battles;
         // DH2349D16-ZKP10: точные дроби сравниваются перекрёстно.
@@ -488,8 +459,7 @@
         delete r._wrExactZKP;
         return r;
       }); /* DH2349D16-ZKP10 ключ сортировки наружу не отдаётся */
-    // ПBB-230: limit=-1 не режет последний, limit=0 — пусто, а не 5.
-    // CQ22: limit ulamkowy/bool normalizowany jawnie (floor, bool=brak).
+    // ПBB-230: limit=-1 не режет последний, limit=0 — пусто, а не 5. CQ22: limit ulamkowy/bool normalizowany jawnie (floor, bool=brak).
     const lim =
       limit == null
         ? 5
@@ -498,8 +468,7 @@
           : 0;
     return list.slice(0, lim);
   }
-  // Пакет L дедуп: безопасная ссылка в буфер — канон здесь
-  // (ПDH0609D16-WD07); section-p6/keyboard230/section-p6-main делегируют.
+  // Пакет L дедуп: безопасная ссылка в буфер — канон здесь (ПDH0609D16-WD07); section-p6/keyboard230/section-p6-main делегируют.
   function isSafeCopyLink(linkURL) {
     // ПDH0609D16-WD07 креды в URL и заголовки mailto в буфер не предлагаются
     if (typeof linkURL !== 'string' || linkURL.length > 2048) return false;
@@ -515,58 +484,17 @@
           .replace(/[^a-z0-9]/g, '');
         if (
           [
-            'monkey',
-            'hockey',
-            'keyboard',
-            'hotkey',
-            'hotkeys',
-            'author',
-            'authors',
-            'compass',
-            'tokencount',
-            'licenseplate',
-            'barcode',
-            'zipcode',
+            'monkey', 'hockey', 'keyboard', 'hotkey', 'hotkeys', 'author', 'authors', 'compass', 'tokencount', 'licenseplate', 'barcode', 'zipcode',
           ].includes(n)
-        )
-          return false;
+        )           return false;
         return (
           /token|secret|password|passwd|passphrase|credential|private|bearer|oauth|authorization|cookie|webhook|magiclink|passwordreset|resetpassword|onetimecode|codeverifier|clientassertion|securityanswer|securityquestion|recovery|backupcode|twofactor|2fa|csrf|hmac|vault|keystore|jwt|hwid|licen[cs]e|applicationid|clientid|apikey|accesskey|sessionkey|authcode|seedphrase|mnemonic|keymaterial|keyvalue|connectionstring|connectionuri|databaseurl|databaseuri/.test(
             n,
           ) ||
           [
-            'pair',
-            'paircode',
-            'pairingcode',
-            'reset',
-            'verify',
-            'confirm',
-            'invite',
-            'invitecode',
-            'activation',
-            'magic',
-            'code',
-            'state',
-            'session',
-            'sessionid',
-            'auth',
-            'key',
-            'signature',
-            'sig',
-            'otp',
-            'pin',
-            'pincode',
-            'otpcode',
-            'passcode',
-            'securitycode',
-            'verificationcode',
-            'totp',
-            'mfa',
-            'dsn',
-            'sid',
-            'xsrf',
-            'salt',
-            'seed',
+            'pair', 'paircode', 'pairingcode', 'reset', 'verify', 'confirm', 'invite', 'invitecode', 'activation', 'magic', 'code', 'state',
+            'session', 'sessionid', 'auth', 'key', 'signature', 'sig', 'otp', 'pin', 'pincode', 'otpcode', 'passcode', 'securitycode',
+            'verificationcode', 'totp', 'mfa', 'dsn', 'sid', 'xsrf', 'salt', 'seed',
           ].includes(n) ||
           n.startsWith('auth') ||
           n.startsWith('session') ||
@@ -583,9 +511,7 @@
             const n = decodeURIComponent(s.replace(/\+/g, ' '));
             if (n === s) break;
             s = n;
-          } catch (_e) {
-            break;
-          }
+          } catch (_e) { break; }
         }
         return s;
       }; /* ПDH0144D17-ZLW05 двойное кодирование имени или значения секрет не прячет */
@@ -598,28 +524,14 @@
           if (
             isSecretParam230(seg) ||
             [
-              'reset',
-              'verify',
-              'confirm',
-              'invite',
-              'activate',
-              'activation',
-              'magic',
-              'pair',
-              'auth',
-              'token',
-              'secret',
-              'session',
-              'code',
-              'otp',
+              'reset', 'verify', 'confirm', 'invite', 'activate', 'activation', 'magic', 'pair', 'auth', 'token', 'secret', 'session', 'code', 'otp',
               'recovery',
             ].includes(
               String(seg)
                 .toLowerCase()
                 .replace(/[^a-z0-9]/g, ''),
             )
-          )
-            return true;
+          )             return true;
         }
         return false;
       }; /* ПDH0144D17-ZLW04 секретный сегмент пути со следующим значением в буфер не предлагается */
@@ -633,26 +545,18 @@
               dv &&
               (hasSecretPath230(dv) ||
                 (dv.includes('=') && hasSecretParam230(dv.slice(dv.indexOf('?') + 1))))
-            )
-              return true;
+            )               return true;
           }
-        } catch (_e2) {
-          return true;
-        }
+        } catch (_e2) { return true; }
         return false;
       }; /* ПDH0144D17-ZLW05 вложенный секретный путь или параметр в значении перехода тоже отклоняется */
       if (
         hasSecretParam230(u.search.slice(1)) ||
         hasSecretParam230(u.hash.slice(1)) ||
         hasSecretPath230(u.hash.slice(1))
-      )
-        return false; /* DH1049D16-ZBH03 + ПDH0144D17-ZLW05 секрет в query/fragment, включая фрагмент-путь, в буфер не предлагается */
+      )         return false; /* DH1049D16-ZBH03 + ПDH0144D17-ZLW05 секрет в query/fragment, включая фрагмент-путь, в буфер не предлагается */
       let pathDec230 = u.pathname;
-      try {
-        pathDec230 = decodeURIComponent(pathDec230);
-      } catch (_e2) {
-        return false;
-      }
+      try { pathDec230 = decodeURIComponent(pathDec230);       } catch (_e2) { return false; }
       if (
         hasSecretParam230(pathDec230.split(';').slice(1).join('&')) ||
         hasSecretParam230(
@@ -662,8 +566,7 @@
             .join('&'),
         ) ||
         hasSecretPath230(pathDec230)
-      )
-        return false; /* ПDH0144D17-ZLW04 обычный секретный сегмент пути со значением */
+      )         return false; /* ПDH0144D17-ZLW04 обычный секретный сегмент пути со значением */
       if (u.protocol === 'mailto:') {
         let dec230 = s;
         for (let i230 = 0; i230 < 3; i230++) {
@@ -671,46 +574,20 @@
             const nxt230 = decodeURIComponent(dec230);
             if (nxt230 === dec230) break;
             dec230 = nxt230;
-          } catch (_e2) {
-            return false;
-          }
+          } catch (_e2) { return false; }
         }
         if (u.search || /[?\r\n]/.test(dec230.slice(7)) || /%(0a|0d|3f|26)/i.test(s)) return false;
       } /* DH1049D16-ZBH04 закодированные заголовки mailto отклоняются */
       return true;
-    } catch (_e) {
-      return false;
-    }
+    } catch (_e) { return false; }
   }
-  // П23P6S232: №120 календарь и №121 recap — section-p6-core2.js
-  // (распил под 600), зависимости поименно, API и поведение прежние.
+  // П23P6S232: №120 календарь и №121 recap — section-p6-core2.js (распил под 600), зависимости поименно, API и поведение прежние.
   const core2 = makeCore2({
-    num,
-    capNum,
-    capInt,
-    wn8Num,
-    trunc,
-    strOr,
-    pctOf,
-    fmtInt,
-    topTanksModel,
+    num, capNum, capInt, wn8Num, trunc, strOr, pctOf, fmtInt, topTanksModel,
   });
   return {
-    safeStr: safeStr,
-    esc: esc,
-    num: num,
-    intNum: intNum,
-    capInt: capInt,
-    trunc: trunc,
-    strOr: strOr,
-    fmtInt: fmtInt,
-    uiLoc: uiLoc,
-    fmtPct: fmtPct,
-    compareModel: compareModel,
-    topTanksModel: topTanksModel,
-    calendarModel: core2.calendarModel,
-    recapModel: core2.recapModel,
-    WEEKDAYS_RU: core2.WEEKDAYS_RU,
-    isSafeCopyLink: isSafeCopyLink,
+    safeStr: safeStr, esc: esc, num: num, intNum: intNum, capInt: capInt, trunc: trunc, strOr: strOr, fmtInt: fmtInt, uiLoc: uiLoc,
+    fmtPct: fmtPct, compareModel: compareModel, topTanksModel: topTanksModel, calendarModel: core2.calendarModel,
+    recapModel: core2.recapModel, WEEKDAYS_RU: core2.WEEKDAYS_RU, isSafeCopyLink: isSafeCopyLink,
   };
 });

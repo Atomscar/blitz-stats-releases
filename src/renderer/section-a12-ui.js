@@ -384,13 +384,19 @@
       Number.isInteger(st.n) &&
       st.n > 0 &&
       st.n <= streakCap &&
-      (st.kind === 'W' || st.kind === 'L');
+      (st.kind === 'W' || st.kind === 'L' || st.kind === 'D' || st.kind === 'N'); // AH234
     return (
       '<div style="display:flex;gap:14px;flex-wrap:wrap">' +
       rows.map((r) => '<span>' + r[0] + ': <b>' + r[1] + '</b></span>').join('') +
       '</div>' +
       '<div class="hint" style="margin-top:6px">Серия: ' +
-      (streakOk ? (st.kind === 'W' ? 'побед ' : 'поражений ') + val(ctx, st.n) + ' подряд' : '—') +
+      (streakOk
+        ? st.kind === 'N'
+          ? 'без побед ' + val(ctx, st.n) + ' ' + pluralRu(st.n, 'бой', 'боя', 'боёв') + ' подряд'
+          : (st.kind === 'W' ? 'побед ' : st.kind === 'L' ? 'поражений ' : 'ничьих ') +
+            val(ctx, st.n) +
+            ' подряд'
+        : '—') +
       ' · лучшая победная ' +
       val(ctx, bestWinOk) +
       ' · рекорды сессии: урон ' +

@@ -70,8 +70,8 @@ test('PQ доступность: кольцо, coarse, data-tip, меню, ст�
   assert.ok(idx.includes("announceLive(lbl + ' — строка '"));
   assert.ok(idx.includes('aria-label="Сортировать по показателю'));
   const panel = read('renderer/widget-panel230.js');
-  assert.ok(panel.includes('aria-disabled="${ri === 0}"'));
-  assert.ok(panel.includes('aria-disabled="${ri === rarr.length - 1}"'));
+  assert.ok(panel.includes('aria-disabled="$' + '{ri === 0}"'));
+  assert.ok(panel.includes('aria-disabled="$' + '{ri === rarr.length - 1}"'));
 });
 
 test('PR01/PR04/PR05/PR08 числа, время, dec2, bidi', () => {

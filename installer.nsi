@@ -1976,6 +1976,13 @@ Var ShortcutTargetOk
 Var PrevStartShortcut
 Var PrevStartShortcutArgs
 Var PrevStartShortcutPerUser
+Var PrevStartShortcutAll ; ПAM234 (QC 07:59) all-users «Пуск» отдельно от per-user: откат равен снимку поименно
+Var PrevStartShortcutArgsPerUser ; ПAM234 аргументы per-user «Пуск» отдельно от all-users
+Var PrevStartUninstallAll ; ПAM234 ярлык удаления all-users в снимке отдельно от ярлыка программы
+Var PrevStartUninstallPerUser ; ПAM234 ярлык удаления per-user в снимке отдельно от ярлыка программы
+Var PrevStartFolderAll ; ПAM234 папка all-users «Пуск» в снимке
+Var PrevStartFolderPerUser ; ПAM234 папка per-user «Пуск» в снимке
+Var ForeignStartPerUser ; ПAM234 чужая цель per-user «Пуск»: секция и откат её не трогают
 Var RelaunchFailed
 Var RunArgsPreserved
 Var PrevDesktopShortcutArgs
@@ -2770,6 +2777,13 @@ Function .onInit
   StrCpy $PrevInstallLocationSource ""
   StrCpy $PrevRelaunchOk 0
   StrCpy $PrevStartShortcutPerUser 0
+  StrCpy $PrevStartShortcutAll 0 ; ПAM234 снимок «Пуск» до секции — отсутствие, не воскрешение при откате
+  StrCpy $PrevStartShortcutArgsPerUser ""
+  StrCpy $PrevStartUninstallAll 0
+  StrCpy $PrevStartUninstallPerUser 0
+  StrCpy $PrevStartFolderAll 0
+  StrCpy $PrevStartFolderPerUser 0
+  StrCpy $ForeignStartPerUser 0
   ; ПBI14-230: OTA-аргументы electron-builder конвенции: main.js спавнит
   ; Setup с --updated --force-run и закрывается — установщик обязан
   ; ставиться тихо и гарантированно перезапускать приложение, а не
@@ -3649,6 +3663,58 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
 !macroend
 ; DH1629-KM02: откат при переезде в новую папку восстанавливает прежнюю
 ; регистрацию и ярлыки старой копии, а не сносит ключ удаления целиком.
+; ПAM234 (QC 07:59 CET 24 Dec 2026): восстановление «Пуск» при откате
+; равно снимку поименно в обоих откатах одним макросом. Прежде откат
+; переезда создавал all-users папку, ярлык программы и ярлык удаления
+; безусловно (удалённый пользователем «Пуск» воскресал), а откат с
+; backup all-users «Пуск» не восстанавливал вовсе (успешная секция
+; удаляет его до создания ярлыка рабочего стола, ошибка там уходила
+; в откат без «Пуск»). Теперь папка, ярлык программы и ярлык удаления
+; all-users и per-user возвращаются только по своим флагам снимка,
+; отсутствие в снимке убирает созданное упавшей секцией, чужая цель
+; all-users не трогается. DIR — папка прежней копии поименно.
+!macro RestoreStartShortcuts234 DIR
+  SetShellVarContext all
+  ${If} $PrevStartShortcutAll == 1
+  ${OrIf} $PrevStartUninstallAll == 1
+  ${OrIf} $PrevStartFolderAll == 1
+    CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  ${EndIf}
+  ${If} $ForeignStartAll != 1
+    ${If} $PrevStartShortcutAll == 1
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "${DIR}\${APPNAME}.exe" "$PrevStartShortcutArgs" "${DIR}\icon.ico" 0
+    ${Else}
+      Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+    ${EndIf}
+  ${EndIf}
+  ${If} $PrevStartUninstallAll == 1
+    CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "${DIR}\Uninstall.exe" "" "${DIR}\icon.ico" 0
+  ${Else}
+    Delete "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
+    Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
+    Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+    Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk"
+  ${EndIf}
+  ${If} $PrevStartFolderAll != 1
+  ${AndIf} $PrevStartShortcutAll != 1
+  ${AndIf} $PrevStartUninstallAll != 1
+    RMDir "$SMPROGRAMS\${APPNAME}"
+  ${EndIf}
+  ${If} $PrevStartShortcutPerUser == 1
+  ${OrIf} $PrevStartUninstallPerUser == 1
+  ${OrIf} $PrevStartFolderPerUser == 1
+    SetShellVarContext current
+    CreateDirectory "$SMPROGRAMS\${APPNAME}"
+    ${If} $PrevStartShortcutPerUser == 1
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "${DIR}\${APPNAME}.exe" "$PrevStartShortcutArgsPerUser" "${DIR}\icon.ico" 0
+    ${EndIf}
+    ${If} $PrevStartUninstallPerUser == 1
+    ${AndIf} $ForeignStartPerUser != 1
+      CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "${DIR}\Uninstall.exe" "" "${DIR}\icon.ico" 0
+    ${EndIf}
+    SetShellVarContext all
+  ${EndIf}
+!macroend
 !macro RestorePrevRegistration
   ${If} $PrevRegDisplayVersion != ""
     StrCpy $PrevDisplayVersion $PrevRegDisplayVersion
@@ -3711,19 +3777,10 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
         Delete "$DESKTOP\${APPNAME}.lnk"
       ${EndIf}
     ${EndIf}
-    CreateDirectory "$SMPROGRAMS\${APPNAME}"
-    ${If} $ForeignStartAll != 1
-      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevStartShortcutArgs" "$PrevInstallLocation\icon.ico" 0
-    ${EndIf}
-    CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$PrevInstallLocation\Uninstall.exe" "" "$PrevInstallLocation\icon.ico" 0
-    ; П28LE28-LE04: per-user «Пуск» прежней копии при откате переезда.
-    ${If} $PrevStartShortcutPerUser == 1
-      SetShellVarContext current
-      CreateDirectory "$SMPROGRAMS\${APPNAME}"
-      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$PrevInstallLocation\${APPNAME}.exe" "$PrevStartShortcutArgs" "$PrevInstallLocation\icon.ico" 0
-      CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$PrevInstallLocation\Uninstall.exe" "" "$PrevInstallLocation\icon.ico" 0 ; DH0744D16-WY06 per-user ярлык удаления прежней копии возвращается при откате
-      SetShellVarContext all
-    ${EndIf}
+    ; ПAM234: «Пуск» прежней копии при откате переезда — ровно по
+    ; снимку (all-users и per-user поименно), без воскрешения
+    ; удалённого пользователем.
+    !insertmacro RestoreStartShortcuts234 $PrevInstallLocation
     ; П24BJ-NE07: пересозданные при откате ярлыки получают AUMID тем же
     ; refresh-taskbar-icon.ps1 прежней копии, что успешная установка
     ; (KM01); best effort, откат из-за него не падает.
@@ -3795,15 +3852,11 @@ Function RollbackSwap
         Delete "$DESKTOP\${APPNAME}.lnk"
       ${EndIf}
     ${EndIf}
-    ; П28LE28-LE04: per-user ярлык «Пуск», удалённый секцией,
-    ; восстанавливается при откате с прежними аргументами.
-    ${If} $PrevStartShortcutPerUser == 1
-      SetShellVarContext current
-      CreateDirectory "$SMPROGRAMS\${APPNAME}"
-      CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\icon.ico" 0
-      CreateShortcut "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\icon.ico" 0 ; DH0744D16-WY06 per-user ярлык удаления возвращается при откате с backup
-      SetShellVarContext all
-    ${EndIf}
+    ; ПAM234: «Пуск» при откате с backup — ровно по снимку тем же
+    ; макросом, что откат переезда: all-users, удалённый успешной
+    ; секцией до ошибки, возвращается, отсутствовавший не создаётся,
+    ; per-user возвращается только по своему флагу с его аргументами.
+    !insertmacro RestoreStartShortcuts234 $INSTDIR
     ; П26DU-TD03: пересозданные откатом ярлыки (рабочий стол и меню
     ; «Пуск», который упавшая секция могла пересоздать до refresh-шага)
     ; получают AUMID тем же скриптом восстановленной копии, что
@@ -4505,28 +4558,57 @@ Section "Install"
   StrCpy $PrevStartShortcut 0
   StrCpy $PrevStartShortcutPerUser 0
   StrCpy $PrevStartShortcutArgs ""
+  StrCpy $PrevStartShortcutAll 0 ; ПAM234 снимок «Пуск» поименно по контекстам
+  StrCpy $PrevStartShortcutArgsPerUser ""
+  StrCpy $PrevStartUninstallAll 0
+  StrCpy $PrevStartUninstallPerUser 0
+  StrCpy $PrevStartFolderAll 0
+  StrCpy $PrevStartFolderPerUser 0
+  StrCpy $ForeignStartPerUser 0
   ; П23SC234 «Пуск» тоже по цели: чужая цель all-users не
   ; перезаписывается, per-user своя копия снимается с аргументами.
+  ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\*.*"
+    StrCpy $PrevStartFolderAll 1
+  ${EndIf}
+  ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk"
+    StrCpy $PrevStartUninstallAll 1
+  ${EndIf}
   ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
     StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
     Call ReadShortcutArgs
     ${If} $ShortcutTargetOk == 1
       StrCpy $PrevStartShortcut 1
+      StrCpy $PrevStartShortcutAll 1
       StrCpy $PrevStartShortcutArgs $R8
     ${Else}
       StrCpy $ForeignStartAll 1
     ${EndIf}
   ${EndIf}
   SetShellVarContext current
+  ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\*.*"
+    StrCpy $PrevStartFolderPerUser 1
+  ${EndIf}
+  ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\$(MsgUninstallLnk).lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+  ${OrIf} ${FileExists} "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk"
+    StrCpy $PrevStartUninstallPerUser 1
+  ${EndIf}
   ${If} ${FileExists} "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
     StrCpy $R9 "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
     Call ReadShortcutArgs
     ${If} $ShortcutTargetOk == 1
       StrCpy $PrevStartShortcut 1
       StrCpy $PrevStartShortcutPerUser 1
+      StrCpy $PrevStartShortcutArgsPerUser $R8
       ${If} $PrevStartShortcutArgs == ""
         StrCpy $PrevStartShortcutArgs $R8
       ${EndIf}
+    ${Else}
+      StrCpy $ForeignStartPerUser 1
     ${EndIf}
   ${EndIf}
   SetShellVarContext all
@@ -5153,18 +5235,28 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
     Delete "$DESKTOP\${APPNAME}.lnk"
   ${EndIf}
   ; П28LE28-LE04: per-user «Пуск» удаляется только когда его
-  ; аргументы сняты в снимок (PrevStartShortcut) и all-users замена
-  ; с ними создана выше; при свежей установке чужой ярлык не трогаем.
-  ${If} $PrevStartShortcut == 1
+  ; аргументы сняты в снимок и all-users замена с ними создана выше;
+  ; при свежей установке чужой ярлык не трогаем. ПAM234: удаление по
+  ; флагам per-user поименно, не по общему PrevStartShortcut — иначе
+  ; свой all-users при чужом per-user сносил чужой ярлык, который
+  ; откат вернуть не может (цель чужого в снимок не пишется).
+  ${If} $PrevStartShortcutPerUser == 1
   ${AndIf} $PrevInstallLocation != ""
     Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
   ${EndIf}
-  ${If} $PrevStartShortcut == 1
+  ${If} $PrevStartUninstallPerUser == 1
+  ${AndIf} $ForeignStartPerUser != 1
   ${AndIf} $PrevInstallLocation != ""
     Delete "$SMPROGRAMS\${APPNAME}\Удалить ${APPNAME}.lnk" ; DH2024-B6 + DH0744D16-WY06 только при снимке прежней установки
     Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
     Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE01 украинский ярлык
-    RMDir "$SMPROGRAMS\${APPNAME}"
+  ${EndIf}
+  ${If} $PrevStartShortcutPerUser == 1
+  ${OrIf} $PrevStartUninstallPerUser == 1
+    ${If} $ForeignStartPerUser != 1
+    ${AndIf} $PrevInstallLocation != ""
+      RMDir "$SMPROGRAMS\${APPNAME}"
+    ${EndIf}
   ${EndIf}
   SetShellVarContext all
   System::Call "shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)"

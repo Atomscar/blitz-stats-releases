@@ -25,7 +25,7 @@ function evidenceStale(v) {
   const d = dateOrNull(v);
   return !d || Date.now() - d.getTime() > EVIDENCE_MAX_AGE_MS;
 }
-// 1. Скриншоты приложения и OCR: тумблер, последний захват успех/причина, OCR реально читал или не доказано.
+// 1. Скриншоты/OCR: тумблер, последний захват, OCR читал или не доказано.
 function screenshotSection(s) {
   if (!isObj(s)) {
     return {
@@ -94,7 +94,7 @@ function screenshotSection(s) {
   }
   return { status, detail: parts.join(' '), action };
 }
-// CG05-230 + DH1009-EL05: вердикт ключа/триала своими именами, не маскируется под не начатый триал.
+// CG05-230 + DH1009-EL05: вердикт ключа/триала своими именами.
 const LICENCE_HARD_DIAG = {
   frozen: 'План: ключ временно заморожен, PRO отключён — напишите продавцу.',
   bound_to_other_pc:
@@ -118,19 +118,13 @@ const licenceHardDiag230 = (v) =>
 function trialLicenceVerdict(lic) {
   if (!isObj(lic)) return null;
   lic = snap(lic, [
-    'keyExpired',
-    'revokedCheck',
-    'trialState',
-    'trialExpired',
-    'keySaved',
-    'trialDetail',
+    'keyExpired', 'revokedCheck', 'trialState', 'trialExpired', 'keySaved', 'trialDetail',
   ]); // П28NW28-NW02
   if (lic.keyExpired === true) return ['fail', 'Срок ключа истёк — продлите его у продавца.'];
   if (licenceHardDiag230(lic.revokedCheck)) return ['fail', licenceHardDiag230(lic.revokedCheck)];
   if (lic.trialState === 'NO_TRIAL' && lic.keySaved === true)
     return [
-      'warn',
-      'Пробный период ещё не начат, но при сохранённом ключе он не начнётся — решите вопрос с ключом или деактивируйте его.',
+      'warn', 'Пробный период ещё не начат, но при сохранённом ключе он не начнётся — решите вопрос с ключом или деактивируйте его.',
     ]; // DH1529D16-ZET03
   if (lic.trialState === 'NO_TRIAL')
     return ['ok', 'Пробный период ещё не начат — 3 дня полного доступа доступны бесплатно.'];
@@ -140,8 +134,7 @@ function trialLicenceVerdict(lic) {
     return ['fail', 'Пробный период уже использовался — активируйте приложение ключом.'];
   if (lic.trialState === 'TRIAL_ACTIVE' && lic.keySaved === true)
     return [
-      'warn',
-      'Пробный период активен, но при сохранённом ключе Pro по триалу не работает — решите вопрос с ключом или деактивируйте его.',
+      'warn', 'Пробный период активен, но при сохранённом ключе Pro по триалу не работает — решите вопрос с ключом или деактивируйте его.',
     ]; // П28NW28-NW02
   if (lic.trialState === 'TRIAL_GRACE' && lic.keySaved === true)
     return [
@@ -150,8 +143,7 @@ function trialLicenceVerdict(lic) {
     ]; // DH1529D16-ZET03
   if (lic.trialState === 'TRIAL_GRACE')
     return [
-      'warn',
-      'Пробный период закончился, действует льготное окно — Pro ещё работает до 2 дней, пока нет связи с сервером.',
+      'warn', 'Пробный период закончился, действует льготное окно — Pro ещё работает до 2 дней, пока нет связи с сервером.',
     ];
   if (lic.trialState === 'NETWORK_ERROR')
     return [
@@ -175,7 +167,7 @@ function trialLicenceVerdict(lic) {
     return ['fail', 'Пробный период закончился — активируйте приложение ключом.'];
   return null;
 }
-// 3. Ключ и привязка: план/срок/2-из-3/seat/деактивация/revoke/офлайн-токен; без значения ключа и сырого HWID.
+// 3. Ключ/привязка: план/срок/seat/revoke/офлайн-токен; без значения ключа и сырого HWID.
 function licenceSection(lic) {
   if (!isObj(lic))
     return {
@@ -205,8 +197,7 @@ function licenceSection(lic) {
     const days = countOrNull(lic.keyDaysLeft);
     const remKind234 = lic.licenseRemaining?.kind;
     const remHours234 = lic.licenseRemaining?.hoursLeft;
-    // П23KL234: часы только целые 1–23; 0 полных часов — «меньше часа»,
-    // мусор/отсутствие — просто «меньше суток», не «около null/0 ч.».
+    // П23KL234: часы целые 1–23; 0 — «меньше часа», мусор — «меньше суток».
     const remHoursText234 =
       Number.isInteger(remHours234) && remHours234 >= 1 && remHours234 <= 23
         ? 'около ' + remHours234 + ' ч.'
@@ -236,17 +227,14 @@ function licenceSection(lic) {
       parts.push('Срок ключа истёк.');
       action = 'Продлите ключ у продавца и активируйте заново.';
     } else if (days === 0 || (days != null && days > 3660)) {
-      // П23KL234: остаток уже назван одной строкой выше (часы/неправдоподобно) —
-      // вторая строка «Срок ключа: не доказан.» не повторяет и не противоречит ей.
+      // П23KL234: остаток назван выше одной строкой — вторая не повторяет её.
     } else if (days != null && days > 0 && days <= 3660) parts.push('Срок ключа: осталось ' + days + ' дн.');
     else if (
-      // CG06-230: бессрочный ключ (licenseRemaining.kind='perpetual') называется бессрочным, а не «срок не доказан».
+      // CG06-230: бессрочный ключ называется бессрочным.
       (() => {
         try {
           return lic.licenseRemaining && lic.licenseRemaining.kind === 'perpetual';
-        } catch (_e) {
-          return false;
-        }
+        } catch (_e) { return false; }
       })()
     )
       parts.push('Срок ключа: бессрочно.');
@@ -287,7 +275,7 @@ function licenceSection(lic) {
     } else if (resets != null) parts.push('Сбросов привязки осталось: ' + resets + '.');
     const seatUsed = countOrNull(lic.seatUsed);
     const seatLimit = countOrNull(lic.seatLimit);
-    // DH1634-KP01: сервер seat по контракту не сообщает — строки нет, а не вечное «не доказано»/warn у здорового PRO.
+    // DH1634-KP01: сервер seat не сообщает — строки нет, не вечный warn у PRO.
     if (seatUsed != null && seatLimit != null)
       parts.push('Seat: занято ' + seatUsed + ' из ' + seatLimit + '.');
     if (seatLimit === 0) {
@@ -489,7 +477,7 @@ function licenceSection(lic) {
   } // DH1709-LL06
   return { status, detail: parts.join(' '), action };
 }
-// 4. Качество живых данных Wargaming и снапшотов: официальный источник, дата снапшота, невозможные числа, чужой игрок в кэше, соблюдение интервала.
+// 4. Качество данных Wargaming/снапшотов: источник, дата, невозможные числа, чужой кэш, интервал.
 function dataSection(s, nowMs) {
   if (!isObj(s)) {
     return {
@@ -499,14 +487,7 @@ function dataSection(s, nowMs) {
     };
   }
   s = snap(s, [
-    'sourceOfficial',
-    'snapshotAt',
-    'impossibleCount',
-    'impossibleNames',
-    'lastApiError',
-    'foreignCache',
-    'refreshIntervalMs',
-    'lastRefreshAt',
+    'sourceOfficial', 'snapshotAt', 'impossibleCount', 'impossibleNames', 'lastApiError', 'foreignCache', 'refreshIntervalMs', 'lastRefreshAt',
   ]);
   const parts = [];
   let status = null;
@@ -547,7 +528,7 @@ function dataSection(s, nowMs) {
       action = 'Обновите статистику; если числа не сойдутся снова — пришлите отчёт из диагностики.';
     }
   } else if (s.impossibleCount != null) {
-    // LJ07-230: impossibleCount строкой ('5') не исчезает молча, как badCount в integrity (JH16): значение неправдоподобно.
+    // LJ07-230: impossibleCount строкой не исчезает молча: значение неправдоподобно.
     if (status == null) status = 'warn';
     parts.push('Невозможных чисел: значение неправдоподобно — качество данных не доказано.');
     if (!action) action = 'Обновите статистику; если числа не сойдутся снова — пришлите отчёт.';
@@ -562,7 +543,7 @@ function dataSection(s, nowMs) {
   } else if (s.foreignCache === false) {
     parts.push('Чужого игрока в кэше нет.');
   } else parts.push('Проверка чужого игрока в кэше не доказана.');
-  // LJ09-230: интервал — не счётчик с капом 1e6: час (3600000 мс) валиден; подпись честная и для <1 с (400 мс, не «0 с»).
+  // LJ09-230: интервал без капа 1e6: час валиден; подпись честная и для <1 с.
   const interval =
     Number.isInteger(s.refreshIntervalMs) &&
     s.refreshIntervalMs > 0 &&
@@ -604,7 +585,7 @@ function dataSection(s, nowMs) {
   }
   return { status, detail: parts.join(' '), action };
 }
-// 6+7. Приёмник отчётов и тумблер: выкл = ноль сети включая очередь; доставка — только ack id, 404 не зелёный.
+// 6+7. Приёмник отчётов/тумблер: выкл = ноль сети; доставка — только ack id.
 function reportSection(s) {
   if (!isObj(s)) {
     return {
@@ -615,14 +596,7 @@ function reportSection(s) {
   }
   // IF01-230: summary очереди (коррупция/потери/dirty) доходит до секции.
   s = snap(s, [
-    'queued',
-    'enabled',
-    'lastAckId',
-    'lastAckAt',
-    'corruptOnLoad',
-    'droppedOnLoad',
-    'droppedEvicted',
-    'dirty',
+    'queued', 'enabled', 'lastAckId', 'lastAckAt', 'corruptOnLoad', 'droppedOnLoad', 'droppedEvicted', 'dirty',
   ]);
   const queued = countOrNull(s.queued);
   const losses = [];
@@ -638,7 +612,7 @@ function reportSection(s) {
       losses.push('Число отброшенных отчётов ' + label + ' неправдоподобно — потери не доказаны.');
   }
   if (s.dirty === true) losses.push('Очередь отчётов не сохранена на диск — возможна потеря.');
-  // IF05-230: skip — только явный false без потерь; отсутствие enabled не «выключено тумблером» и не прячет ack/очередь/потери.
+  // IF05-230: skip — только явный false без потерь; нет enabled — не «выключено».
   if (s.enabled === false && !losses.length) {
     return {
       status: 'skip',

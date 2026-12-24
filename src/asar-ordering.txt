@@ -78,6 +78,7 @@ renderer/charts228.js
 renderer/pt228.js
 renderer/pe228.js
 renderer/pek228.js
+renderer/pd228-confirmations.js
 renderer/pd228.js
 section-p6-main-core230.js
 section-p6-main.js

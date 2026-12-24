@@ -108,11 +108,17 @@ test('ПИ installer.nsi: DPI, без NOSTRETCH, брендинг всех эк�
 
 test('ПИ ярлыки: пересоздание, иконка icon.ico везде, включая «Удалить»', () => {
   for (const needle of [
-    'Delete "$DESKTOP\\${APPNAME}.lnk"',
-    'CreateShortcut "$DESKTOP\\${APPNAME}.lnk" "$INSTDIR\\${APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\\icon.ico" 0', // Ф31: аргументы сохранены
-    'CreateShortcut "$SMPROGRAMS\\${APPNAME}\\${APPNAME}.lnk" "$INSTDIR\\${APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\\icon.ico" 0',
-    'CreateShortcut "$SMPROGRAMS\\${APPNAME}\\$(MsgUninstallLnk).lnk" "$INSTDIR\\Uninstall.exe" "" "$INSTDIR\\icon.ico" 0', // FH06: ярлык по языку MUI
-    'WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\\icon.ico"',
+    'Delete "$DESKTOP\\$' + '{APPNAME}.lnk"',
+    'CreateShortcut "$DESKTOP\\$' +
+      '{APPNAME}.lnk" "$INSTDIR\\$' +
+      '{APPNAME}.exe" "$PrevDesktopShortcutArgs" "$INSTDIR\\icon.ico" 0', // Ф31: аргументы сохранены
+    'CreateShortcut "$SMPROGRAMS\\$' +
+      '{APPNAME}\\$' +
+      '{APPNAME}.lnk" "$INSTDIR\\$' +
+      '{APPNAME}.exe" "$PrevStartShortcutArgs" "$INSTDIR\\icon.ico" 0',
+    'CreateShortcut "$SMPROGRAMS\\$' +
+      '{APPNAME}\\$(MsgUninstallLnk).lnk" "$INSTDIR\\Uninstall.exe" "" "$INSTDIR\\icon.ico" 0', // FH06: ярлык по языку MUI
+    'WriteRegStr HKLM "$' + '{UNINST_KEY}" "DisplayIcon" "$INSTDIR\\icon.ico"',
     'SHChangeNotify',
   ])
     assert.ok(installer.includes(needle), needle);

@@ -400,9 +400,16 @@ const stagingMatch = yml.match(
 if (/(?:^|[{,]\s*)['"]?stagingPercentag(?:e|\\u0065|\\x65)['"]?\s*:/im.test(yml) && !stagingMatch)
   fail('latest.yml: stagingPercentage не парсится'); // ПDH0246D16-TX03 класс форм ключа
 if (stagingMatch) {
-  const pct = Number(stagingMatch[1]);
+  // П24PG234: та же каноническая форма, что генератор и подпись:
+  // значение числом не судим — 5e1/0x32/+50/50.0/0o62/0b110010/050
+  // верификатор больше не зеленит, следующий шаг их отклонит.
+  const pct = /^(0|[1-9]\d*)$/.test(stagingMatch[1]) ? Number(stagingMatch[1]) : NaN;
   if (!Number.isInteger(pct) || pct < 0 || pct > 100)
-    fail('latest.yml: stagingPercentage=' + stagingMatch[1] + ' — нужно целое 0..100');
+    fail(
+      'latest.yml: stagingPercentage=' +
+        stagingMatch[1] +
+        ' — нужно каноническое целое 0..100 (П24PG234)',
+    );
   else ok('stagingPercentage=' + pct + ' (поэтапный rollout)');
 }
 // П23CP234 (QC 00:04): пара канала согласована поименно — версия и
@@ -411,18 +418,33 @@ if (stagingMatch) {
   const flagsPath = arg('--flags');
   if (flagsPath) {
     let flags = null;
+    let flagsText = '';
     try {
-      flags = JSON.parse(fs.readFileSync(flagsPath, 'utf8'));
+      flagsText = fs.readFileSync(flagsPath, 'utf8');
+      flags = JSON.parse(flagsText);
     } catch (e) {
       fail('flags.json не читается: ' + e.message);
     }
+    // П24PG234: пара флагов той же канонической формой: JSON-число
+    // 5e1/50.0 парсится в 50, но формой процента канала не является.
+    const pctToken = (flagsText.match(/"currentPct"\s*:\s*([^\s,}\]]+)/) || [])[1];
+    if (flags && (!pctToken || !/^(0|[1-9]\d*)$/.test(pctToken) || Number(pctToken) > 100))
+      fail(
+        'пара канала: flags currentPct=' +
+          pctToken +
+          ' — нужно каноническое целое 0..100 (П24PG234)',
+      );
     const roll = flags && flags.rollout;
     if (!roll || roll.version !== version)
       fail(
         'пара канала: flags rollout.version=' + (roll && roll.version) + ' != манифест ' + version,
       );
     else ok('пара канала: версия flags = манифест ' + version);
-    const pct = stagingMatch ? Number(stagingMatch[1]) : 100;
+    const pct = stagingMatch
+      ? /^(0|[1-9]\d*)$/.test(stagingMatch[1])
+        ? Number(stagingMatch[1])
+        : NaN // П24PG234: неканонический процент пару не зеленит
+      : 100;
     if (!roll || roll.currentPct !== pct)
       fail(
         'пара канала: flags currentPct=' +
@@ -704,8 +726,13 @@ if (betaYmlPath || betaSigPath) {
         fail('beta.yml: duplicate ключ stagingPercentage (' + betaStaging.length + ' раз)');
       else if (betaStaging.length === 1) {
         const pct = Number(betaStaging[0][1]);
-        if (!/^\d+$/.test(betaStaging[0][1]) || pct > 100)
-          fail('beta.yml: stagingPercentage=' + betaStaging[0][1] + ' — нужно целое 0..100');
+        // П24PG234: beta та же каноническая форма, что latest.
+        if (!/^(0|[1-9]\d*)$/.test(betaStaging[0][1]) || pct > 100)
+          fail(
+            'beta.yml: stagingPercentage=' +
+              betaStaging[0][1] +
+              ' — нужно каноническое целое 0..100 (П24PG234)',
+          );
         else ok('beta.yml stagingPercentage=' + pct + ' (поэтапный rollout)');
       } else if (/(?:^|[{,]\s*)['"]?stagingPercentag(?:e|\\u0065|\\x65)['"]?\s*:/im.test(betaYml))
         fail('beta.yml: stagingPercentage не парсится');

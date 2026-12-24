@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-y+GHy+r5u2lEGx+Od1/LZRmHYUaiRKi+whyLHIcNjl0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-N2ywLj9pafq2vHyxdXeDfnGCXvFA/DdwjpgOZUQRE3Q='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -1561,7 +1561,7 @@ body[data-scheme="light"] .card .val.num-down{color:#b91c1c}
 <script src="tank-filter229-core.js" defer></script><script src="tank-filter229.js" defer></script><script src="tank-lab229.js" defer></script><script src="desktop-wave103.js" defer></script><script src="lab-html230.js" defer></script><script src="coach229-core.js" defer></script><script src="coach229-ai-core.js" defer></script><script src="coach229.js" defer></script><script src="../analytics-core229.js" defer></script><script src="../analytics229.js" defer></script><script src="replay-history230.js" defer></script><script src="replay-analytics229-core.js" defer></script><script src="replay-analytics229-stream.js" defer></script><script src="replay-analytics229.js" defer></script> <!-- 2.2.9 ПФТ: фильтр танков/знаки/gun-marks --> <!-- ПТ: таблица техники — колонки/пилюли/честные тоталы -->
 <script src="pe228.js" defer></script> <!-- ПЭ: покрытие ТТХ Tankopedia -->
 <script src="pek228.js" defer></script> <!-- ПЭК: экономика аккаунта -->
-<script src="pd228.js" defer></script><script src="keyboard230-view.js" defer></script> <!-- фронт L: панель Ctrl+F --> <!-- ПД: подтверждения разрушительных действий + сброс виджета -->
+<script src="pd228-confirmations.js" defer></script><script src="pd228.js" defer></script><script src="keyboard230-view.js" defer></script> <!-- фронт L: панель Ctrl+F --> <!-- ПД: подтверждения разрушительных действий + сброс виджета -->
 <script src="p1-features-core.js" defer></script><script src="p1-features-core2.js" defer></script><script src="p1-features-core3.js" defer></script><script src="p1-features-core4.js" defer></script><script src="p1-features-core5.js" defer></script><script src="p1-features-core6.js" defer></script><script src="p1-features.js" defer></script>
 <!-- ПРЕНД-C10: game-features-core.js + game-features-core2.js + game-features.js в рендерер не грузятся — GameFeatures.* считает main через require (ядра тянет родитель), в окне вызовов нет -->
 <script src="speech.js" defer></script><script src="own-meta230.js" defer></script><script src="specs-diff230.js" defer></script><script src="stats230-view.js" defer></script> <!-- ПРОДУКТ A: карточка stats230 --> <!-- ADD-H4/ADD-H2-230 -->
@@ -4218,13 +4218,10 @@ function updateVolatileTimes(){
     if(du && S && S.duo) du.textContent = S.duo.updatedAt ? ' · Обновлено: ' + fmtDateTime(S.duo.updatedAt) : '';
     var sf = document.getElementById('setLastFetch');
     if(sf && S) sf.replaceChildren('Последнее обновление данных: ' + (S.lastFetchAt ? fmtDateTime(S.lastFetchAt) : '—'), document.createElement('br'), 'Данные сервера обновлены: ' + (S.career && S.career.updatedAt ? fmtDateTime(S.career.updatedAt) : '—') + ' (время последнего обновления статистики на сервере)'); // ПСТАТ230: DOM вместо innerHTML, вид тот же
-    // A3 (P2-4): lastFetchAt внутри уведомления о последней ошибке API —
-    // тоже волатильное время: обновляем его точечно, иначе при пропуске
-    // рендера оно стареет (на практике почти недостижимо — циклы ошибок
-    // меняют подпись, — но текст тот же, что в render()).
+    // П24AD234: точечного элемента времени последней ошибки API в
+    // рендере нет — мёртвая ветка обращения к нему убрана, класс
+    // стережёт tools/element-refs234.test.cjs.
     paintCountdown(); paintFreshnessBanner(); // пакет 6г + СВЕЖЕСТЬ230: дедлайн и баннер свежести — точечно, без полного рендера и сброса ввода
-    var ae = document.getElementById('apiErrFetchAt');
-    if(ae && S && S.lastFetchAt) ae.textContent = fmtTimeOfDay(S.lastFetchAt);
   } catch(e){ noteSwallowedError(e);}
 }
 function requestRender(sig){
@@ -6268,7 +6265,7 @@ function progressHtmlExe(){
   const sp = pr.game && pr.game.styleProfile ? pr.game.styleProfile : null;
   const marksHtml = (mt && (mt.available || mt.windowAvailable || (mt.window50 && mt.window50.battles > 0))) ? `<div class="p1-kv"><span>Мастер / I / II / III</span><b>${mt.available ? mt.counts.master + ' / ' + mt.counts.class1 + ' / ' + mt.counts.class2 + ' / ' + mt.counts.class3 : '—'}${mt.masterShare != null ? ' · Мастер у ' + pct(mt.masterShare) + ' известных танков' : ''}</b></div>${mt.showcase.slice(0,6).map(t=>`<div class="p1-kv"><span>🏆 ${esc(t.name || ('Танк ' + t.tankId))}</span><b>${fmt(t.battles)} ${plural(t.battles, 'бой', 'боя', 'боёв')}</b></div>`).join('')}${(mt.showcaseTotal != null ? mt.showcaseTotal : mt.counts.master) > 6 ? `<div class="p1-mut">Витрина Мастеров: показано 6 из ${mt.showcaseTotal != null ? mt.showcaseTotal : mt.counts.master}, и ещё ${(mt.showcaseTotal != null ? mt.showcaseTotal : mt.counts.master) - 6}</div>` : ''}${mt.nearMaster.length ? `<div class="p1-mut" style="margin-top:6px">I класс (кандидаты в Мастер): ${mt.nearMaster.map(t=>esc(t.name || ('Танк ' + t.tankId))).join(', ')}${(mt.nearMasterTotal != null ? mt.nearMasterTotal : mt.counts.class1) > mt.nearMaster.length ? ' и ещё ' + ((mt.nearMasterTotal != null ? mt.nearMasterTotal : mt.counts.class1) - mt.nearMaster.length) : ''}</div>` : ''}<div class="p1-kv"><span>Окно 50 боёв (журнал)</span><b>${fmt(mt.window50.battles)} ${plural(mt.window50.battles, 'бой', 'боя', 'боёв')} · ${mt.window50.winrate != null ? pct(mt.window50.winrate) : '—'} · ср. урон ${mt.window50.avgDamage != null ? fmt(mt.window50.avgDamage) : '—'}</b></div>${sp && sp.available ? `<div class="p1-mut" style="margin-top:6px">Стиль по своим боям: ${esc(sp.label || 'мало данных для ярлыка')} · n=${sp.n} · источник: ${esc(sp.source)}</div>` : ''}${(mt.unknownBattleMarks || mt.zeroBattleMarks || mt.unnamedMarks) ? `<div class="p1-mut" style="margin-top:6px">Знаков без известных боёв: ${mt.unknownBattleMarks || 0} · знаков при 0 боёв: ${mt.zeroBattleMarks || 0} · безымянных знаков с боями: ${mt.unnamedMarks || 0} — знаки без известных боёв учтены в счётчике знаков, но не в доле известных танков (доля — прочерк); безымянные с боями учтены в счётчике и доле, но не в витрине Мастеров (нет имени танка); при 0 боёв — только в этом отдельном счётчике противоречий, не в Мастер/I/II/III, не в витрине Мастеров и не в доле известных танков. /* П29TL29-TL07 подпись как модель */</div>` : ''} /* П29RJ29-RJ06 */<div class="p1-mut" style="margin-top:6px">${esc(mt.note)}</div>` : '<div class="hint">Трекер отметок появится после загрузки танков и знаков классности.</div>';
   const coachHtml = coach ? `<ol class="p1-list">${(coach.priorities || []).map(p=>`<li>${esc(typeof p === 'string' ? p : (p.title || ''))}</li>`).join('')}</ol><div class="p1-mut">Что качать: ${(()=>{ const g=(coach.grind||[]).find(x=>x.kind!=='problem'); return g ? esc(g.name || '') + (g.reason ? ' — ' + esc(g.reason) : '') : '— (проблемным танкам выше нужен перерыв, а не прокачка)'; })()}</div>` : `<div class="hint">План коуча появится после загрузки танков.</div>`;
-  const aiHtml = S.aiCoach ? `<div style="margin-top:8px;white-space:pre-wrap;font-size:14px;line-height:1.6">${esc(S.aiCoach.ai || S.aiCoach.text || '')}</div><div class="p1-mut">Источник: ${esc(S.aiCoach.provider || 'локальный')} · ${S.aiCoach.at ? fmtDateTime(S.aiCoach.at) : ''}</div>` : '';
+  const aiHtml = S.aiCoach && S.aiCoach.stale ? `<div class="hint" style="margin-top:8px">Прежний совет тренера устарел: аккаунт, карьера, язык или сессия изменились после него либо прошло больше суток — выше локальный план, нажмите кнопку для нового совета.</div>` : S.aiCoach ? `<div style="margin-top:8px;white-space:pre-wrap;font-size:14px;line-height:1.6">${esc(S.aiCoach.ai || S.aiCoach.text || '')}</div><div class="p1-mut">Источник: ${esc(S.aiCoach.provider || 'локальный')} · ${S.aiCoach.at ? fmtDateTime(S.aiCoach.at) : ''}</div>` : ''; // ПAG234 устаревший совет поименно, не текущий
   // FQ01/FQ08-230: свой/чужой клан по живому clan_id карьеры (смена клана
   // видна сразу), возраст данных и пометка устаревания старше 48 часов.
   // ПDH0954D15-YF12/YF02: свой/чужой — только по живой карьере парой clan_id+регион с каноном ID.
@@ -6333,10 +6330,16 @@ function progressHtmlExe(){
   const meta = pr.meta && pr.meta.available ? `<div class="p1-mut" style="margin-top:6px">${esc(pr.meta.summary || '')}</div>${(pr.meta.tiers || []).map(t=>`<div class="p1-kv"><span>${esc(t.tier || '')} ур.</span><b>${esc((t.top && t.top.length ? t.top.map(x=>x.name + ' (ДПМ ' + fmt(x.dpm) + ')') : (t.tanks || [])).join(', '))}</b></div>`).join('')}` : `<div class="hint">Мета-отчёт — по базовым ТТХ танков из файлов игры (без живых данных по танкам).</div>`;
   const playlist = (pr.playlist && pr.playlist.picks && pr.playlist.picks.length) ? `<ul class="p1-list">${pr.playlist.picks.slice(0, 5).map(t=>`<li>${esc(t.name || ('Танк ' + t.tankId))}${t.played ? ' ✓ (уже играли)' : ''} — ${esc(t.reason || '')}</li>`).join('')}</ul>` : `<div class="hint">Плейлист «что играть сегодня» — после загрузки танков.</div>`;
   const st = pr.game && pr.game.streaks ? pr.game.streaks : null;
-  // QC1224: вид серии (win/notWin/unknown) и подпись окна — из модуля серий:
-  // ничьи не называются поражениями, неизвестная серия не печатается нулём,
-  // окно подписано фактическим числом боёв, а не жёсткими десятью.
-  const tilt = (st && st.available && st.current) ? `<div class="p1-kv"><span>Текущая серия</span><b>${st.current.kind === 'win' ? 'Победы: ' + st.current.length + ' ' + plural(st.current.length, 'раз', 'раза', 'раз') + ' подряд' : st.current.kind === 'notWin' ? 'Без побед: ' + st.current.length + ' ' + plural(st.current.length, 'раз', 'раза', 'раз') + ' подряд' : 'неизвестна'}</b></div>${st.tilt && st.tilt.advice ? `<div class="p1-mut">${esc(st.tilt.advice)}</div>` : ''}<div class="p1-mut">${esc(st.last10 && st.last10.label ? st.last10.label.replace(/,\s*$/, '').replace(/^./, (c) => c.toUpperCase()) : 'Последние бои')}: винрейт ${st.last10 && st.last10.winrate != null ? pct(st.last10.winrate) : '—'} · ср. урон ${st.last10 && st.last10.avgDamage != null ? fmt(st.last10.avgDamage) : '—'}</div>` : '';
+  // QC1224+AH234: вид серии (win/loss/draw/notWin/unknown) — из модуля
+  // серий: ничьи не поражения, длина только целое >=1 (иначе «неизвестна»,
+  // не «0 подряд»), окно подписано фактическим battles, а не строкой
+  // label и не жёсткими десятью; невозможные цифры окна — «—».
+  const stLenAH = st && st.current && Number.isSafeInteger(st.current.length) && st.current.length >= 1 ? st.current.length : null;
+  const stKindAH = stLenAH == null ? null : ({ win: 'Победы', loss: 'Поражения', draw: 'Ничьи', notWin: 'Без побед' })[st.current.kind] || null;
+  const stWinAH = st && st.last10 && Number.isSafeInteger(st.last10.battles) && st.last10.battles >= 1 ? st.last10.battles : null;
+  const stWrAH = stWinAH != null && typeof st.last10.winrate === 'number' && Number.isFinite(st.last10.winrate) && st.last10.winrate >= 0 && st.last10.winrate <= 100 && (st.last10.wins == null || (Number.isSafeInteger(st.last10.wins) && st.last10.wins >= 0 && st.last10.wins <= stWinAH)) ? pct(st.last10.winrate) : '—';
+  const stDmgAH = stWinAH != null && typeof st.last10.avgDamage === 'number' && Number.isFinite(st.last10.avgDamage) && st.last10.avgDamage >= 0 && st.last10.avgDamage <= 20000 ? fmt(st.last10.avgDamage) : '—';
+  const tilt = (st && st.available && st.current) ? `<div class="p1-kv"><span>Текущая серия</span><b>${stKindAH ? stKindAH + ': ' + stLenAH + ' ' + plural(stLenAH, 'раз', 'раза', 'раз') + ' подряд' : 'неизвестна'}</b></div>${st.tilt && typeof st.tilt.advice === 'string' && st.tilt.advice ? `<div class="p1-mut">${esc(st.tilt.advice)}</div>` : ''}<div class="p1-mut">${stWinAH != null ? (stWinAH === 1 ? 'Последний ' : 'Последние ') + stWinAH + ' ' + plural(stWinAH, 'бой', 'боя', 'боёв') : 'Последние бои'}: винрейт ${stWrAH} · ср. урон ${stDmgAH}</div>` : '';
   const cons = (pr.consistency && pr.consistency.available) ? `<div class="p1-kv"><span>Стабильность (винрейт по дням, взвешенно по боям)</span><b>${pr.consistency.meanWinrate != null ? pct(pr.consistency.meanWinrate) : '—'} · σ ${fmtDec230(pr.consistency.stdDev, 1)}</b></div><div class="p1-mut">${esc(pr.consistency.verdict || '')}</div><div class="p1-mut">${esc(pr.consistency.note || '')}</div>` : ((pr.consistency && pr.consistency.note) ? `<div class="hint">${esc(pr.consistency.note)}</div>` : '');
   const pvc = (pr.periodVsCareer && pr.periodVsCareer.rows && pr.periodVsCareer.rows.length) ? `${pr.periodVsCareer.rows.map(r=>`<div class="p1-kv"><span>Период (${esc(pr.periodVsCareer.periodLabel || 'выбранный срок')}) vs карьера (${esc(r.label || '')})</span><b>${String(r.label || '').startsWith('Бои') ? (r.period != null ? fmt(r.period) + ' за период' : '—') : (r.delta != null ? (deltaPillHtml(r.delta, r.suffix === '%' ? 'pct' : 'int', 'Период против карьеры') || '—') : '—')}</b></div>`).join('')}` : ((pr.periodVsCareer && pr.periodVsCareer.note) ? `<div class="hint">${esc(pr.periodVsCareer.note)}</div>` : '');
   const wn8Tanks = (wn && wn.perTank && wn.perTank.length) ? wn.perTank.slice(0, 8).map(t=>`<div class="p1-kv"><span>${esc(t.name || ('Танк ' + t.tankId))} · ${fmt(t.battles)} ${plural(t.battles, 'бой', 'боя', 'боёв')}</span><b>${t.wn8 != null ? fmt(t.wn8) : '—'}</b></div>`).join('') : '';
@@ -7464,7 +7467,7 @@ function bindSettingsModal(){
       case 'btnWhatsNew': { setOpen=false; wnOpen=true; wnOpenGen++; load(); break; } // П29RI29-RI01 «Что нового» настроек жива и с экрана входа (делегирование, не только bindFull)
       case 'btnCheckKey': {
         const m = document.getElementById('keyCheckMsg');
-        const keyField = document.getElementById('inKeySet')||document.getElementById('inKey');
+        const keyField = document.getElementById('inKeySet'); // П24AD234: старого поля inKey в приложении нет, запасная ветка была мертва
         const v = (keyField||{}).value||'';
         const keySeq = window.__blitzKeySeq230 = (window.__blitzKeySeq230||0)+1; // DH0844-CK04
         if(m) m.textContent='Проверяю ключ…';
@@ -7479,12 +7482,12 @@ function bindSettingsModal(){
         if(window.__blitzKeySeq230 !== keySeq) break; // ПDH0304D16-UD03
         if(keyField && keyField.isConnected && keyField.value !== v){ if(m) m.textContent='Поле ключа изменено во время проверки — проверьте заново.'; break; }
         // П27HG-YG01: успех не стирается пустым markFieldError.
-        if(r.ok) markFieldOk(document.getElementById('inKeySet') ? 'inKeySet' : 'inKey', 'keyCheckMsg', r.message);
-        else markFieldError(document.getElementById('inKeySet') ? 'inKeySet' : 'inKey', 'keyCheckMsg', r.message || 'Ключ не прошёл проверку.');
+        if(r.ok) markFieldOk('inKeySet', 'keyCheckMsg', r.message);
+        else markFieldError('inKeySet', 'keyCheckMsg', r.message || 'Ключ не прошёл проверку.');
         break;
       }
       case 'btnSaveKey': {
-        const keyField = document.getElementById('inKeySet')||document.getElementById('inKey');
+        const keyField = document.getElementById('inKeySet'); // П24AD234: старого поля inKey в приложении нет, запасная ветка была мертва
         const v = (keyField||{}).value||'';
         const keySeq = window.__blitzKeySeq230 = (window.__blitzKeySeq230||0)+1; // DH0844-CK04: страж гонки
         const keyStale = () => window.__blitzKeySeq230 !== keySeq || (keyField && keyField.isConnected && keyField.value !== v);
@@ -9168,7 +9171,8 @@ function vehPillHtml(col, row, ses){
   const d = Pt228.columnDelta(col, row, ses);
   if (!d || typeof d.v !== 'number' || !Number.isFinite(d.v)) return '';
   if (d.kind === 'pct' && Math.abs(d.v) > 100) return '';
-  const r = (d.kind === 'pct' || d.kind === 'dec2') ? Math.sign(d.v) * Math.round(Math.abs(d.v) * 100) / 100 : Math.sign(d.v) * Math.round(Math.abs(d.v));
+  let r = (d.kind === 'pct' || d.kind === 'dec2') ? Math.sign(d.v) * Number((()=>{ const s=String(Math.abs(d.v)); const m=/^(\d+)(?:\.(\d+))?$/.exec(s); if(!m) return Math.abs(d.v).toFixed(2); const frac=(m[2]||'')+'000'; let cents=+m[1]*100+ +frac.slice(0,2); if(frac[2]>='5') cents+=1; return Math.floor(cents/100)+'.'+String(cents%100).padStart(2,'0'); })()) : Math.sign(d.v) * Math.round(Math.abs(d.v)); // DH0724D17-ZVP01 десятичный half-up табличной пилюли, как главная ZC01: 1,005 -> +1,01%, не двоичные +1,00%
+  if (d.kind === 'pct' && Math.abs(r) >= 100 && Math.abs(d.v) < 100) r = Math.sign(d.v) * 99.99; // DH0724D17-ZVP01 кап процента табличной пилюли, как главная GU03: 99,999 — не «+100,00%»
   const smallZEN = !r && d.v !== 0; /* DH1506D16-ZEN06 малая дельта колонки видима со знаком и % */
   if (!r && !smallZEN) return '';
   const up = smallZEN ? d.v > 0 : r > 0;
@@ -10363,10 +10367,11 @@ function streaksHtml(){
   const hist = (typeof S !== 'undefined' && S && S.battleHistory) ? S.battleHistory : [];
   const singles = hist.filter(h => h && h.battles === 1 && (h.wins === 1 || h.wins === 0));
   if (singles.length < 2) return `<div class="hint" style="margin-top:6px">Пока мало данных — серии считаются по записанным боям (по одному). Сыграйте ещё бои, и здесь появятся текущая и лучшая серии.</div>`;
-  // QC1224: wins=0 — поражение, ничья или исход не записан; поражениями
-  // называются только доказанные (losses=1), ничьи — ничьими, остальное —
-  // честно «без побед», как вид notWin модуля серий.
-  const kindOf = (h) => h.wins === 1 ? 'win' : h.losses === 1 ? 'loss' : (h.draws === 1 || h.draw === 1) ? 'draw' : 'notWin';
+  // QC1224+AH234: wins=0 — поражение, ничья или исход не записан;
+  // поражениями называются только доказанные (losses=1), ничьи —
+  // ничьими, остальное и противоречивые счётчики (wins=1+losses=1,
+  // losses=1+draws=1, счётчик вне 0/1) — честно «без побед».
+  const kindOf = (h) => { const badAH = [h.losses, h.draws, h.draw].some((v) => v != null && v !== 0 && v !== 1); const lossAH = h.losses === 1; const drawAH = h.draws === 1 || h.draw === 1; if (badAH || (lossAH && drawAH)) return 'notWin'; return h.wins === 1 ? (lossAH || drawAH ? 'notWin' : 'win') : lossAH ? 'loss' : drawAH ? 'draw' : 'notWin'; };
   const seq = singles.map(kindOf);
   const curWin = seq[seq.length - 1] === 'win';
   let cur = 0;
@@ -10382,7 +10387,7 @@ function streaksHtml(){
     : curKinds.size === 1 && curKinds.has('loss') ? '✗ ' + cur + ' ' + plural(cur, 'поражение', 'поражения', 'поражений') + ' подряд'
     : curKinds.size === 1 && curKinds.has('draw') ? cur + ' ' + plural(cur, 'ничья', 'ничьи', 'ничьих') + ' подряд'
     : '✗ ' + cur + ' ' + plural(cur, 'бой', 'боя', 'боёв') + ' без побед подряд';
-  return `<div style="margin-top:6px;font-size:14px;line-height:1.7">Текущая серия: <b>${curLabel}</b><br>Лучшая серия побед: <b>${bestW}</b> · Худшая серия без побед: <b>${bestNW}</b></div><div class="hint">Считаются только бои, записанные по одному (вручную или автоопределённые как один бой); агрегаты «N боёв» порядок не сохраняют.</div>`;
+  return `<div style="margin-top:6px;font-size:14px;line-height:1.7">Текущая серия: <b>${curLabel}</b><br>Лучшая серия побед: <b>${bestW > 0 ? bestW : '—'}</b> · Худшая серия без побед: <b>${bestNW > 0 ? bestNW : '—'}</b></div><div class="hint">Считаются только бои, записанные по одному (вручную или автоопределённые как один бой); агрегаты «N боёв» порядок не сохраняют.</div>`;
 }
 const escHtml = (x)=>String(x==null?'':x).replace(/(?:[\u00ad\u061c\u061d\u115f\u1160\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\u034f|\u17b4|\u17b5|[\u180b-\u180d]|[\ufe00-\ufe0f]|\u{e0001}|[\u{e0020}-\u{e007f}]|[\u{e0100}-\u{e01ef}])/gu /* DH1529D16-ZER01 невидимки как cleanNicknameDisplay */,'').replace(/[\p{Cc}\u007f-\u009f]/gu,(c)=>(c==='\t'||c==='\n'||c==='\r'?c:'')).replace(/[&<>"'`]/g,(c)=>'&'+({'&':'amp','<':'lt','>':'gt','"':'quot',"'":'#39','`':'#96'})[c]+String.fromCharCode(59)); // ПDH2354D15-RZ01 control+backtick
 // 2.2.8 (П1, №17): словарь приходит из main (section-a.js), RU — дефолт

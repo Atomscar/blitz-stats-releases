@@ -273,7 +273,7 @@ function sessionTanksVsCareer(sessionRows, careerRows) {
       // winrate/avgDamage строки с 0 боёв дельт не фабрикуют.
       const sessionBattles = count(r.battles);
       const hasSession = sessionBattles != null && sessionBattles > 0;
-      const delta = (a, b) => (a != null && b != null ? Math.sign(a - b) * Math.round(Math.abs(a - b) * 100) / 100 : null); /* ПDH1246D16-ZCV03 дельта симметрично от нуля */
+      const delta = (a, b) => (a != null && b != null ? ((d) => { const s = String(Math.abs(d)); const m = /^(\d+)(?:\.(\d+))?$/.exec(s); if (!m) return Math.sign(d) * Math.round(Math.abs(d) * 100) / 100; const frac = (m[2] || '') + '000'; let cents = +m[1] * 100 + +frac.slice(0, 2); if (frac[2] >= '5') cents += 1; return cents === 0 ? 0 : Math.sign(d) * cents / 100; })(a - b) /* DH0724D17-ZVP02 десятичный half-up дельты, как пилюля ZVP01: 1,005 -> 1,01 */ : null); /* ПDH1246D16-ZCV03 дельта симметрично от нуля */
       // П25CK-PK02: дельта винрейта 99,999 — не ровно 100 (FP04/GU03); 100 только при 100 против 0.
       const pctDelta = (a, b) => {
         const v = delta(a, b);

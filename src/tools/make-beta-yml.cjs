@@ -79,6 +79,19 @@ function makeBetaYml(latestText, betaVersion, nowIso, betaMeta) {
       return true;
     })
     .join('\n');
+  // П24PG234: процент источника той же канонической формой, что
+  // генератор/подпись/верификатор: неканонический (050, 5e1, 0x32,
+  // +50, 50.0, 0o62, 0b110010) бета-генератор не вырезает молча.
+  for (const m of text.matchAll(
+    /^(?:(?:!!?[^\s]+|&[^\s]+)\s+){0,2}['"]?stagingPercentage['"]?\s*:\s*(\S+)(?:\s+#.*)?\s*$/gm,
+  )) {
+    if (!/^(0|[1-9]\d*)$/.test(m[1]) || Number(m[1]) > 100)
+      throw new Error(
+        'в latest.yml stagingPercentage=' +
+          m[1] +
+          ' — нужно каноническое целое 0..100 (П24PG234), beta не собирается',
+      );
+  }
   // П23RN234: бета наследует заметки источника; источник без
   // releaseNotes бета-канал заметок не получит — падение, не пустота.
   if (!/^releaseNotes:\s*"(?:[^"\\]|\\.)+"\s*$/m.test(text))

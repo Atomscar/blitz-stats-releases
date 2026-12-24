@@ -216,7 +216,8 @@ test('CU04-CU09: lazy/onerror/шрифт/логотип/флаг поименн�
   assert.ok(cell.includes('const lazy =') && cell.includes('loading="lazy"'));
   assert.ok(
     web.includes(
-      '<img draggable="false" src="${t.img}" alt="" loading="lazy" decoding="async" data-img-err="hide">',
+      '<img draggable="false" src="$' +
+        '{t.img}" alt="" loading="lazy" decoding="async" data-img-err="hide">',
     ),
   ); // Ф31: fallback превью темы делегирован
   assert.ok(read(path.join(WEB, 'assets/fonts.css')).includes("'JetBrains Mono Fallback'"));

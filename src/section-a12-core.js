@@ -424,35 +424,34 @@ function streaksTilt(battles) {
       seenBattle.add(k);
       return true;
     });
-  let kind = null;
-  let n = 0;
+  // AH234: 'L' только доказанное поражение, 'D' ничья, 'N' без победы/неизвестно, противоречие счётчиков рвёт серию.
+  const streakKindAH = (b) => {
+    const lossCnt = b.losses === 1, drawCnt = b.draws === 1 || b.draw === 1;
+    if ((lossCnt && drawCnt) || [b.losses, b.draws, b.draw].some((v) => v != null && v !== 0 && v !== 1)) return null;
+    const res = typeof b.result === 'string' ? b.result.trim().toLowerCase() : null, w = battleWin(b);
+    if (drawCnt || ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(res)) return w === true || lossCnt ? null : 'D';
+    if (w === true) return lossCnt ? null : 'W';
+    return w === false ? (lossCnt || b.win === false || ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(res) ? 'L' : 'N') : null;
+  };
+  let kind = null, n = 0;
   for (let i = list.length - 1; i >= 0; i -= 1) {
-    const w = battleWin(list[i]);
-    if (w == null) break;
-    const k = w ? 'W' : 'L';
+    const k = streakKindAH(list[i]);
+    if (k == null) break;
     if (kind == null) kind = k;
     if (k !== kind) break;
     n += 1;
   }
-  let bestWin = 0;
-  let bestLoss = 0;
-  let run = 0;
-  let runKind = null;
+  let bestWin = 0, bestLoss = 0, run = 0, runKind = null;
   for (const b of list) {
-    const w = battleWin(b);
-    if (w == null) {
-      run = 0;
-      runKind = null;
-      continue;
-    }
-    const k = w ? 'W' : 'L';
+    const k = streakKindAH(b);
+    if (k == null) { run = 0; runKind = null; continue; }
     run = k === runKind ? run + 1 : 1;
     runKind = k;
     if (k === 'W') bestWin = Math.max(bestWin, run);
-    else bestLoss = Math.max(bestLoss, run);
+    else if (k === 'L') bestLoss = Math.max(bestLoss, run); // AH234: ничьи/без побед — не поражения
   }
-  const tilt = kind === 'L' && n >= 3;
-  return { kind, n, bestWin, bestLoss, tilt, tiltText: tilt ? 'Серия поражений: ' + n + ' подряд. Пауза может помочь.' : null, };
+  const tilt = (kind === 'L' || kind === 'N') && n >= 3;
+  return { kind, n, bestWin, bestLoss, tilt, tiltText: tilt ? (kind === 'L' ? 'Серия поражений: ' : 'Серия без побед: ') + n + ' подряд. Пауза может помочь.' : null, };
 }
 
 // ---------- п.142: автосброс сессии и архив ----------

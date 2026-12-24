@@ -308,9 +308,12 @@ test('installer.nsi: Uninstall удаляет Run и StartupApproved для вс
     );
     for (const key of ['CurrentVersion\\Run', 'CurrentVersion\\Explorer\\StartupApproved\\Run']) {
       const needle =
-        'DeleteRegValue ${ROOTKEY} "${PREFIX}Software\\Microsoft\\Windows\\' +
+        'DeleteRegValue $' +
+        '{ROOTKEY} "$' +
+        '{PREFIX}Software\\Microsoft\\Windows\\' +
         key +
-        '" "${VALUENAME}"';
+        '" "$' +
+        '{VALUENAME}"';
       assert.ok(valueMacro.includes(needle), 'нет в UnDeleteRunValueOurs: ' + needle);
     }
     const oursMacro = nsi.slice(
@@ -318,10 +321,10 @@ test('installer.nsi: Uninstall удаляет Run и StartupApproved для вс
       nsi.indexOf('!macro UnCheckProtocolOurs'),
     );
     for (const name of A.RUN_VALUE_NAMES) {
-      const nsiName = name.replace('Blitz Stats', '${APPNAME}');
+      const nsiName = name.replace('Blitz Stats', '$' + '{APPNAME}');
       assert.ok(
         oursMacro.includes(
-          '!insertmacro UnDeleteRunValueOurs ${ROOTKEY} "${PREFIX}" "' + nsiName + '"',
+          '!insertmacro UnDeleteRunValueOurs $' + '{ROOTKEY} "$' + '{PREFIX}" "' + nsiName + '"',
         ),
         'имя не в UnDeleteRunOurs: ' + nsiName,
       );
@@ -334,7 +337,7 @@ test('installer.nsi: Uninstall удаляет Run и StartupApproved для вс
     );
   } else {
     for (const name of A.RUN_VALUE_NAMES) {
-      const nsiName = name.replace('Blitz Stats', '${APPNAME}');
+      const nsiName = name.replace('Blitz Stats', '$' + '{APPNAME}');
       for (const key of ['CurrentVersion\\Run', 'CurrentVersion\\Explorer\\StartupApproved\\Run']) {
         const needle =
           'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\' + key + '" "' + nsiName + '"';
@@ -351,7 +354,7 @@ test('installer.nsi: Uninstall удаляет Run и StartupApproved для вс
 test('portable.nsi: пробрасывает --portable-exe=$EXEPATH и командную строку', () => {
   const nsi = readRepo('portable.nsi');
   assert.ok(nsi.includes('--portable-exe="$EXEPATH"'), 'реальный путь portable exe');
-  assert.ok(nsi.includes('${GetParameters}'), 'форвард --hidden из автозапуска');
+  assert.ok(nsi.includes('$' + '{GetParameters}'), 'форвард --hidden из автозапуска');
 });
 
 test('main.js: нет слепого re-assert, есть reconcile и честное состояние в UI', () => {

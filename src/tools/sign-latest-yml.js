@@ -265,8 +265,10 @@ const data = fs.readFileSync(latestYmlPath);
                             : stagingPresent && staging === undefined
                               ? 'stagingPercentage в неподдерживаемой форме'
                               : staging !== undefined &&
-                                  (!/^\d+$/.test(staging) || Number(staging) > 100)
-                                ? 'stagingPercentage вне 0..100'
+                                  // П24PG234: каноническая форма процента, как генератор:
+                                  // без ведущего нуля (050), экспоненты и прочих YAML-форм.
+                                  (!/^(0|[1-9]\d*)$/.test(staging) || Number(staging) > 100)
+                                ? 'stagingPercentage не каноническое целое 0..100 (П24PG234)'
                                 : !/^releaseNotes:\s*"(?:[^"\\]|\\.)+"\s*$/m.test(text) ||
                                     !JSON.parse(
                                       (text.match(/^releaseNotes:\s*("(?:[^"\\]|\\.)*")\s*$/m) ||

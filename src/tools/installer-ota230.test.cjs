@@ -57,7 +57,7 @@ test('ПDIFFA4/A5/A6/A9/A10 + MAXC6 NSIS', () => {
   ); // П25CH-OY02+П23SC232 per-user при замене all-users или явном отказе
   assert.match(installer, /GetOptions\} \$R0 "\/D=" \$R1/);
   assert.match(installer, /\$CmdInstDirExplicit == 1[\s\S]*StrCpy \$INSTDIR \$CmdInstDir/);
-  const ghost = installer.indexOf('DeleteRegKey HKCU "${UNINST_KEY}"');
+  const ghost = installer.indexOf('DeleteRegKey HKCU "$' + '{UNINST_KEY}"');
   const downgrade = installer.indexOf('ReadRegStr $9 HKCU');
   assert.ok(ghost > 0 && ghost < downgrade, 'ghost cleanup до downgrade');
   assert.match(installer, /Function \.onVerifyInstDir[\s\S]*DetailPrint/);

@@ -45,7 +45,10 @@ test('№54: кнопки онбординга с id, превью-пример 
   // Ф31: id кнопок генерируются из obPref + шаблон id="${bid}"; wObSkip — литерал.
   for (const id of ['wObMain', 'wObSession', 'wObMini', 'wObSkip'])
     assert.ok(html.includes(id), id);
-  assert.ok(html.includes('id="${bid}" data-obview="${id}"'), 'шаблон кнопки онбординга с id');
+  assert.ok(
+    html.includes('id="$' + '{bid}" data-obview="$' + '{id}"'),
+    'шаблон кнопки онбординга с id',
+  );
   assert.ok(html.includes('data-obview="skip"'), 'обработчик по data-obview сохранён');
   assert.ok(html.includes('пример цифр'), 'превью настроек помечено «пример цифр»');
   assert.ok(html.includes('демо-цифры'), 'PNG-превью fallback помечен демо-цифрами');

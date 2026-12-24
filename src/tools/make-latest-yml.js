@@ -137,7 +137,9 @@ if (!fs.existsSync(installer)) {
 let stagingPercentage = null;
 const stagingArg = arg('--staging-percentage');
 if (stagingArg != null) {
-  // HE27-230: только десятичное целое; '5e1' не молчаливые 50.
+  // HE27-230 + П24PG234: каноническая форма процента канала одна во всех
+  // инструментах: только десятичное целое без ведущего нуля; '5e1' и
+  // '050' не молчаливые 50.
   stagingPercentage = /^(0|[1-9]\d*)$/.test(stagingArg) ? Number(stagingArg) : NaN;
   if (!Number.isInteger(stagingPercentage) || stagingPercentage < 0 || stagingPercentage > 100) {
     console.error('ERROR: --staging-percentage must be an integer 0..100, got: ' + stagingArg);
@@ -298,7 +300,9 @@ try {
   const out = execFileSync(
     appBuilderPath,
     ['blockmap', '--input', installer, '--output', blockmapTmp],
-    { encoding: 'utf8' },
+    // ПAE234 (QC 07:14): внешний app-builder ограничен таймаутом —
+    // зависший blockmap не вешает публикацию канала без срока.
+    { encoding: 'utf8', timeout: 600000 },
   );
   const info = JSON.parse(out);
   console.log(

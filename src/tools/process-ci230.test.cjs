@@ -5,7 +5,7 @@ const test = require('./neighbour-test230.cjs'); // фаза32 H: соседне
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawnNodeSync } = require('./spawn-checked230.cjs'); // пакет AF: проверяемый запуск
 const CI = require('./process-ci230.cjs');
 const G = require('./process-gates230.cjs');
 const { MIN_TESTS } = require('./test-count-floor230.cjs');
@@ -45,14 +45,10 @@ test('change-size numstat: строки/файлы/бинарные считаю
 
 test('CLI --change-size: high exit 1, --warn-only exit 0, малый exit 0', () => {
   const run = (input, args) =>
-    spawnSync(
-      process.execPath,
-      [path.join(__dirname, 'process-gates230.cjs'), '--change-size', ...args],
-      {
-        input,
-        encoding: 'utf8',
-      },
-    );
+    spawnNodeSync([path.join(__dirname, 'process-gates230.cjs'), '--change-size', ...args], {
+      input,
+      encoding: 'utf8',
+    });
   assert.equal(run('900\t300\tsrc-build/main.js\n', []).status, 1);
   assert.equal(run('900\t300\tsrc-build/main.js\n', ['--warn-only']).status, 0);
   assert.equal(run('1\t1\ta.js\n', []).status, 0);
@@ -62,22 +58,18 @@ test('CLI --test-health: TAP сводка гейтит, нет файла SKIP e
   const tap = path.join(__dirname, '.tmp-test-health.tap');
   fs.writeFileSync(tap, '# tests ' + MIN_TESTS + '\n# pass ' + MIN_TESTS + '\n# fail 0\n');
   try {
-    const ok = spawnSync(
-      process.execPath,
-      [path.join(__dirname, 'process-gates230.cjs'), '--test-health', tap],
-      { encoding: 'utf8' },
-    );
+    const ok = spawnNodeSync([path.join(__dirname, 'process-gates230.cjs'), '--test-health', tap], {
+      encoding: 'utf8',
+    });
     assert.equal(ok.status, 0, ok.stderr);
     fs.writeFileSync(tap, '# tests ' + MIN_TESTS + '\n# pass ' + (MIN_TESTS - 1) + '\n# fail 1\n');
-    const bad = spawnSync(
-      process.execPath,
+    const bad = spawnNodeSync(
       [path.join(__dirname, 'process-gates230.cjs'), '--test-health', tap],
       { encoding: 'utf8' },
     );
     assert.equal(bad.status, 1);
     fs.writeFileSync(tap, '# tests 10\n# pass 10\n# fail 0\n');
-    const below = spawnSync(
-      process.execPath,
+    const below = spawnNodeSync(
       [path.join(__dirname, 'process-gates230.cjs'), '--test-health', tap],
       { encoding: 'utf8' },
     );
@@ -86,8 +78,7 @@ test('CLI --test-health: TAP сводка гейтит, нет файла SKIP e
   } finally {
     fs.rmSync(tap, { force: true });
   }
-  const skip = spawnSync(
-    process.execPath,
+  const skip = spawnNodeSync(
     [path.join(__dirname, 'process-gates230.cjs'), '--test-health', '/nonexistent.tap'],
     { encoding: 'utf8' },
   );

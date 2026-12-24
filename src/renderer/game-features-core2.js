@@ -132,7 +132,8 @@
       if (seenOnce(seenBattle, key)) return;
       var conflict = (losses != null && w + losses + (draws || 0) > b) || (draws != null && w + (losses || 0) + draws > b);
       var mixed = conflict || (w > 0 && w < b);
-      entries.push({ t: t, battles: b, wins: w, damage: e.damage, single: b === 1, mixed: mixed, win: !mixed && w === b });
+      var kind = mixed ? 'notWin' : w === b ? 'win' : losses === b && !draws ? 'loss' : draws === b && !losses ? 'draw' : 'notWin'; // AH234
+      entries.push({ t: t, battles: b, wins: w, damage: e.damage, single: b === 1, mixed: mixed, win: kind === 'win', kind });
     });
     entries.sort((a, b) => a.t - b.t);
     var singles = entries.filter((e) => e.single);
@@ -142,7 +143,7 @@
       aggregatesUsed: entries.length - singles.length,
       current: null,
       longestWin: 0,
-      longestLoss: 0,
+      longestLoss: 0, longestNotWin: 0,
       last10: null,
       tilt: { level: 'none', reasons: [] },
       note: '',
@@ -152,37 +153,19 @@
         'Нет одиночных боёв в журнале — стрик не считается (смешанные агрегаты «k боёв» серию дать не могут: порядок боёв внутри неизвестен).';
       return out;
     }
-    var cur = null,
-      run = 0,
-      lw = 0,
-      ll = 0,
-      curKnown = false;
+    var cur = null, run = 0, lw = 0, ll = 0, lnw = 0, lossRun = 0, kinds = new Set(), curKnown = false;
     entries.forEach((e) => {
-      if (e.mixed) {
-        cur = null;
-        run = 0;
-        curKnown = false;
-        return;
-      }
+      if (e.mixed) { cur = null; run = 0; lossRun = 0; kinds = new Set(); curKnown = false; return; }
       var w = e.win;
-      if (curKnown && cur === w) run += e.battles;
-      else {
-        run = e.battles;
-        cur = w;
-        curKnown = true;
-      }
-      if (w) lw = mMax(lw, run);
-      else ll = mMax(ll, run);
+      if (curKnown && cur === w) { run += e.battles; kinds.add(e.kind); }
+      else { run = e.battles; cur = w; kinds = new Set([e.kind]); curKnown = true; }
+      lossRun = e.kind === 'loss' ? lossRun + e.battles : 0; ll = mMax(ll, lossRun);
+      if (w) lw = mMax(lw, run); else lnw = mMax(lnw, run);
     });
-    // ПРЕНД-C7: wins=0 в журнале — поражение ИЛИ ничья, данные их не
-    // различают. win=true только для серии побед; для серии без побед
-    // win=null + kind='notWin', а не выдуманное «поражение».
-    out.current = curKnown ? { win: cur ? true : null, kind: cur ? 'win' : 'notWin', length: run } : { win: null, kind: 'unknown', length: 0 };
-    out.longestWin = lw;
-    out.longestLoss = ll;
-    // Окно последних 10 боёв включает агрегаты целиком: запись на
-    // границе окна не режется (победы внутри неё по частям неизвестны),
-    // поэтому боёв в окне может быть больше 10 — подпись называет факт.
+    // ПРЕНД-C7+AH234
+    out.current = curKnown ? { win: cur ? true : null, kind: cur ? 'win' : kinds.size === 1 ? [...kinds][0] : 'notWin', length: run } : { win: null, kind: 'unknown', length: 0 };
+    out.longestWin = lw; out.longestLoss = ll; out.longestNotWin = lnw;
+    // Окно включает агрегаты целиком: боёв может быть >10, подпись — факт.
     var last10 = [];
     var last10Battles = 0;
     for (var li = entries.length - 1; li >= 0 && last10Battles < 10; li--) {
@@ -212,9 +195,10 @@
     // окна без падения урона.
     var severeReasons = [];
     var watchReasons = [];
+    var labAH = out.current.kind === 'loss' ? 'Серия поражений' : out.current.kind === 'draw' ? 'Серия ничьих' : 'Серия без побед';
     if (curKnown && !cur && run >= TILT.lossStreakSevere)
       severeReasons.push(
-        'Серия без побед: ' + run + ' подряд (порог ' + TILT.lossStreakSevere + ').',
+        labAH + ': ' + run + ' подряд (порог ' + TILT.lossStreakSevere + ').',
       );
     var l10 = out.last10;
     if (
@@ -243,7 +227,7 @@
       );
     if (curKnown && !cur && run === TILT.lossStreakWatch && !severeReasons.length)
       watchReasons.push(
-        'Серия без побед: 3 подряд — ранний сигнал, сделай паузу после следующего боя без победы.',
+        labAH + ': 3 подряд — ранний сигнал, сделай паузу после следующего боя без победы.',
       );
     var reasons = severeReasons.concat(watchReasons);
     out.tilt.level = severeReasons.length ? 'severe' : watchReasons.length ? 'watch' : 'none';

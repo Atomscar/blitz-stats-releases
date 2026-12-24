@@ -24,7 +24,7 @@ test('ПСТАТ230: счётчик на фикстуре — каждая фо�
     "el.innerHTML = '';",
     'el.innerHTML = escHtml(nick);',
     'el.innerHTML = nick;',
-    'el.innerHTML += `<b>${escHtml(nick)}</b>`;',
+    'el.innerHTML += `<b>$' + '{escHtml(nick)}</b>`;',
     'try { a(); } catch (e) { noteSwallowedError(e); }',
   ].join('\n');
   const c = Scan.countText(fixture);
@@ -60,7 +60,7 @@ test('ПСТАТ230 группа E: комментарии не вызовы, л
       'const v = Number(x); // хвостовой комментарий код не прячет',
       'el.innerHTML = \'<div class="hint">Ищу…</div>\';',
       "el.innerHTML = '<div>' + nick + '</div>';",
-      'el.innerHTML = `<b>${nick}</b>`;',
+      'el.innerHTML = `<b>$' + '{nick}</b>`;',
     ].join('\n'),
   );
   assert.equal(c.numberCall, 1);

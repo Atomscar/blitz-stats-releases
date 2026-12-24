@@ -1,10 +1,9 @@
-// main-store230.js — store: isStoreLike/assignStoreSafe/migrateStore Вынесено из main-core230.js дословно; он ре-экспортирует 1:1.
-// biome-ignore-all format: вынос из main-core230.js.
+// biome-ignore-all format: вынос из main-core230.js. main-store230.js — store: isStoreLike/assignStoreSafe/migrateStore Вынесено из main-core230.js дословно; он ре-экспортирует 1:1.
 const SettingsValidate = require('./settings-validate.js');
 const KeyLayout = require('./key-layout.js'); // П28OO28DH-OO06 ключ при загрузке тем же fixApiKey, что сохранение (модуль уже в build.files)
 const { defaultWidgetRows, noteSwallowedError, trialMsZLL, isStoreLike } = require('./main-store-core230.js'); // распил 2.3.4 под baseline, реэкспорт в module.exports ниже
 const EconJournalEJ = require('./section-p6-main-core230.js').sanitizeMedals.helpers; // П23EJ234 журнал экономики по владельцу (модуль уже в build.files)
-// ПDV3-230: слияние загруженного store без подмены прототипа: __proto__/constructor/prototype из JSON не назначаются, settings мержится поверх свежих дефолтов (старый профиль без новых ключей не затирает дефолты целиком — DV13).
+// ПDV3-230: слияние store без подмены прототипа: __proto__/constructor/prototype из JSON не назначаются, settings поверх свежих дефолтов (DV13).
 function assignStoreSafe(target, src) {
   if (!src || typeof src !== 'object') return target;
   // AC: глубокая чистка __proto__/constructor/prototype на любой глубине (вложенный заражал клоны career), кап глубины от циклических графов. DH0514-AV5: глубина до 256 сохраняется целиком (цикл — null по пути, не по глубине); сверх — честный …
@@ -70,7 +69,7 @@ function assignStoreSafe(target, src) {
       for (const f of Object.keys(val)) {
         const vb = fieldBytes.get(f);
         if (vb === Infinity || vb > 65536 + Buffer.byteLength(JSON.stringify(f)) + 1) {
-          // П26DS-TA05: карта мелких записей (questsByAccount и родня) урезается по записям в бюджет секции, а не вырезается целиком: текущий аккаунт первым, дальше новейшие записи (хвост вставки), обрезка названа field-trimmed. Кап секции не ослаблен; одиночное гигантское значение — прежний карантин.
+          // П26DS-TA05: карта мелких записей урезается по записям в бюджет секции: текущий аккаунт первым, дальше новейшие, обрезка field-trimmed.
           let fv; try { fv = val[f]; } catch (e) { noteSwallowedError(e); fv = null; } /* DH0026D17-ZLA03 */
           let entries = null;
           try { entries = fv && typeof fv === 'object' && !Array.isArray(fv) ? Object.entries(fv) : null; } catch (e) { noteSwallowedError(e); entries = null; }
@@ -110,7 +109,7 @@ function assignStoreSafe(target, src) {
         }
       }
     }
-    // П25BN-NS07: массивная секция сверх капа урезается до новейшего хвоста внутри капа с предупреждением, а не карантинится целиком с потерей всех записей (импорт честно принимает 5000 боёв).
+    // П25BN-NS07: массивная секция сверх капа урезается до новейшего хвоста с предупреждением, не карантинится целиком.
     if (size > cap && Array.isArray(val)) {
       // П25CU-QN06: ранжированные секции (topTanks/goals/watchlist) сохраняют голову рейтинга; хронологические — новейший хвост.
       const headFirst = ['topTanks', 'goals', 'watchlist'].includes(k);
@@ -156,7 +155,7 @@ function assignStoreSafe(target, src) {
       warn('field-trimmed:widgetPosByDisplay');
     }
   }
-  // Суммарный бюджет store 8 МБ: капы по полям его не гарантируют. Сначала вытесняются самые тяжёлые неизвестные поля, затем тяжёлые подполя известных секций; идентичность и настройки не трогаются.
+  // Бюджет store 8 МБ: вытесняются тяжёлые неизвестные поля, затем подполя известных секций; идентичность/настройки не трогаются.
   const TOTAL_BUDGET = 8 * 1024 * 1024;
   const protectedKeys = new Set(['settings', 'account', 'wgAuth', 'license', 'schemaVersion', 'storeRev', 'unknownFieldsQuarantined', 'storeLoadWarnings']);
   const fieldBytesOf = (k) => { try { return Buffer.byteLength(JSON.stringify(k)) + 1 + Buffer.byteLength(JSON.stringify(target[k]) || 'null'); } catch (e) { noteSwallowedError(e); return Infinity; } };

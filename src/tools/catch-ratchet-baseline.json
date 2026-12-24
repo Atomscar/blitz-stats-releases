@@ -826,6 +826,11 @@
       "empty": 0,
       "promiseEmpty": 0
     },
+    "renderer/pd228-confirmations.js": {
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0
+    },
     "renderer/pd228.js": {
       "commentOnly": 0,
       "empty": 0,

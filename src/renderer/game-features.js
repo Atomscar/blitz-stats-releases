@@ -552,7 +552,7 @@
         singlesUsed: 0,
         current: null,
         longestWin: 0,
-        longestLoss: 0,
+        longestLoss: 0, longestNotWin: 0,
         last10: null,
         tilt: { level: 'none', reasons: [] },
       },

@@ -1438,3 +1438,230 @@ test('каждая строка «частично» имеет поименны
     /шаблон доказательства в остатке/,
   );
 });
+
+// Пакет AK (контроль качества 07:44 CET, 24 Dec 2026): покрытие
+// доказательствами формально полное, но все строки «полностью» и
+// «частично» несут шаблон «фаза-31» без поименного теста, экрана
+// упакованной программы или внешней проверки против выпущенного
+// состояния; зелёный детектор доказывал наличие строки, а не
+// готовность, и остаток пересчёта не был назван машинно. Теперь
+// недоказанные строки перечислены поименно строками UNPROVEN в
+// файле названий и сверяются пересчётом: строка без доказательства
+// вне списка, строка списка с настоящим доказательством, дубль и
+// сирота краснеют поименно. Настоящее доказательство вида «тест»
+// обязано называть существующий файл теста дерева, вида «экран
+// упакованной программы» и «внешняя проверка» — дату проверки:
+// выдуманная ссылка не закрывает строку. Числа остатка по классам
+// в обоих документах сверяются пересчётом, а заявление готовности
+// реестра или релиза при непустом списке краснеет поименно.
+const READINESS_CLAIMS234 = [
+  /реестр полностью готов/i,
+  /реестр готов к выпуску/i,
+  /готовность реестра составляет/i,
+  /готовность реестра \d/i,
+  /все строки реестра доказаны/i,
+  /все строки доказаны поименно/i,
+  /поименный пересчёт завершён/i,
+  /пересчёт 186 и 338 завершён/i,
+  /недоказанных строк не осталось/i,
+  /готовность \d+(?:[.,]\d+)? ?% по реестру/i,
+];
+
+function evidenceGate234(titlesText, docText) {
+  const rows = new Map();
+  const proofs = new Map();
+  const named = new Map();
+  for (const line of titlesText.split('\n')) {
+    const cells = line.split('|').map((c) => c.trim());
+    if ((cells[0] === 'SYS' || cells[0] === 'REQ') && cells.length === 4) {
+      const key = cells[0] === 'SYS' ? `SYS|${cells[1]}|${cells[2]}` : `REQ|${cells[1]}`;
+      rows.set(key, { kind: cells[0], status: cells[3] });
+    } else if (cells[0] === 'FULL' || cells[0] === 'PART') {
+      const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
+      proofs.set(key, cells[1] === 'SYS' ? cells[4] : cells[3]);
+    } else if (cells[0] === 'UNPROVEN') {
+      assert.equal(
+        cells.length,
+        cells[1] === 'SYS' ? 5 : 4,
+        `строка UNPROVEN не по форме поименно: ${line}`,
+      );
+      const key = cells[1] === 'SYS' ? `SYS|${cells[2]}|${cells[3]}` : `REQ|${cells[2]}`;
+      const status = cells[1] === 'SYS' ? cells[4] : cells[3];
+      assert.ok(!named.has(key), `недоказанная строка продублирована поименно: ${key}`);
+      named.set(key, status);
+    }
+  }
+  const unproven = new Map();
+  for (const [key, row] of rows) {
+    if (row.status === 'неприменимо') continue;
+    const proof = proofs.get(key) || '';
+    if (proof.startsWith('фаза-31:')) {
+      unproven.set(key, row);
+      continue;
+    }
+    // Настоящее доказательство обязано быть проверяемым поименно:
+    // тест — существующий файл дерева, экран и внешняя проверка —
+    // с датой; иначе строка не закрыта, а ссылка выдумана.
+    if (proof.startsWith('тест:')) {
+      const cited = proof.match(/tools\/[A-Za-z0-9_.-]+\.test\.cjs/);
+      assert.ok(
+        cited && fs.existsSync(path.join(__dirname, '..', cited[0])),
+        `доказательство «тест» без существующего файла теста поименно: ${key} «${proof}»`,
+      );
+    } else if (
+      proof.startsWith('экран упакованной программы:') ||
+      proof.startsWith('внешняя проверка:')
+    ) {
+      assert.ok(
+        /\d{4}-\d{2}-\d{2}|\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}/.test(
+          proof,
+        ),
+        `доказательство без даты проверки поименно: ${key} «${proof}»`,
+      );
+    }
+  }
+  for (const [key, row] of unproven) {
+    assert.ok(
+      named.has(key),
+      `строка без поименного доказательства вне списка UNPROVEN поименно: ${key}`,
+    );
+    assert.equal(
+      named.get(key),
+      row.status,
+      `статус в списке UNPROVEN расходится со строкой поименно: ${key}`,
+    );
+  }
+  for (const key of named.keys()) {
+    assert.ok(
+      unproven.has(key),
+      `строка UNPROVEN без недоказанной строки поименно (сирота или уже доказана): ${key}`,
+    );
+  }
+  const count = (kind, status) =>
+    [...unproven.values()].filter((r) => r.kind === kind && r.status === status).length;
+  const counts = {
+    total: unproven.size,
+    rows: rows.size,
+    sysFull: count('SYS', 'полностью'),
+    sysPart: count('SYS', 'частично'),
+    reqFull: count('REQ', 'полностью'),
+    reqPart: count('REQ', 'частично'),
+  };
+  // Числа остатка по классам в обоих документах — пересчётом, а не
+  // прозой: заниженный остаток краснеет поименно.
+  const titlesPhrase =
+    `Недоказанных строк поименно ${counts.total} из ${counts.rows}: ` +
+    `системных полностью ${counts.sysFull}, системных частично ${counts.sysPart}, ` +
+    `пунктов полностью ${counts.reqFull}, пунктов частично ${counts.reqPart}`;
+  assert.ok(
+    normalizeSpace(titlesText).includes(titlesPhrase),
+    `раскрытие остатка в файле названий не сходится с пересчётом поименно: ${titlesPhrase}`,
+  );
+  const docPhrase =
+    `недоказанных строк поименно ${counts.total} из ${counts.rows} — ` +
+    `системных полностью ${counts.sysFull}, системных частично ${counts.sysPart}, ` +
+    `пунктов полностью ${counts.reqFull}, пунктов частично ${counts.reqPart}`;
+  assert.ok(
+    normalizeSpace(docText).includes(docPhrase),
+    `раскрытие остатка в документе пересечений не сходится с пересчётом поименно: ${docPhrase}`,
+  );
+  // Заявление готовности при непустом списке недоказанных строк —
+  // красный поименно в обоих документах реестра.
+  if (counts.total > 0) {
+    for (const [text, source] of [
+      [titlesText, 'файле названий'],
+      [docText, 'документе пересечений'],
+    ]) {
+      const normalized = normalizeSpace(text);
+      for (const pattern of READINESS_CLAIMS234) {
+        const found = normalized.match(pattern);
+        assert.ok(
+          !found,
+          `заявление готовности без поименного доказательства поименно в ${source}: ` +
+            `«${found?.[0]}» при ${counts.total} недоказанных строках (пакет AK)`,
+        );
+      }
+    }
+  }
+  return counts;
+}
+
+test('недоказанные строки названы поименно, готовность без доказательства краснеет (пакет AK)', () => {
+  const titles = readTitles();
+  const doc = readDoc();
+  assert.deepEqual(evidenceGate234(titles, doc), {
+    total: 291,
+    rows: 338,
+    sysFull: 21,
+    sysPart: 129,
+    reqFull: 31,
+    reqPart: 110,
+  });
+  // Снятая строка списка при том же шаблоне доказательства — красный.
+  const withoutOne = titles
+    .split('\n')
+    .filter((l) => !l.startsWith('UNPROVEN|REQ|1|'))
+    .join('\n');
+  assert.throws(() => evidenceGate234(withoutOne, doc), /вне списка UNPROVEN поименно: REQ\|1/);
+  // Сирота списка без недоказанной строки — красный поименно.
+  assert.throws(
+    () => evidenceGate234(`${titles}UNPROVEN|REQ|9999|частично\n`, doc),
+    /сирота или уже доказана\): REQ\|9999/,
+  );
+  // Дубль строки списка — красный поименно.
+  const oneLine = titles.split('\n').find((l) => l.startsWith('UNPROVEN|REQ|1|'));
+  assert.throws(
+    () => evidenceGate234(`${titles}${oneLine}\n`, doc),
+    /продублирована поименно: REQ\|1/,
+  );
+  // Выдуманный тест не закрывает строку даже со снятой строкой списка.
+  const fakeProof = withoutOne.replace(
+    'FULL|REQ|1|' + PHASE31_FULL,
+    'FULL|REQ|1|тест: tools/registry-nonexistent234.test.cjs зелёный поименно',
+  );
+  assert.throws(
+    () => evidenceGate234(fakeProof, doc),
+    /без существующего файла теста поименно: REQ\|1/,
+  );
+  // Экран без даты проверки не закрывает строку.
+  const undatedProof = withoutOne.replace(
+    'FULL|REQ|1|' + PHASE31_FULL,
+    'FULL|REQ|1|экран упакованной программы: главный экран покупателя поименно',
+  );
+  assert.throws(() => evidenceGate234(undatedProof, doc), /без даты проверки поименно: REQ\|1/);
+  // Заявление готовности при непустом списке — красный поименно.
+  assert.throws(
+    () => evidenceGate234(titles, `${doc}\nРеестр полностью готов к выпуску.\n`),
+    /заявление готовности без поименного доказательства поименно в документе пересечений/,
+  );
+  assert.throws(
+    () => evidenceGate234(`${titles}\nВсе строки реестра доказаны.\n`, doc),
+    /заявление готовности без поименного доказательства поименно в файле названий/,
+  );
+  // Заниженный остаток в раскрытии — красный поименно.
+  assert.throws(
+    () =>
+      evidenceGate234(
+        titles.replace('Недоказанных строк поименно 291', 'Недоказанных строк поименно 290'),
+        doc,
+      ),
+    /раскрытие остатка в файле названий не сходится с пересчётом поименно/,
+  );
+  // Честное закрытие одной строки настоящим тестом дерева со снятой
+  // строкой списка и обновлёнными числами остатка — зелёное: список
+  // уменьшается ровно на закрытую строку, готовность не заявляется.
+  const closedTitles = withoutOne
+    .replace(
+      'FULL|REQ|1|' + PHASE31_FULL,
+      'FULL|REQ|1|тест: tools/registry-overlaps232.test.cjs, проба пакета AK поименно',
+    )
+    .replace(
+      'Недоказанных строк поименно 291 из 338: системных полностью 21, системных частично 129, пунктов полностью 31, пунктов частично 110',
+      'Недоказанных строк поименно 290 из 338: системных полностью 21, системных частично 129, пунктов полностью 30, пунктов частично 110',
+    );
+  const closedDoc = doc.replace(
+    'недоказанных строк поименно 291 из 338 —\nсистемных полностью 21, системных частично 129, пунктов полностью\n31, пунктов частично 110',
+    'недоказанных строк поименно 290 из 338 —\nсистемных полностью 21, системных частично 129, пунктов полностью\n30, пунктов частично 110',
+  );
+  assert.equal(evidenceGate234(closedTitles, closedDoc).total, 290);
+});

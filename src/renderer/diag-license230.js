@@ -1,4 +1,4 @@
-// biome-ignore-all format: уплотнённый модуль.
+// biome-ignore-all format: уплотнён.
 window.diagnosticsHtml = function diagnosticsHtml() {
   const d = S.diagnostics || {};
   const checks = Array.isArray(d.checks) ? d.checks.slice() : [];
@@ -160,7 +160,7 @@ window.diagnosticsHtml = function diagnosticsHtml() {
               ? 'API сумму не назвал — честно «—»'
               : fmt(w.tournaments.tournamentBattles)) +
             (w.tournaments.updatedAt
-              ? ' · обновлено ' + escHtml(fmtDateTime(w.tournaments.updatedAt)) // FP06-230: локальная дата, мусор — «—», не slice UTC
+              ? ' · обновлено ' + escHtml(fmtDateTime(w.tournaments.updatedAt)) // FP06-230: локальная дата, мусор — «—»
               : '')
           : 'Турниры ещё не загружались — данных нет, «—».') +
         '</span>' +
@@ -277,7 +277,7 @@ window.licenseHtml = function licenseHtml() {
         : rc === 'revoked'
           ? '⚠ Этот ключ аннулирован продавцом.'
           : '';
-  // 2.2.7: остаток ключа — licenseState(); без срока — 'perpetual'.
+  // 2.2.7: остаток ключа — licenseState().
   const rem = lic.licenseRemaining || {
     kind: 'perpetual',
     daysLeft: null,

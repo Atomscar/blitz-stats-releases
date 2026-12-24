@@ -15,7 +15,7 @@ test('П23GH234 призрак: живая папка из UninstallString сп�
     'макрос читает оба источника',
   );
   assert.ok(
-    macro.includes('UnquoteUninstallString232') && macro.includes('${GetParent}'),
+    macro.includes('UnquoteUninstallString232') && macro.includes('$' + '{GetParent}'),
     'папка выводится из строки удаления',
   );
   assert.equal(
