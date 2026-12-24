@@ -27,7 +27,27 @@ test('HI02: отсчёт паузы WG честен и убывает, кап 33
   assert.equal(ar.countdownSec(now + 5000, now, 5000), 5);
   // Seeded negative: кап не бесконечен.
   assert.equal(ar.countdownSec(now + 999000, now, 5000), 35);
-  assert.match(read('renderer/index.html'), /countdownSec/);
+  // AP234 (24 Dec 2026, ремонт регрессий CI): пакет AN вынес блок
+  // отсчёта/баннера свежести из inline index.html в
+  // renderer/freshness-paint234.js — честный источник теперь там, а
+  // index обязан подключать модуль без defer и звать его функции;
+  // регистрация модуля — startup230.js и asar-ordering.txt.
+  const freshness = read('renderer/freshness-paint234.js');
+  assert.match(freshness, /function autoRefreshCountdownSec\(nowMs\)/);
+  assert.match(freshness, /countdownSec/); // копия формулы auto-refresh.js
+  assert.match(freshness, /Math\.min\(Math\.ceil\(ivMs \/ 1000\) \+ 30,/); // тот же кап интервал+30
+  const index = read('renderer/index.html');
+  assert.match(index, /<script src="freshness-paint234\.js"><\/script>/);
+  assert.match(index, /countdownLabel\(\)/);
+  assert.match(index, /paintCountdown\(\);/);
+  assert.ok(
+    read('startup230.js').includes("'renderer/freshness-paint234.js'"),
+    'freshness-paint234.js не зарегистрирован в startup230.js',
+  );
+  assert.ok(
+    read('asar-ordering.txt').split('\n').includes('renderer/freshness-paint234.js'),
+    'freshness-paint234.js не зарегистрирован в asar-ordering.txt',
+  );
 });
 
 test('HJ01/HJ02: знак не понижается слиянием, один источник знака', () => {

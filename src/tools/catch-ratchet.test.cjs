@@ -138,9 +138,25 @@ function prodFiles() {
 test('ПКАТЧ230/ПDB17: пустые catch не растут, baseline не протух, покрытие полное', () => {
   const violations = [];
   const prod = prodFiles();
+  // AP234 (24 Dec 2026, ремонт регрессий CI): записи files — ровно три
+  // старых ключа {commentOnly, empty, promiseEmpty} (их deepEqual-ят
+  // регистрационные тесты модулей), инвентарь return-empty — отдельная
+  // секция верхнего уровня returnEmptyInventory по тем же файлам с
+  // обоими видами. Гарантии АО234 те же: покрытие обеих секций полное,
+  // cap только вниз, факт ниже cap = протухший baseline, рост любого
+  // из пяти видов поименно красный.
+  const inventory = baseline.returnEmptyInventory || {};
+  const baseKinds = ['commentOnly', 'empty', 'promiseEmpty'];
+  const returnKinds = ['catchReturnEmpty', 'promiseReturnEmpty'];
   for (const file of prod) {
     if (!baseline.files[file]) {
       violations.push(file + ': нет записи в catch-ratchet-baseline.json — добавь факт замера');
+    }
+    if (!inventory[file]) {
+      violations.push(
+        file +
+          ': нет записи в returnEmptyInventory catch-ratchet-baseline.json — добавь факт замера обоих видов',
+      );
     }
   }
   for (const file of Object.keys(baseline.files)) {
@@ -148,10 +164,32 @@ test('ПКАТЧ230/ПDB17: пустые catch не растут, baseline не 
       violations.push(file + ': запись baseline без прод-файла — убери протухшую запись');
     }
   }
-  for (const [file, cap] of Object.entries(baseline.files)) {
-    if (!fs.existsSync(path.join(SRC, file))) continue;
+  for (const file of Object.keys(inventory)) {
+    if (!prod.includes(file)) {
+      violations.push(
+        file + ': запись returnEmptyInventory без прод-файла — убери протухшую запись',
+      );
+    }
+  }
+  for (const file of prod) {
+    const base = baseline.files[file];
+    const ret = inventory[file];
+    if (base && JSON.stringify(Object.keys(base).sort()) !== JSON.stringify(baseKinds)) {
+      violations.push(
+        file +
+          ': запись files обязана быть ровно {commentOnly, empty, promiseEmpty} — return-empty живёт в returnEmptyInventory',
+      );
+    }
+    if (ret && JSON.stringify(Object.keys(ret).sort()) !== JSON.stringify(returnKinds)) {
+      violations.push(
+        file +
+          ': запись returnEmptyInventory обязана быть ровно {catchReturnEmpty, promiseReturnEmpty}',
+      );
+    }
+    if (!base || !ret) continue;
+    const cap = { ...base, ...ret };
     const actual = countCatches(fs.readFileSync(path.join(SRC, file), 'utf8'));
-    for (const kind of Object.keys(cap)) {
+    for (const kind of [...baseKinds, ...returnKinds]) {
       if (actual[kind] > cap[kind]) {
         violations.push(
           file +
@@ -234,7 +272,9 @@ test('АО234: seeded-мутации — новая заглушка любог�
     assert.equal(total, 0, 'учтённая форма посчитана заглушкой: ' + src);
   }
   // Новая заглушка в файле с нулевым cap превышает инвентарь поименно.
-  const zeroCap = Object.entries(baseline.files).find(([, cap]) => cap.catchReturnEmpty === 0);
+  const zeroCap = Object.entries(baseline.returnEmptyInventory).find(
+    ([, cap]) => cap.catchReturnEmpty === 0,
+  );
   assert.ok(zeroCap, 'нет файла с нулевым cap catchReturnEmpty для пробы');
   const mutated = countCatches('try { f(); } catch (e) { return null; }');
   assert.ok(
