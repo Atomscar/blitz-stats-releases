@@ -85,7 +85,6 @@ function createP6(deps) {
         ? { coverageBattles: wn.overall.coverageBattles, totalBattles: wn.overall.totalBattles, coveragePct: wn.overall.coveragePct }
         : null;
       // DH0929-DR10: свежесть моей стороны названа честно (updatedAt
-      // последнего обновления), соперник грузится свежим fetch.
       r.meUpdatedAt = store.lastFetchAt || null;
       const oppCareer = Object.assign({}, r.player.career || {});
       oppCareer.wn8 = wn8ok(oppCareer.wn8);
@@ -105,7 +104,6 @@ function createP6(deps) {
           .map((id) => {
             const t = map[id];
             if (!t || typeof t !== 'object') return null;
-            // ПCY56-230: строгий tankId без ведущих нулей/знака/дробей, без дублей.
             if (!/^[1-9]\d*$/.test(String(id))) return null;
             const tankId = Number(id);
             if (!Number.isSafeInteger(tankId) || seenTankIds.has(tankId)) return null;
@@ -122,7 +120,6 @@ function createP6(deps) {
             seenTankIds.add(tankId);
             return {
               tankId: tankId,
-              // ПDJ4-230/LA07-230: имя — чистая строка с капом, не объект.
               name: cleanName(rawName) || 'Танк ' + id,
               battles: battles,
               wins: wins,
@@ -130,7 +127,6 @@ function createP6(deps) {
               damageTotal: damage,
               spotted: spotted != null && spotted <= 7 * battles ? spotted : null,
               frags: frags != null && battles > 0 && frags <= Math.max(7 * battles, 14) ? frags : null, // DH0109D17-ZLO03
-              // ПDJ4-230: кап защиты базы, как у spotted/frags.
               droppedCapture:
                 droppedCapture != null && droppedCapture <= 100 * battles ? droppedCapture : null,
             };
@@ -149,7 +145,6 @@ function createP6(deps) {
       } catch (e) {
         log('[p6-compare] танки соперника недоступны: ' + e?.message);
       }
-      // ПCY57-230: устаревший запрос не печатает чужую модель.
       if (seq !== compareSeq) {
         r.stale = true;
         return r;
@@ -199,7 +194,6 @@ function createP6(deps) {
     };
     // LA05-230: медали — своя секция GR19, геттер не роняет p6State.
     // DH0824-BV08: чужая коллекция (метка accountId) не показывается.
-    // П26DP-SO03: коллекция — только владельцу пары ID+регион
     // (канон com в na); запись без владельца не показывается.
     const canonMedalRegion = (v) => {
       const r = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -274,8 +268,6 @@ function createP6(deps) {
       );
       let body = null; try { body = JSON.parse(r.body || '{}'); } catch { body = null; } // П24BL-NJ02 статус раньше парсинга: битое тело при 429/402 ставит паузу
       // LA03-230: каждый 429 — cooldown [60,86400]с, мусор/нет срока — 60с.
-      // П24AT-LI05: 402/403 коуч-шлюза называются своим именем и ставят
-      // ту же паузу, а не общее «не ответил»/устаревшую ошибку длинного пути.
       const setGatewayError = (v) => {
         if (d.gatewayError && typeof d.gatewayError.set === 'function') d.gatewayError.set(v);
       };
@@ -347,7 +339,6 @@ function createP6(deps) {
     else if (id === 'select-all') win.webContents.selectAll();
     else if (id === 'inspect') win.webContents.inspectElement(params.x, params.y);
     else if (id === 'copy-image' || id === 'save-image') {
-      // ПП6-КАРТА230: битый % в file:// имени не умирает молча в логе — тот же честный диалог, что и для нелокальной картинки.
       let img = null;
       if (params.srcURL?.startsWith('file://')) {
         try {
@@ -393,7 +384,6 @@ function createP6(deps) {
               });
               inside = realRoots.some((r) => realTarget === r || realTarget.startsWith(r + '/'));
             } catch (_e) {
-              // Файла нет (или app.asar): лексическая проверка уже пройдена, nativeImage честно даст пустую картинку.
               noteSwallowed(_e);
             }
           }
@@ -433,7 +423,6 @@ function createP6(deps) {
             if (!isWholePng(pngBufSave)) throw new Error('save-image: битый PNG'); /* П25CI-PF03: прежний файл не тронут */
             { const __etTD = ensureExtTarget(r.filePath, 'png', (p) => d.fs.existsSync(p)); if (__etTD.needsConfirm) { await showMessageBoxZX(win, { type: 'warning', title: 'Blitz Stats', message: __etTD.message }); } else if (typeof d.isOwnAppFilePath === 'function' && d.isOwnAppFilePath(__etTD.path)) { await showMessageBoxZX(win, { type: 'warning', title: 'Blitz Stats', message: 'Выбранный файл — служебный файл Blitz Stats (живые данные приложения). Экспорт туда запрещён: выберите другое имя или папку.' }); } else AtomicWrite.writeAtomicSync(d.fs, __etTD.path, pngBufSave); } /* DH1926D16-ZHM01 */
           } catch (e) {
-            // диалог с причиной и выходом: другая папка или разрешить приложение в Windows Security.
             log('[p6-menu] save-image write: ' + e?.message);
             await showMessageBoxZX(win, {
               type: 'error',
@@ -452,7 +441,6 @@ function createP6(deps) {
     } else if (id === 'copy-page-stats') {
       // MAXR2-T8: пустая/невозможная статистика буфер не затирает.
       const text = copyPageStatsText(store, store?.settings ? store.settings.language : null);
-      // П28KN28-KS05: пустая статистика — видимый отказ класса BQ-GA05, не тишина; буфер не трогается.
       if (!text) await showMessageBoxZX(win, { type: 'info', title: 'Blitz Stats', message: 'Пока нет статистики для копирования — сначала загрузите статистику игрока.' });
       else if (!(await writeClipboardText(d, text))) throw new Error('copy-page-stats: clipboard refused'); // ПBQ-GA05: отказ — в диалог
     }
@@ -478,9 +466,7 @@ function createP6(deps) {
     const wins = cnt(c.wins); const battles = cnt(c.regularBattles);
     const winrate = battles != null && battles > 0 && wins != null && wins <= battles ? (100 * wins) / battles : null;
     const nickRaw = st?.account && typeof st.account.nickname === 'string' ? st.account.nickname : null;
-    // П27FV-XB06: ник чистится тем же классом, что cleanTextLine виджета
     // (widget-stats-text.js): bidi/zero-width/C1/невидимки/одиночные
-    // суррогаты срезаются, схема URL и www. не автолинкуются, markdown
     // экранируется включая скобки ссылки [x](y); кап 64 кодовых точек
     // после чистки. Функция самодостаточна (proof извлекает её дословно).
     const nickClean = (v) => {
@@ -658,7 +644,11 @@ function createP6(deps) {
       if (!v.ok) return v;
       const store = d.getStore();
       const econOwner = econOwnerZEM(store); /* DH1506D16-ZEM05 ручная запись несёт владельца, как авто-OCR */
-      if (econOwner && v.entry) v.entry = Object.assign({}, v.entry, { accountId: /^\d+$/.test(econOwner.id) && Number.isSafeInteger(Number(econOwner.id)) ? Number(econOwner.id) : econOwner.id, region: econOwner.region });
+      // П23EJ234 (QC 05:49): без определённого владельца запись не
+      // пишется призраком без метки: показ её никогда не покажет, а
+      // лимит вытеснит свои записи. Отказ поименный.
+      if (!econOwner) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт: запись экономики без аккаунта не сохраняется.' };
+      if (v.entry) v.entry = Object.assign({}, v.entry, { accountId: /^\d+$/.test(econOwner.id) && Number.isSafeInteger(Number(econOwner.id)) ? Number(econOwner.id) : econOwner.id, region: econOwner.region });
       if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = [];
       // GR22-230: модель экономики считается безопасно (throw после save не роняет handler и не провоцирует дубль ретраем).
       const safeEconomy = () => {
@@ -679,7 +669,11 @@ function createP6(deps) {
         if (Number.isFinite(lt) && Number.isFinite(nt) && Math.abs(nt - lt) < 60000) return { ok: true, entry: lastEntry, economy: safeEconomy(), deduped: true };
       }
       const prevEconomy = store.ocrEconomy;
-      store.ocrEconomy = store.ocrEconomy.concat([v.entry]).slice(-500);
+      // П23EJ234: лимит 500 — по владельцу: чужие и призрачные
+      // записи свои не вытесняют и сами не теряются молча.
+      const joinedEJ = store.ocrEconomy.concat([v.entry]);
+      const ownEJ = ownEconomyZEM({ account: store.account, ocrEconomy: joinedEJ });
+      store.ocrEconomy = ownEJ.length <= 500 ? joinedEJ : joinedEJ.filter((e) => !ownEJ.includes(e) || ownEJ.indexOf(e) >= ownEJ.length - 500);
       try {
         d.saveStore();
       } catch (e) {
