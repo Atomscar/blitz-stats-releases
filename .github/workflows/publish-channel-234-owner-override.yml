@@ -1,0 +1,134 @@
+name: Publish channel 2.3.4 (owner override, one-time)
+
+# Одноразовое открытие канала 2.3.4 по приказу владельца
+# 23 Dec 2026: «Собирай 2.3.4 и открывай канал без гейта, риск мой».
+# Пропуск только гейта репутации (MAXC3/WDSI) и только для 2.3.4:
+# заявки Microsoft по 2.3.4 подаются после публикации, результат
+# ожидается. av-release-gate и publish-channel в build-release.yml
+# не ослабляются. Только ручной запуск, push-триггера нет.
+# Предусловия проверяются поименно: канал сейчас 2.3.3, дым
+# 51562642668 зелёный, артефакт сборки 51560512819 подписан,
+# хэши ассетов релиза совпадают с манифестом артефакта.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-channel-234-owner-override
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+          ref: main
+
+      - name: Preconditions by name (channel 2.3.3, smoke green, release assets)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          OLD_V="$(grep -m1 '^version:' latest.yml | awk '{print $2}')"
+          [ "$OLD_V" = "2.3.3" ] || { echo "::error::канал сейчас $OLD_V, ожидался 2.3.3 — одноразовый пропуск не применяется"; exit 1; }
+          SMOKE="$(gh run view 51562642668 --repo "${GITHUB_REPOSITORY}" --json conclusion --jq .conclusion)"
+          [ "$SMOKE" = "success" ] || { echo "::error::дым 51562642668 не зелёный: $SMOKE"; exit 1; }
+          gh release view v2.3.4 --repo "${GITHUB_REPOSITORY}" --json isPrerelease,assets \
+            --jq '.assets[].name' | sort > /tmp/assets.txt
+          cat /tmp/assets.txt
+          for A in BlitzStats-Setup-2.3.4.exe BlitzStats-Setup-2.3.4.exe.blockmap BlitzStats-Portable-2.3.4.exe BlitzStats-Repair-2.3.4.zip; do
+            grep -qx "$A" /tmp/assets.txt || { echo "::error::в релизе v2.3.4 нет ассета $A"; exit 1; }
+          done
+          echo "Предусловия поименно зелёные: канал 2.3.3, дым success, ассеты на месте."
+
+      - name: Download signed channel artefact from build 51560512819
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51560512819 --repo "${GITHUB_REPOSITORY}" \
+            --name blitzstats-2.3.4 --dir channel-artifact
+          ls -la channel-artifact
+          for SIG in latest.yml.sig latest-linux.yml.sig latest-mac.yml.sig beta-linux.yml.sig beta-mac.yml.sig; do
+            test -s "channel-artifact/$SIG" || { echo "::error::нет подписи channel-artifact/$SIG"; exit 1; }
+          done
+          NEW_V="$(grep -m1 '^version:' channel-artifact/latest.yml | awk '{print $2}')"
+          [ "$NEW_V" = "2.3.4" ] || { echo "::error::манифест артефакта версии $NEW_V, ожидалась 2.3.4"; exit 1; }
+          grep -q '^stagingPercentage: 100' channel-artifact/latest.yml || { echo "::error::в манифесте нет stagingPercentage: 100"; exit 1; }
+
+      - name: Verify manifest hashes against published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v2.3.4 --repo "${GITHUB_REPOSITORY}" \
+            --pattern "BlitzStats-Setup-2.3.4.exe" \
+            --pattern "BlitzStats-Setup-2.3.4.exe.blockmap" \
+            --dir av-channel-check
+          node -e "
+            const fs=require('fs'),crypto=require('crypto');
+            const y=fs.readFileSync('channel-artifact/latest.yml','utf8');
+            const sha=(y.match(/sha512:\s*'?([A-Za-z0-9+/=]+)'?/)||[])[1];
+            const size=Number((y.match(/size:\s*(\d+)/)||[])[1]);
+            const buf=fs.readFileSync('av-channel-check/BlitzStats-Setup-2.3.4.exe');
+            const real=crypto.createHash('sha512').update(buf).digest('base64');
+            if(!sha||sha!==real){console.error('::error::sha512 манифеста не совпал с опубликованным Setup');process.exit(1)}
+            if(size!==buf.length){console.error('::error::size манифеста '+size+' != размер Setup '+buf.length);process.exit(1)}
+            const bm=fs.statSync('av-channel-check/BlitzStats-Setup-2.3.4.exe.blockmap').size;
+            const bms=Number((y.match(/blockMapSize:\s*(\d+)/)||[])[1]);
+            if(bms!==bm){console.error('::error::blockMapSize '+bms+' != '+bm);process.exit(1)}
+            console.log('Хэши и размеры манифеста совпали с опубликованными ассетами поименно.');
+          "
+
+      - name: Archive previous channel, publish 2.3.4 at 100 percent, flags pair
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p channel-archive
+          cp latest.yml channel-archive/latest-2.3.3.yml
+          git add channel-archive/latest-2.3.3.yml
+          for SIG in latest.yml.sig latest-linux.yml.sig; do
+            if [ -f "$SIG" ]; then cp "$SIG" "channel-archive/${SIG%.yml.sig}-2.3.3.yml.sig"; git add "channel-archive/${SIG%.yml.sig}-2.3.3.yml.sig"; fi
+          done
+          if [ -f latest-linux.yml ]; then cp latest-linux.yml channel-archive/latest-linux-2.3.3.yml; git add channel-archive/latest-linux-2.3.3.yml; fi
+          cp channel-artifact/latest.yml latest.yml
+          node -e "const fs=require('fs');const v='2.3.4';const d=JSON.parse(fs.readFileSync('flags.json','utf8'));const F=require('./src/tools/flags-channel230.cjs');const base=F.baseFlags();const keep={};for(const k of Object.keys(d.flags||{}))if(k in base)keep[k]=d.flags[k];const rollout={currentPct:100,version:v,reason:'канал 2.3.4 открыт по приказу владельца без гейта репутации только для 2.3.4; Microsoft ожидание'};const doc=F.buildFlagsChannel({flags:keep,rollout});fs.writeFileSync('flags.json',JSON.stringify(doc,null,2)+'\n');console.log('flags.json: 2.3.4/100 канонической формой')"
+          node -e "const fs=require('fs');const y=fs.readFileSync('latest.yml','utf8');const v=(y.match(/^version:\s*'?([0-9.]+)'?/m)||[])[1];const pct=Number((y.match(/^stagingPercentage:\s*(\d+)/m)||[])[1]||100);const f=JSON.parse(fs.readFileSync('flags.json','utf8'));if(!f.rollout||f.rollout.version!==v||f.rollout.currentPct!==pct){console.error('::error::пара канала рассинхронена');process.exit(1)}console.log('пара канала согласована: '+v+'/'+pct)"
+          git add flags.json latest.yml
+          for YML in latest-linux.yml beta.yml beta-linux.yml beta-mac.yml latest-mac.yml; do
+            if [ -f "channel-artifact/$YML" ]; then cp "channel-artifact/$YML" "$YML"; git add "$YML"; fi
+          done
+          for YML in latest.yml latest-linux.yml beta.yml beta-linux.yml beta-mac.yml latest-mac.yml; do
+            if [ -f "channel-artifact/$YML.sig" ]; then cp "channel-artifact/$YML.sig" "$YML.sig"; git add "$YML.sig";
+            elif git ls-files --error-unmatch "$YML.sig" >/dev/null 2>&1; then git rm -q "$YML.sig"; fi
+          done
+          test -s latest.yml.sig || { echo "::error::нет latest.yml.sig после публикации"; exit 1; }
+          git commit -m "chore: update channel to 2.3.4 (owner override, reputation gate waived for 2.3.4 only)"
+          for attempt in 1 2 3; do
+            if git push origin main; then break; fi
+            if [ "$attempt" -eq 3 ]; then echo "::error::push канала не удался после 3 попыток"; exit 1; fi
+            git pull --rebase origin main
+          done
+          echo "Канал 2.3.4 опубликован на 100 процентов."
+
+      - name: Honest release notes and promote Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view v2.3.4 --repo "${GITHUB_REPOSITORY}" --json body --jq .body > /tmp/notes.md
+          {
+            echo ""
+            echo "Канал обновлений открыт на 100% по приказу владельца от 23 Dec 2026 без гейта репутации только для версии 2.3.4 (риск владельца). Заявки Microsoft WDSI по Setup и Portable 2.3.4 подаются после публикации, результат Microsoft ожидается; чистый результат не заявляется. Для следующих версий гейт репутации обязателен целиком."
+          } >> /tmp/notes.md
+          gh release edit v2.3.4 --repo "${GITHUB_REPOSITORY}" --notes-file /tmp/notes.md --prerelease=false --latest
+          echo "Релиз v2.3.4 промоучен в Latest, описание честно называет пропуск гейта только для 2.3.4."
