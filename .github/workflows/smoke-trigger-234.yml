@@ -17,3 +17,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run windows-smoke-test.yml --repo "${{ github.repository }}" --ref main -f version=2.3.4
 # дым для ассетов de70a1a
+# дым для финальных ассетов 4dbe4ae, 24 Dec 2026
