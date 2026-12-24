@@ -482,7 +482,7 @@ function distinctHashProblems(hashes) {
 // 2026-02-30 отказом поименно, а не перекатом парсера.
 function strictIsoEpoch(value) {
   if (typeof value !== 'string') return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.exec(
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})$/.exec(
     value.trim(),
   );
   if (!m) return null;
@@ -907,6 +907,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  strictIsoEpoch,
   vtVerdict,
   submissionVerdict,
   defenderVerdict,

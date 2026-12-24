@@ -1415,3 +1415,11 @@ test('П23CH234 хронология и строгий ISO дат evidence по�
   }
   assert.equal(channelVerdict(evidence(), '2.3.2', HASHES).ok, true, 'честное evidence зелёное');
 });
+
+test('П23DD234 дата Defender с семью знаками дроби зелёная, битые красные', () => {
+  const { strictIsoEpoch } = require('./av-gate232.cjs');
+  assert.ok(strictIsoEpoch('2026-12-24T00:00:00.1234567Z') > 0);
+  assert.strictEqual(strictIsoEpoch('12/24/2026'), null);
+  assert.strictEqual(strictIsoEpoch('2026-02-30T10:00:00Z'), null);
+  assert.strictEqual(strictIsoEpoch('2026-12-24T00:00:00'), null);
+});
