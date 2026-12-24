@@ -177,7 +177,7 @@ Name "${APPNAME} ${VERSION} Portable"
 OutFile "BlitzStats-Portable-${VERSION}.exe"
 ; ПИ 2.2.8: пути абсолютные через ${__FILEDIR__}, как в installer.nsi
 ; (относительные ломали Windows makensis — класс сборки #6, 2.2.5).
-Icon "${__FILEDIR__}\src\assets\icon.ico"
+Icon "${__FILEDIR__}\src-build\assets\icon.ico"
 ManifestDPIAware true
 ; MAXC6-230: длинные пути в манифесте portable-лаунчера.
 ManifestLongPathAware true
@@ -482,6 +482,11 @@ Section "Run"
       RMDir /r "$INSTDIR"
       Abort
     ${EndIf}
+  ${Else}
+    ; П24SO234 (QC 05:44): пустой DriveSpace — место неизвестно, а не
+    ; достаточно: поименная строка лога и названное решение продолжать
+    ; распаковку (она честно упадёт при настоящей нехватке).
+    !insertmacro InstallerLogLine fv_portable_space_unknown "Portable: свободное место временной папки $TEMP проверить не удалось (DriveSpace вернул пустой результат, нужно 362351 КБ): место считается неизвестным, распаковка продолжается"
   ${EndIf}
   ; П23PB232: бюджет длины папки распаковки честно: самая глубокая
   ; вложенность полезной нагрузки — 100 символов, классический
@@ -520,8 +525,8 @@ Section "Run"
   ; (icon.ico, refresh-taskbar-icon.ps1) кладутся рядом с exe, как в
   ; установщике, иначе проверка целостности portable всегда красная
   ; на исправной распаковке.
-  File "${__FILEDIR__}\src\assets\icon.ico"
-  File "${__FILEDIR__}\src\tools\refresh-taskbar-icon.ps1"
+  File "${__FILEDIR__}\src-build\assets\icon.ico"
+  File "${__FILEDIR__}\src-build\tools\refresh-taskbar-icon.ps1"
   IfErrors extract_failed
   IfFileExists "$INSTDIR\Blitz Stats.exe" 0 extract_failed
   ${GetFileVersion} "$INSTDIR\Blitz Stats.exe" $0

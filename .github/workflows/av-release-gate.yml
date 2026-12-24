@@ -1,5 +1,3 @@
-# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
-# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
 # AV-release-gate (ПБК5-230): проверка установщика антивирусами ДО
 # переключения OTA-канала. Честный предел бесплатного: без платной
 # подписи SmartScreen/Defender репутация по хэшу сбрасывается каждой
@@ -164,7 +162,7 @@ jobs:
           sha256sum "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" "av-gate/BlitzStats-Repair-${VERSION}.zip" | tee av-gate/sha256.txt
           # 13:05 CET: хэши привязываются по именам файлов поименно
           # инструментом, не номерами строк списка.
-          read -r SHA256 SHA256_PORTABLE SHA256_REPAIR <<< "$(node src/tools/av-gate232.cjs hashes av-gate/sha256.txt "${VERSION}")"
+          read -r SHA256 SHA256_PORTABLE SHA256_REPAIR <<< "$(node src-build/tools/av-gate232.cjs hashes av-gate/sha256.txt "${VERSION}")"
           echo "SHA256=${SHA256}" >> "${GITHUB_ENV}"
           echo "SHA256_PORTABLE=${SHA256_PORTABLE}" >> "${GITHUB_ENV}"
           echo "SHA256_REPAIR=${SHA256_REPAIR}" >> "${GITHUB_ENV}"
@@ -202,7 +200,7 @@ jobs:
           # сканируется на секреты, а не только Setup и Portable.
           7z x -y -oav-gate/extracted-repair "av-gate/BlitzStats-Repair-${VERSION}.zip" >/dev/null
           test -n "$(find av-gate/extracted-setup av-gate/extracted-portable av-gate/extracted-repair -type f -print -quit)"
-          node src/tools/security-extra230.cjs artifact "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" "av-gate/BlitzStats-Repair-${VERSION}.zip" av-gate/extracted-setup av-gate/extracted-portable av-gate/extracted-repair
+          node src-build/tools/security-extra230.cjs artifact "av-gate/BlitzStats-Setup-${VERSION}.exe" "av-gate/BlitzStats-Portable-${VERSION}.exe" "av-gate/BlitzStats-Repair-${VERSION}.zip" av-gate/extracted-setup av-gate/extracted-portable av-gate/extracted-repair
           curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz
           curl -fsSLO https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_checksums.txt
           sha256sum --check --ignore-missing trufflehog_3.100.1_checksums.txt
@@ -218,13 +216,15 @@ jobs:
           MICROSOFT_RESULT_PORTABLE: ${{ inputs.microsoft_result_portable }}
           DEFENDER_SKIP_REASON: ${{ inputs.defender_skip_reason }}
           GATE_VERSION: ${{ inputs.version }}
+          MS_SETUP_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_setup }}
+          MS_PORTABLE_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_portable }}
         run: |
           set -euo pipefail
-          node src/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" "${GATE_VERSION}" # П23MS234 версия для сверки известных ID прошлых версий
+          node src-build/tools/av-gate232.cjs submission "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" "${GATE_VERSION}" "${MS_SETUP_SUBMITTED_AT}" "${MS_PORTABLE_SUBMITTED_AT}" # П23MS234 версия и П24AB234 даты подачи для сверки известных ID
           # 02:37 CET: пропуск Defender валидируется по allowlist до
           # сканов, а не только в итоговом evidence.
           if [ -n "${DEFENDER_SKIP_REASON:-}" ] && [ "${DEFENDER_SKIP_REASON}" != "scan" ]; then
-            node src/tools/av-gate232.cjs defender skip "${DEFENDER_SKIP_REASON}"
+            node src-build/tools/av-gate232.cjs defender skip "${DEFENDER_SKIP_REASON}"
           fi
           echo "Microsoft submission: Setup=${SUBMISSION_ID_SETUP} результат=${MICROSOFT_RESULT_SETUP} Portable=${SUBMISSION_ID_PORTABLE} результат=${MICROSOFT_RESULT_PORTABLE}" >> "${GITHUB_STEP_SUMMARY}"
 
@@ -262,7 +262,7 @@ jobs:
           failure_count="$(jq -r '.data.attributes.last_analysis_stats.failure // "нет"' vt-${HASH}.json)"
           echo "VirusTotal: ${FILE_NAME} malicious=${malicious} suspicious=${suspicious} timeout=${timeout_count} confirmed-timeout=${confirmed_timeout} failure=${failure_count} sha256=${HASH}"
           echo "VirusTotal ${FILE_NAME}: malicious=${malicious}, suspicious=${suspicious}, timeout=${timeout_count}, confirmed-timeout=${confirmed_timeout}, failure=${failure_count}, sha256=${HASH}" >> "${GITHUB_STEP_SUMMARY}"
-          node src/tools/av-gate232.cjs vt "vt-${HASH}.json"
+          node src-build/tools/av-gate232.cjs vt "vt-${HASH}.json"
           done
           cp "vt-${SHA256}.json" vt.json
 
@@ -282,7 +282,7 @@ jobs:
       - name: "SBOM (Syft/CycloneDX)"
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
-          path: release-src/src
+          path: release-src/src-build
           format: cyclonedx-json
           output-file: sbom.cdx.json
           upload-artifact: true
@@ -326,10 +326,10 @@ jobs:
               --predicate-type "https://cyclonedx.org/bom" \
               --deny-self-hosted-runners
           done
-          node src/tools/sbom230.cjs verify --sbom sbom.cdx.json --must-runtime
+          node src-build/tools/sbom230.cjs verify --sbom sbom.cdx.json --must-runtime
           # ПСЕК10: OpenVEX проверяется против этого SBOM (протухшее
           # заявление о пакете вне SBOM = красный гейт до канала).
-          node src/tools/security-ci230.cjs openvex .github/openvex.json sbom.cdx.json
+          node src-build/tools/security-ci230.cjs openvex .github/openvex.json sbom.cdx.json
           echo "Аттестации provenance+SBOM проверены для ${VERSION}; канал переключать только после зелёного гейта целиком."
 
       - name: "JUnit + evidence bundle артефакт"
@@ -450,8 +450,8 @@ jobs:
           # П22AV232: evidence собирает инструмент тем же кодом, что
           # тест: вердикты VirusTotal по трём файлам из скачанных
           # ответов службы; без них сборка красная поименно.
-          node src/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" av-gate-evidence.json
-          node src/tools/av-gate232.cjs channel-list av-gate-evidence.json "${VERSION}" gate-evidence/av-gate/sha256.txt
+          node src-build/tools/av-gate232.cjs evidence gate-evidence "${VERSION}" "${SUBMISSION_ID_SETUP}" "${SUBMISSION_ID_PORTABLE}" "${MICROSOFT_RESULT_SETUP}" "${MICROSOFT_RESULT_PORTABLE}" av-gate-evidence.json
+          node src-build/tools/av-gate232.cjs channel-list av-gate-evidence.json "${VERSION}" gate-evidence/av-gate/sha256.txt
           echo "Гейт репутации зелёный целиком для ${VERSION}; evidence приложено артефактом av-gate-evidence-final." >> "${GITHUB_STEP_SUMMARY}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

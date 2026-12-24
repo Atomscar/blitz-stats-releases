@@ -23,8 +23,8 @@
 Name "${APPNAME} ${VERSION}"
 OutFile "BlitzStats-Setup-${VERSION}.exe"
 InstallDir "$PROGRAMFILES64\${APPNAME}"
-Icon "${__FILEDIR__}\src\assets\icon.ico"
-UninstallIcon "${__FILEDIR__}\src\assets\icon.ico"
+Icon "${__FILEDIR__}\src-build\assets\icon.ico"
+UninstallIcon "${__FILEDIR__}\src-build\assets\icon.ico"
 RequestExecutionLevel admin
 ; ПLIC-NSIS-230: Unicode явно — страница лицензии читает LICENSE-nsis.txt
 ; в UTF-16LE с BOM (UTF-8 LICENSE без BOM давала кракозябры на ПК владельца).
@@ -260,8 +260,8 @@ SetCompressor lzma
 ; first MUI page macro) makes makensis embed the branded icon at compile
 ; time — no post-processing of the finished installer, ever.
 !define MUI_ABORTWARNING
-!define MUI_ICON "${__FILEDIR__}\src\assets\icon.ico"
-!define MUI_UNINSTALLICON "${__FILEDIR__}\src\assets\icon.ico"
+!define MUI_ICON "${__FILEDIR__}\src-build\assets\icon.ico"
+!define MUI_UNINSTALLICON "${__FILEDIR__}\src-build\assets\icon.ico"
 ; ПИ 2.2.8: весь установщик в фирменном дизайне EMBERCHARGE (приказ
 ; пользователя 12 Dec 07:50 «смени на наш логотип и фон»): sidebar
 ; 164x314 с эмблемой на emblem background — приветствие/завершение и
@@ -273,14 +273,14 @@ SetCompressor lzma
 ; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
 ; ${__FILEDIR__} (каталог самого installer.nsi): они не зависят от того,
 ; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11.
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 ; ПИ 2.2.8: NOSTRETCH у header-битмапа убран — дока MUI прямо
 ; запрещает его для битмапа точного размера: при кастомном DPI поле
 ; заголовка другого размера и картинка не встанет по полю.
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
-!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
 
 
 Var SafeDir
@@ -486,8 +486,11 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
   ; чтением ACL (Get-Acl), каждый этап поименно в лог установщика.
   StrCpy $HardenOk 0
   InitPluginsDir
+  ; ПAE234 (QC 07:14): каждый icacls ограничен /TIMEOUT — зависший
+  ; на сетевом диске или битых правах не вешает установку без срока;
+  ; таймаут даёт код != 0 и существующий fail-closed отказ поименно.
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /inheritance:r /remove:g *S-1-5-11 /remove:g *S-1-1-0 /Q'
+  nsExec::ExecToStack /TIMEOUT=30000 '"$WINDIR\System32\icacls.exe" "$3" /inheritance:r /remove:g *S-1-5-11 /remove:g *S-1-1-0 /Q'
   Pop $6
   Pop $7
   ${If} $6 != 0
@@ -495,7 +498,7 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
     Goto ${LABEL}_harden_done
   ${EndIf}
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /Q'
+  nsExec::ExecToStack /TIMEOUT=30000 '"$WINDIR\System32\icacls.exe" "$3" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /Q'
   Pop $6
   Pop $7
   ${If} $6 != 0
@@ -503,7 +506,7 @@ Var RollbackOutcome ; поименный итог RollbackSwap: backup-restored/
     Goto ${LABEL}_harden_done
   ${EndIf}
   ClearErrors
-  nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$3" /setowner *S-1-5-32-544 /Q'
+  nsExec::ExecToStack /TIMEOUT=30000 '"$WINDIR\System32\icacls.exe" "$3" /setowner *S-1-5-32-544 /Q'
   Pop $6
   Pop $7
   ${If} $6 != 0
@@ -1285,9 +1288,10 @@ FunctionEnd
     StrCpy ${OUT} 3
   ${EndIf}
 !macroend
-; П28LK28-LN01: номер prerelease нормализуется как десятичная строка
-; (только цифры, ведущие нули срезаны); пустой/нецифровой — порядок не
-; доказан, fail-closed на civ_downgrade вызывающей функции.
+; П28LK28-LN01: десятичное число (номер prerelease и, с П24DN234,
+; компонент ядра) нормализуется как строка: только цифры, ведущие
+; нули срезаны; пустое/нецифровое — порядок не доказан, fail-closed
+; на civ_downgrade вызывающей функции.
 !macro NormalizePreNum VALUE OUT TAG
   StrCpy ${OUT} ${VALUE}
   StrCpy $0 0
@@ -1348,6 +1352,28 @@ Function CheckInstalledVersion
   Push $R4
   Push $R5
   Push $R6
+  Push $R7
+  Push $R8
+  Push $R9
+  ; П24DN234: неканоническая форма установленной версии не обходит
+  ; запрет понижения. Ведущие пробелы/табы и префикс v срезаются,
+  ; как trim + ^v в compareVersions продукта; $9 не трогаем — он в
+  ; сообщении и журнале как записан. Мусор ядра ниже закрыт
+  ; наглухо, а не запасным VersionCompare: его первый компонент с
+  ; буквой/пробелом превращался в единицу, а компонент с ведущими
+  ; нулями считался старше того же компонента без нулей.
+  StrCpy $R7 $9
+  civ_trim_loop:
+    StrCpy $2 $R7 1
+    ${If} $2 == " "
+    ${OrIf} $2 == "$\t"
+      StrCpy $R7 $R7 "" 1
+      Goto civ_trim_loop
+    ${EndIf}
+  StrCpy $2 $R7 1
+  ${If} $2 == "v"
+    StrCpy $R7 $R7 "" 1
+  ${EndIf}
   ; П28JM-ZW08: semver целиком — ядро и prerelease alpha/beta/rc.
   ; $R0/$R1 = ядро/prerelease установленной, $R2 = VERSION_PRE установщика.
   StrCpy $R0 ""
@@ -1355,9 +1381,10 @@ Function CheckInstalledVersion
   StrCpy $0 0
   StrCpy $1 0
   civ_parse_loop:
-    StrCpy $2 $9 1 $0
+    StrCpy $2 $R7 1 $0
     ${If} $2 == ""
     ${OrIf} $2 == " "
+    ${OrIf} $2 == "$\t"
     ${OrIf} $2 == "$\r"
     ${OrIf} $2 == "$\n"
       Goto civ_parse_done
@@ -1376,9 +1403,12 @@ Function CheckInstalledVersion
     IntOp $0 $0 + 1
     Goto civ_parse_loop
   civ_parse_done:
-  ; Ядро — только цифры и точки; мусорная версия — прежний VersionCompare.
+  ; П24DN234: ядро — компоненты цифр через одну точку. Пустое ядро,
+  ; пустой компонент, точка в начале/конце и любой нецифровой
+  ; символ — порядок не доказан, fail-closed, как неизвестный
+  ; prerelease. $1 = предыдущий символ был точкой или начало.
   StrCpy $0 0
-  StrCpy $1 0
+  StrCpy $1 1
   civ_core_loop:
     StrCpy $2 $R0 1 $0
     ${If} $2 == ""
@@ -1394,24 +1424,102 @@ Function CheckInstalledVersion
     ${OrIf} $2 == "7"
     ${OrIf} $2 == "8"
     ${OrIf} $2 == "9"
+      StrCpy $1 0
+    ${ElseIf} $2 == "."
+      ${If} $1 == 1
+        Goto civ_downgrade
+      ${EndIf}
       StrCpy $1 1
-    ${ElseIf} $2 != "."
-      Goto civ_fallback
+    ${Else}
+      Goto civ_downgrade
     ${EndIf}
     IntOp $0 $0 + 1
     Goto civ_core_loop
   civ_core_done:
-  ${If} $1 == 0
-    Goto civ_fallback
-  ${EndIf}
-  ${VersionCompare} "$R0" "${VERSION_NUMERIC}" $8
-  StrCpy $R2 "${VERSION_PRE}"
-  ${If} $8 == 1
+  ${If} $1 == 1
     Goto civ_downgrade
   ${EndIf}
-  ${If} $8 == 2
-    Goto civ_ok
-  ${EndIf}
+  ; П24DN234: ядро сравнивается по компонентам десятичными
+  ; строками — ведущие нули срезаны, затем длина и лексикографически
+  ; по цифрам, как номер prerelease. VersionCompare считал 02
+  ; старше 2 и переполнял 32-битное сравнение на огромном
+  ; компоненте. Отсутствующий компонент — ноль: 2.3 равно 2.3.0,
+  ; 2.3.4.0 равно 2.3.4, четвёртый компонент больше нуля новее.
+  StrCpy $R7 $R0
+  StrCpy $R8 "${VERSION_NUMERIC}"
+  civ_core_cmp_loop:
+    ${If} $R7 == ""
+    ${AndIf} $R8 == ""
+      Goto civ_core_equal
+    ${EndIf}
+    StrCpy $R9 "0"
+    ${If} $R7 != ""
+      StrCpy $0 0
+      civ_core_inst_scan:
+        StrCpy $2 $R7 1 $0
+        ${If} $2 == ""
+        ${OrIf} $2 == "."
+          Goto civ_core_inst_done
+        ${EndIf}
+        IntOp $0 $0 + 1
+        Goto civ_core_inst_scan
+      civ_core_inst_done:
+      StrCpy $R9 $R7 $0
+      ${If} $2 == "."
+        IntOp $0 $0 + 1
+        StrCpy $R7 $R7 "" $0
+      ${Else}
+        StrCpy $R7 ""
+      ${EndIf}
+    ${EndIf}
+    StrCpy $3 "0"
+    ${If} $R8 != ""
+      StrCpy $0 0
+      civ_core_setup_scan:
+        StrCpy $2 $R8 1 $0
+        ${If} $2 == ""
+        ${OrIf} $2 == "."
+          Goto civ_core_setup_done
+        ${EndIf}
+        IntOp $0 $0 + 1
+        Goto civ_core_setup_scan
+      civ_core_setup_done:
+      StrCpy $3 $R8 $0
+      ${If} $2 == "."
+        IntOp $0 $0 + 1
+        StrCpy $R8 $R8 "" $0
+      ${Else}
+        StrCpy $R8 ""
+      ${EndIf}
+    ${EndIf}
+    !insertmacro NormalizePreNum $R9 $5 coreinst
+    !insertmacro NormalizePreNum $3 $6 coresetup
+    StrLen $7 $5
+    StrLen $1 $6
+    ${If} $7 > $1
+      Goto civ_downgrade
+    ${EndIf}
+    ${If} $7 < $1
+      Goto civ_ok
+    ${EndIf}
+    StrCmp $5 $6 civ_core_cmp_loop
+    StrCpy $0 0
+    civ_core_digit_loop:
+      StrCpy $2 $5 1 $0
+      StrCpy $7 $6 1 $0
+      ${If} $2 == ""
+        Goto civ_core_cmp_loop
+      ${EndIf}
+      ${If} $2 > $7
+        Goto civ_downgrade
+      ${EndIf}
+      ${If} $2 < $7
+        Goto civ_ok
+      ${EndIf}
+      IntOp $0 $0 + 1
+      Goto civ_core_digit_loop
+  civ_core_equal:
+  StrCpy $R2 "${VERSION_PRE}"
   ; Ядро то же: stable новее любого prerelease, prerelease старше stable.
   ${If} $R1 == ""
   ${AndIf} $R2 != ""
@@ -1505,12 +1613,10 @@ Function CheckInstalledVersion
     ${EndIf}
     IntOp $0 $0 + 1
     Goto civ_prenum_loop
-  civ_fallback:
-  ${VersionCompare} "$9" "${VERSION}" $8
-  ${If} $8 == 1
-    Goto civ_downgrade
-  ${EndIf}
   civ_ok:
+  Pop $R9
+  Pop $R8
+  Pop $R7
   Pop $R6
   Pop $R5
   Pop $R4
@@ -4002,6 +4108,7 @@ Function CheckBackupSubtreeExtras
     StrCmp $9 "replay-pickle230.js" check_unpacked_next
     StrCmp $9 "replay-source-core230.js" check_unpacked_next
     StrCmp $9 "replay-source230.js" check_unpacked_next
+    StrCmp $9 "diagnostics-scrub230.js" check_unpacked_next
     StrCmp $9 "strict-num230.js" check_unpacked_next
     StrCmp $9 "renderer" check_unpacked_next
     StrCmp $9 "node_modules" check_unpacked_next
@@ -4810,7 +4917,7 @@ Section "Install"
   ${EndIf}
   StrCpy $StagingPhase "copy-icon"
   ClearErrors
-  File "${__FILEDIR__}\src\assets\icon.ico"
+  File "${__FILEDIR__}\src-build\assets\icon.ico"
   IfErrors staging_failed
   StrCpy $StagingPhase "copy-refresh-taskbar-icon"
   ClearErrors
@@ -5275,7 +5382,9 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ; П23AC234 (QC 18:59): возвращённые файлы переименованием внутри
   ; тома приносят старые права — нормализуем рекурсивно к ACL папки.
   ${If} $InstDirNeedsHarden == 1
-    nsExec::ExecToStack '"$WINDIR\System32\icacls.exe" "$INSTDIR\*" /reset /T /Q'
+    ; ПAE234 (QC 07:14): рекурсивный /T по всему дереву — щедрые 120 с,
+    ; но не бесконечность; таймаут = код != 0 = предупреждение выше.
+    nsExec::ExecToStack /TIMEOUT=120000 '"$WINDIR\System32\icacls.exe" "$INSTDIR\*" /reset /T /Q'
     Pop $6
     Pop $7
     ${If} $6 != 0

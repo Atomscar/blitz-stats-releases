@@ -1,16 +1,17 @@
 # Чек-лист релиза — Blitz Stats .exe
 
 Быстрая ручная проверка перед каждым релизом .exe (~5 минут).
-Автоматика (CI test.yml + gate в build-release.yml + windows smoke test)
-ловит регрессии, человек за 5 минут ловит то, что автоматика не видит:
+Автоматика (CI: gate-all.yml, unit-tests.yml, buyer-audit.yml на
+Windows, release-build.yml) ловит регрессии, человек за 5 минут
+ловит то, что автоматика не видит:
 кривой шрифт, пустое окно, молчащий установщик. Отмечается галочками
 в описании релиза.
 
-## .exe (настоящая Windows или зелёный smoke test в Actions)
+## .exe (настоящая Windows или зелёный buyer-audit.yml в Actions)
 
 - [ ] Установка молча (`/S`), ярлыки на рабочем столе и в Пуск, путь `Program Files\Blitz Stats` (64-бит, не x86)
 - [ ] Запуск <2 с до первого экрана, нет белого/пустого окна
-- [ ] Все вкладки (Сессия / Статистика / Техника), виджет — 18 комбинаций (или зелёный windows-smoke-test.yml)
+- [ ] Все вкладки (Сессия / Статистика / Техника), виджет — 18 комбинаций (или зелёный buyer-audit.yml)
 - [ ] OTA: проверка находит новую версию, кнопка «Обновить сейчас», установка проходит, приложение перезапускается в новой версии
 - [ ] Активация пробным ключом, PRO-бейдж, офлайн после активации работает
 - [ ] `updater.log` пишется, кнопка «Журнал обновлений» открывает его
@@ -19,25 +20,26 @@
 ## Общее (перед каждым релизом)
 
 - [ ] «Что нового» написано (не TODO, не пустой список) — окно показывается один раз после обновления
-- [ ] Версия поднята ТОЛЬКО через `./tools/bump-version.sh` (не правками руками: package.json + APP_VERSION + CHANGELOG + lock)
+- [ ] Версия синхронна во всех местах (src-build/package.json, корневой package.json, changelog; APP_VERSION берётся из package.json) — скрипта bump-version в дереве нет, синхронность проверяется гейтами
 - [ ] Нет мёртвых кнопок: клик по каждой кнопке на главном экране (~30 секунд)
-- [ ] CI зелёный: workflow Test на коммите тега — success. Без этого job gate в build-release.yml не даст сборке стартовать вообще
-- [ ] Секрет `BLITZ_CHANNEL_SIGNING_KEY` существует в GitHub Actions (значение не смотреть); verify-release проверяет `latest.yml.sig` и `latest-linux.yml.sig` публичным ключом из приложения
-- [ ] Ассеты релиза полны поименно (4): Setup `.exe`, `.exe.blockmap`, Portable `.exe`, `BlitzStats-Repair-<версия>.zip`
-- [ ] Релиз до зелёного Windows smoke остаётся pre-release и не Latest; после публикации канала promote-release ставит Latest
-- [ ] После релиза: `latest.yml` в main — новая версия, `files[].url` — полный URL ассета (проверяется job verify-release автоматически)
+- [ ] CI зелёный: gate-all.yml и unit-tests.yml на коммите тега — success; сборка установщика — только release-build.yml вручную по версии тега, канал он не переключает
+- [ ] Секрет `BLITZ_CHANNEL_SIGNING_KEY` существует в GitHub Actions (значение не смотреть); подпись канала — src-build/tools/sign-latest-yml.js (сверяет ключ с вшитым публичным), проверка канала — src-build/tools/verify-release-channel.js
+- [ ] Ассеты релиза полны: Setup `.exe`, `.exe.blockmap`, Portable `.exe`, `BlitzStats-Repair-<версия>.zip`, `latest.yml`, `latest.yml.sig` (подпись канала публикуется рядом с корневым yml одним коммитом, не после переключения)
+- [ ] Релиз до зелёного buyer-audit.yml (Windows) и проверки владельца остаётся pre-release и не Latest; Latest и переключение канала — вручную владельцем после всех гейтов, автоматики promote в дереве нет
+- [ ] Перед публикацией канала: проверка канала поименно с парой и списком отозванных — `node src-build/tools/verify-release-channel.js --latest-yml latest.yml --latest-sig latest.yml.sig --flags flags.json --revoked revoked.json --version <X.Y.Z>` (П23CP234 пара манифеста и флагов: версия и ступень flags равны манифесту; П23RV234 форма revoked.json: массив строк без пробелов по краям и без дубля поля); та же пара и форма сторожятся workflow channel-verify.yml и шагом публикации build-release.yml
+- [ ] После релиза: `latest.yml` и `latest.yml.sig` в канале — новая версия и её подпись, `files[].url` — полный URL ассета (проверка — src-build/tools/verify-release-channel.js)
 - [ ] Сайт download отдаёт новую версию установщика, changelog сайта обновлён
 
 ## Если что-то красное
 
-- Test красный на коммите тега → сборка не стартует (gate). Чинить тесты/код, коммитить в main, ждать зелёного Test, переставлять тег (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`, затем заново).
-- Verify-release или smoke test красный → канал НЕ обновлён, релиз помечен pre-release. Пользователи остаются на старой версии (это нормально и безопасно). Чинить причину, переставлять тег.
+- gate-all.yml/unit-tests.yml красные на коммите тега → сборку release-build.yml не запускать. Чинить тесты/код, коммитить в main, ждать зелёных гейтов, переставлять тег (`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`, затем заново).
+- verify-release-channel.js или buyer-audit.yml красные → канал НЕ обновлён, релиз помечен pre-release. Пользователи остаются на старой версии (это нормально и безопасно). Чинить причину, переставлять тег.
 - Канал обновился, но OTA у пользователя не находит версию → проверить `latest.yml` в main руками: `version:`, полный `files[].url`, HEAD 200 по этому URL.
 
 ## Бета-канал (п.64)
 
 - [ ] Бета-версия — prerelease вида `x.y.z-beta.N`, установщик лежит в GitHub Release
-- [ ] `beta.yml` сгенерирован workflow Beta channel и подписан (`beta.yml.sig` рядом)
+- [ ] `beta.yml` сгенерирован src-build/tools/make-beta-yml.cjs (workflow бета-канала в дереве нет — генерация и публикация вручную) и подписан sign-latest-yml.js (`beta.yml.sig` рядом)
 - [ ] Stable `latest.yml` бета-публикацией не тронут
 - [ ] Клиент с бета-каналом после каскада на stable не теряет трек (sticky-выбор в настройках)
 - [ ] Отсутствие `beta.yml` не маскируется fallback на `latest.yml`: бета-клиент честно видит свой канал
@@ -47,8 +49,27 @@
 - [ ] MAXC3: Setup и Portable поименно отправлены в Microsoft Security Intelligence как Software developer ДО переключения канала; submission ID каждого записан в описании релиза и передан входами av-release-gate (submission_id_setup / submission_id_portable) вместе с чистым результатом Microsoft по каждому файлу (microsoft_result_setup / microsoft_result_portable = clean), без них гейт и publish-channel красные; pending = ответа Microsoft ещё нет, ожидание, не провал владельца, канал не переключается: Setup `1d414b18-2a8b-45e1-ae12-61561cf0ba38`, Portable `bc769b43-faec-4a40-b929-867444c0a7de` (исполнение 2.3.3: поданы 22 Dec 2026 вечером, результат Pending, текущее определение Malware, канал открыт по приказу владельца с пропуском гейта только для 2.3.3; для следующей версии ID заменить новыми, дубль не подавать)
 - [ ] Гейт репутации зелёный целиком для этой версии и SHA-256 всех трёх файлов: VirusTotal по секрету VT_API_KEY, Defender MpCmdRun на Windows (или поименная причина пропуска в evidence), evidence av-gate-evidence-final приложено; канал переключается только Re-run failed jobs после зелёного гейта, не пересборкой Инструмент гейта исполняется из главной ветки с ремонтами, не из тега выпущенной версии (тег стоит до ремонтов гейта); файлы релиза скачиваются из релиза тега с SHA-256 поименно, SBOM — из исходников тега отдельным checkout.
 - [ ] MAXC3 честно: EV-сертификат с марта 2024 мгновенной SmartScreen-репутации НЕ даёт, репутация копится загрузками; план продаж на миф EV не опирается, подпись не покупается без решения владельца
+- [ ] Даты подачи и определения Microsoft поименно рядом с submission ID: дата подачи по Setup передаётся входом `microsoft_submitted_at_setup`, по Portable — `microsoft_submitted_at_portable` (П23SA234); финальная дата определения по Setup — входом `microsoft_determined_at_setup`, по Portable — `microsoft_determined_at_portable` (строгий ISO с зоной, определение не раньше даты подачи заявки и не старше 30 суток; без дат подачи и определения сборка evidence, канал и ручная публикация красные поименно по обоим файлам, известные заявки 2.3.3 сверяются со списком в гейте, чеклист отправки — docs/wdsi-checklist-230.md)
 - [ ] ПБ1/WDSI: результат проверки Microsoft по Setup и Portable поименно записан рядом с submission ID и передан в гейт закрытым списком clean/detect/pending; evidence несёт результат с привязкой к SHA-256 файла; детект = канал не переключается до разбора, pending = канал не переключается до чистого ответа; по 2.3.3 результат Pending записан рядом с ID Setup `1d414b18-2a8b-45e1-ae12-61561cf0ba38` и Portable `bc769b43-faec-4a40-b929-867444c0a7de` в docs/wdsi-checklist-230.md
 - [ ] ПEXTAI5 кольцо 0: ПК владельца — установка/OTA/откат проверены, стоп-критерий: любой P0/P1 = стоп, канал не трогаем
 - [ ] ПEXTAI5 кольцо 1: staging/beta — smoke зелёный, аттестация/SBOM проверены (`gh attestation verify`), откат на предыдущую версию испытан
 - [ ] ПEXTAI5 кольцо 2: 100% — канал переключается ПОСЛЕДНИМ шагом, только после колец 0–1; стоп-критерии: рост крашей/жалоб, битая подпись канала, OTA-фейлы — остановка развёртывания: stagingPercentage 0 в подписанной паре той же версии (или flags rollout 0%) и исправленная новая версия; откат latest.yml на предыдущую версию клиентам, уже увидевшим новую, не принимается монотонностью канала и путём отката не является (QC 12:49)
 - [ ] ПEXTAI5: предыдущий latest.yml + .sig сохранены до переключения для ручной установки, путь остановки (stagingPercentage 0) и исправленной версии записан в описании релиза
+
+## Гейты процесса (ПГЕЙТ/ПРЕЛ, волна A15)
+
+- [ ] `gate/all` зелёный на коммите релиза в exe и web; required
+      check в настройках обоих репозиториев = `gate/all`, skipped
+      в needs не считается пройденным (вердикт краснит)
+- [ ] Process-джоба gate/all зелёная: check-tree, change-size не
+      high, lefthook validate, CSP-ратчет web не вырос
+- [ ] Stryker: ночной замер записан, break поставлен по замеру
+      (не null и не выдуманный), дальше только вверх
+- [ ] Libyears/EOL: последний process-nightly зелёный, артефакт
+      реестра дат свеж, просроченных карантинов flaky нет
+- [ ] PRR-реестр свеж (reviewedAt ≤45 дней), naive-user/bus-drill
+      статус назван честно, host-impact замер не выдан за цель
+- [ ] Workflow-файлы загружены в репозиторий тем же коммитом, что
+      и код гейтов (браузерная загрузка workflow — владелец, если
+      пуш workflow недоступен токену); daily snapshots и root
+      latest.yml этим коммитом не затираются
