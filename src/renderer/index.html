@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-LVCFEBy57Q9LHjaT6V+Yxzspc2UCN6QusW+T838HMGw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vOsjd+D5PC5rxVHJUwBvvpVmFJileg1JkYytVp5a5t0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -20,10 +20,10 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 /* п.92: видимый фокус клавиатуры — :focus-visible (P1) */
-.chart-box{position:relative;overflow-x:auto;overscroll-behavior:contain} /* П23BS-GB04: как web, график не сжимает подписи ниже читаемых */
-.chart-box svg{min-width:900px} /* П23BS-GB04: подпись 11 при viewBox 980 -> >=10px физически */
+.chart-box{position:relative;overflow-x:auto;overscroll-behavior:contain} 
+.chart-box svg{min-width:900px} 
 .chart-point{cursor:pointer}.chart-point{r:12px} /* П28KU28-KW06 хит-зона 24px и для одной точки */.chart-point:focus{stroke:var(--text,#e8edf3);stroke-width:3} /* П28KU28-KW06 кольцо фокуса не цветом заливки */.chart-point:hover{stroke:var(--text,#e8edf3);stroke-width:3} /* П29ST29-ST03 hover-кольцо видимо, как фокус */.chart-point.day-hl{stroke:var(--text,#e8edf3)} /* П23CC-HB02: видимый фокус точки, outline не гасится */.chart-point.day-hl{stroke-width:3}
-tr.tank-hl td{background:color-mix(in srgb,var(--accent) 22%,transparent);box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent);font-weight:700} /* DH0926D16-ZY01 */ /* П23BZ-GY02: подсветка перехода к танку, как web */
+tr.tank-hl td{background:color-mix(in srgb,var(--accent) 22%,transparent);box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent);font-weight:700}  /* П23BZ-GY02: подсветка перехода к танку, как web */
 [aria-disabled="true"]{filter:saturate(.45);cursor:not-allowed} /* DH1649-KY01 + П24BB-MG06: бледнеет насыщенность, не текст — подпись занятой кнопки читается 4,5:1 */
 :focus-visible{outline:3px solid var(--accent-soft,#ffb347);outline-offset:2px;border-radius:4px}
 body.widget.w-pal-light :focus-visible,body.widget[data-wpalette="light"] :focus-visible{outline-color:#9a3412}
@@ -40,12 +40,9 @@ body.widget[data-wpalette] :focus-visible{outline-color:var(--w-pal-focus,#ffb34
 h1,h2,h3{font-family:'Russo One','Russo Fallback','Manrope','Manrope Fallback','Inter','Inter Fallback','Blitz Symbols','Segoe UI',Arial,sans-serif;font-weight:400}
 .card .lab,.btn,.toggle button,.tabnav .btn{font-family:'Manrope','Manrope Fallback','Inter','Inter Fallback','Blitz Symbols','Segoe UI',Arial,sans-serif}
 .mono{font-family:'JetBrains Mono','JetBrains Mono Fallback','Blitz Symbols',ui-monospace,Consolas,'Courier New',monospace;font-variant-numeric:tabular-nums}
-/* п.21: tabular-nums на всех числах (.card .val уже имел его) — иначе
-   колонки «танцуют» при автообновлении каждые 5 сек. */
+
 .trk td,.trk th,.num,.w-item .val,.w-tank-row .num,.sp-val{font-variant-numeric:tabular-nums}
-/* п.16 (DrawSVG — vanilla): линия графика рисуется один раз за сессию
-   страницы (pathLength=1 + dashoffset); повторные рендеры автообновления
-   идут с классом chart-done — без перерисовки каждые 5 сек. */
+
 .chart-line{stroke-dasharray:1;stroke-dashoffset:1;animation:chartDraw .9s cubic-bezier(.2,.7,.3,1) .1s forwards}
 .chart-line.chart-done{animation:none;stroke-dashoffset:0}
 @keyframes chartDraw{to{stroke-dashoffset:0}}
@@ -61,7 +58,7 @@ button,.btn{font-variant-numeric:tabular-nums}}
 html,body{background:#0f141c;color:#e8edf3;font-family:'Inter','Inter Fallback','Blitz Symbols','Segoe UI',Arial,sans-serif;overflow-x:hidden}
 /* 2.2.0: цвет акцента — одна переменная, её меняют кружки на вкладке «Оформление» (как на сайте). */
 :root{--on-skip:#14100a;--z-fx:950;--z-modal:900;--z-modal-top:910;--z-cmdk:960;--z-toast-gfx:990;--z-float:890;--z-top:1098;--z-skip:1200;--z-toast:1099;--z-confirm:1100;--accent:#ff7a1a;--accent2:#e85d04;--accent-soft:#ffb347;--chart-lab:#a9b8c9;--chart-val:#e8edf3;--warn-ink:#ffb25e;--armed-ink:#ff8585}
-body[data-scheme="light"]{--chart-lab:#43566b;--chart-val:#1a2430;--warn-ink:#9a3412;--armed-ink:#b91c1c} /* DH0029D17-ZLB01 вооружённая кнопка читаема в светлой схеме, как web */ /* П23CG-HE01 */
+body[data-scheme="light"]{--chart-lab:#43566b;--chart-val:#1a2430;--warn-ink:#9a3412;--armed-ink:#b91c1c}  /* П23CG-HE01 */
 body.full[data-ui-theme="premium"][data-accent="blue"],body.widget[data-accent="blue"]{--accent:#4da3ff;--accent2:#1f6fe0;--accent-soft:#7db8ff}
 body.full[data-ui-theme="premium"][data-accent="green"],body.widget[data-accent="green"]{--accent:#2fbf71;--accent2:#1d9e5b;--accent-soft:#7ddba8}
 body.full[data-ui-theme="premium"][data-accent="purple"],body.widget[data-accent="purple"]{--accent:#a78bfa;--accent2:#7c3aed;--accent-soft:#c4b5fd}
@@ -111,7 +108,7 @@ body[data-colorblind="true"] .cmp-best{outline:2px solid var(--win);outline-offs
 .cmdk-modal input{width:100%;padding:10px 12px;font-size:15px}
 .cmdk-list{overscroll-behavior:contain;margin-top:8px;max-height:min(320px,calc(50vh / var(--ui-zoom,1)));overflow:auto}
 .cmdk-item{display:block;width:100%;text-align:left;background:none;border:none;color:inherit;padding:9px 10px;border-radius:8px;font-size:14px;cursor:pointer}
-.cmdk-item.sel{background:color-mix(in srgb,var(--accent) 22%,transparent);outline:2px solid var(--accent);outline-offset:-2px;font-weight:700} /* DH0926D16-ZY01 выделение не только тонировкой */
+.cmdk-item.sel{background:color-mix(in srgb,var(--accent) 22%,transparent);outline:2px solid var(--accent);outline-offset:-2px;font-weight:700} 
 .cmdk-item:hover{background:color-mix(in srgb,var(--accent) 14%,transparent)} /* EK02-230 */
 .cmdk-item .hint{display:block;font-size:12px}
 
@@ -151,7 +148,7 @@ h1{font-size:26px;letter-spacing:.5px}
 #refreshMeta{display:inline-flex;align-items:center;min-height:24px;font-variant-numeric:tabular-nums} /* Ф55I: тикающие часы не сдвигают суффикс строки (07:11 уже 07:21 пропорционально) */ /* Ф53: фокусируемая цель подсказки не меньше 24px */
 /* 2.2.7: шапка «Metallic Gold» — золотая надпись, эмблема, плашка версии. */
 .logo.hdr-logo{width:64px;height:64px;border-radius:16px;border:1px solid rgba(255,199,95,.5);background:linear-gradient(145deg,#2b3038,#14171c);box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.09)}
-.hdr-title{display:flex;align-items:center;gap:10px;line-height:1.1;flex-wrap:wrap} /* DH1714-LN01: плашки не режутся на узком окне/зуме 200% */
+.hdr-title{display:flex;align-items:center;gap:10px;line-height:1.1;flex-wrap:wrap} 
 .hdr-title-img{height:auto;width:min(370px,100%);max-width:100%;aspect-ratio:984/117;display:block;flex:none}
 .hdr-ver{display:inline-block;background:linear-gradient(135deg,#ff9d1a,#ff5e00);color:#14100a;-webkit-text-fill-color:#14100a;border-radius:8px;padding:2px 10px;font-size:14px;font-weight:800;letter-spacing:.5px;vertical-align:middle;margin-left:0;box-shadow:0 2px 10px rgba(255,94,0,.45);text-transform:none}
 .hdr-sub{font-size:12px;line-height:1.45}
@@ -1711,9 +1708,9 @@ function deriveTopTanks(s){
       const canonTankId230 = (id) => { if (typeof id === 'bigint') return id >= 0n ? id.toString() : 'raw:' + id; if (typeof id === 'number') return Number.isInteger(id) && id >= 0 ? BigInt(id).toString() : 'raw:' + id; const t = typeof id === 'string' ? id.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : 'raw:' + String(id); }; // П28LA28-LG05
       // ПDH0026D16-SH05: точная подпись кортежами полей без гигантской строки:
       // сравнение по полям с ранним выходом, все видимые поля OM01 на месте.
-      const idOfTopZW = (r) => { if (!r || typeof r !== 'object') return null; const idsZW = [r.tankId, r.tank_id, r.id].map(canonTankId230).filter((c) => /^\d+$/.test(c) && c !== '0'); const uniqZW = [...new Set(idsZW)]; return uniqZW.length === 1 ? uniqZW[0] : null; }; /* DH1726D16-ZFU06 конфликт форм id — карантин, не первая форма */
-      const battlesOfTopZW = (r) => { if (!r) return null; const nZW = typeof r.battles === 'string' && /^\+?\d+(?:\.0+)?$/.test(r.battles.trim()) ? Number(r.battles.trim()) : r.battles; return Number.isSafeInteger(nZW) && nZW >= 0 && nZW <= 1000000 ? nZW : null; }; /* DH1726D16-ZFU04 строковые бои каноном счётчика, как marks */
-      const markOfTopZW = (x) => { const rawZW = x && x.mastery && typeof x.mastery === 'object' && !Array.isArray(x.mastery) ? x.mastery.m : x && x.mastery; const nZW = typeof rawZW === 'string' && /^\+?\d+$/.test(rawZW.trim()) ? Number(rawZW.trim()) : rawZW; /* DH2046D16-ZIO06 */ return Number.isInteger(nZW) && nZW >= 0 && nZW <= 4 ? nZW : null; }; /* DH1726D16-ZFU05 знак строкой цифр и {m}, как фильтр */
+      const idOfTopZW = (r) => { if (!r || typeof r !== 'object') return null; const idsZW = [r.tankId, r.tank_id, r.id].map(canonTankId230).filter((c) => /^\d+$/.test(c) && c !== '0'); const uniqZW = [...new Set(idsZW)]; return uniqZW.length === 1 ? uniqZW[0] : null; }; 
+      const battlesOfTopZW = (r) => { if (!r) return null; const nZW = typeof r.battles === 'string' && /^\+?\d+(?:\.0+)?$/.test(r.battles.trim()) ? Number(r.battles.trim()) : r.battles; return Number.isSafeInteger(nZW) && nZW >= 0 && nZW <= 1000000 ? nZW : null; }; 
+      const markOfTopZW = (x) => { const rawZW = x && x.mastery && typeof x.mastery === 'object' && !Array.isArray(x.mastery) ? x.mastery.m : x && x.mastery; const nZW = typeof rawZW === 'string' && /^\+?\d+$/.test(rawZW.trim()) ? Number(rawZW.trim()) : rawZW;  return Number.isInteger(nZW) && nZW >= 0 && nZW <= 4 ? nZW : null; }; 
       const tankIdOutZW = (r) => { const c = idOfTopZW(r); if (c == null) return null; const n = Number(c); return Number.isSafeInteger(n) ? n : c; };
       const tupleZM = (r) => r ? [idOfTopZW(r), r.tankId, r.tank_id, r.id, r.battles, r.wins, r.mastery, r.masteryState, r.masteryStale, r.masteryAt, r.isPremium, r.avgDamage, r.winrate, r.damageTotal != null ? r.damageTotal : r.damage, r.name, r.tier, r.nation, r.type, r.image, r.imageLarge] : null; // DH1746D16-ZGA05 подпись derive видит устаревание знака
       const sigZM = [];
@@ -1723,7 +1720,7 @@ function deriveTopTanks(s){
       const sigEqZM = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((t, i) => t === b[i] || (Array.isArray(t) && Array.isArray(b[i]) && t.every((v, j) => v === b[i][j])));
       if (deriveCacheZM && sigEqZM(deriveCacheZM.sig, sigZM)) {
         s.topTanks = deriveCacheZM.top.map((r) => Object.assign({}, r));
-        for (const r of s.vehicles.rows) { const known = r && deriveCacheZM.marks.get(idOfTopZW(r)); if (known && known.mastery != null && (markOfTopZW(r) == null || known.mastery > markOfTopZW(r))) { r.mastery = known.mastery; r.masteryState = known.masteryState; r.masteryStale = known.masteryStale; r.masteryAt = known.masteryAt; } } /* DH1726D16-ZFU05 + DH1746D16-ZGA05 */
+        for (const r of s.vehicles.rows) { const known = r && deriveCacheZM.marks.get(idOfTopZW(r)); if (known && known.mastery != null && (markOfTopZW(r) == null || known.mastery > markOfTopZW(r))) { r.mastery = known.mastery; r.masteryState = known.masteryState; r.masteryStale = known.masteryStale; r.masteryAt = known.masteryAt; } } 
         return s;
       }
       // Фронт D (скриншоты 2.2.9): топ не устаревает относительно
@@ -1732,7 +1729,7 @@ function deriveTopTanks(s){
       // 26 в старом топе), при равенстве — vehicles как свежий снимок.
       // ПDN4-230: дубли tankId — один ряд.
       const seenTank = new Map();
-      const put = (r, fresh) => { const battlesZW = battlesOfTopZW(r); if (!r || battlesZW == null || battlesZW <= 0) return; const k = idOfTopZW(r); if (k == null) return; const prev = seenTank.get(k); const markOf = markOfTopZW; /* DH1726D16-ZFU05 */ const mergeMark = (dst, a, b) => { const ma = markOf(a), mb = markOf(b); if (dst.isPremium == null) dst.isPremium = a.isPremium != null ? a.isPremium : b.isPremium; if (ma == null && mb == null) return; dst.mastery = Math.max(ma == null ? -1 : ma, mb == null ? -1 : mb); const srcMark = dst.mastery === ma ? a : b; if (ma != null && mb != null && ma !== mb) dst.masteryState = 'contradiction'; else dst.masteryState = srcMark.masteryState; dst.masteryStale = srcMark.masteryStale; dst.masteryAt = srcMark.masteryAt; }; /* DH1746D16-ZGA05 */ if (!prev || battlesZW > battlesOfTopZW(prev) || (fresh && battlesZW === battlesOfTopZW(prev))) { const merged = Object.assign({}, r, { tankId: tankIdOutZW(r), battles: battlesZW }); if (markOf(r) != null) merged.mastery = markOf(r); if (prev) mergeMark(merged, prev, r); seenTank.set(k, merged); } /* DH1726D16-ZFU04/ZFU05 выход топа числами канона */ else if (prev) { mergeMark(prev, prev, r); } }; // П23CK-HJ01 + П24BI-NA01: знак по максимуму известных, явный 0 не понижает Мастер, расхождение — contradiction
+      const put = (r, fresh) => { const battlesZW = battlesOfTopZW(r); if (!r || battlesZW == null || battlesZW <= 0) return; const k = idOfTopZW(r); if (k == null) return; const prev = seenTank.get(k); const markOf = markOfTopZW;  const mergeMark = (dst, a, b) => { const ma = markOf(a), mb = markOf(b); if (dst.isPremium == null) dst.isPremium = a.isPremium != null ? a.isPremium : b.isPremium; if (ma == null && mb == null) return; dst.mastery = Math.max(ma == null ? -1 : ma, mb == null ? -1 : mb); const srcMark = dst.mastery === ma ? a : b; if (ma != null && mb != null && ma !== mb) dst.masteryState = 'contradiction'; else dst.masteryState = srcMark.masteryState; dst.masteryStale = srcMark.masteryStale; dst.masteryAt = srcMark.masteryAt; };  if (!prev || battlesZW > battlesOfTopZW(prev) || (fresh && battlesZW === battlesOfTopZW(prev))) { const merged = Object.assign({}, r, { tankId: tankIdOutZW(r), battles: battlesZW }); if (markOf(r) != null) merged.mastery = markOf(r); if (prev) mergeMark(merged, prev, r); seenTank.set(k, merged); }  else if (prev) { mergeMark(prev, prev, r); } }; // П23CK-HJ01 + П24BI-NA01: знак по максимуму известных, явный 0 не понижает Мастер, расхождение — contradiction
       for (const r of (Array.isArray(s.topTanks) ? s.topTanks : [])) put(r, false);
       for (const r of s.vehicles.rows) put(r, true);
       // ПAL-CV01: топ — шесть самых играемых; вся техника остаётся в
