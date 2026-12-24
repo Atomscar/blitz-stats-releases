@@ -62,7 +62,7 @@ jobs:
           done
           NEW_V="$(grep -m1 '^version:' channel-artifact/latest.yml | awk '{print $2}')"
           [ "$NEW_V" = "2.3.4" ] || { echo "::error::манифест артефакта версии $NEW_V, ожидалась 2.3.4"; exit 1; }
-          PCT="$(grep -m1 '^stagingPercentage:' channel-artifact/latest.yml | awk '{print $2}')"
+          PCT="$(grep -m1 '^stagingPercentage:' channel-artifact/latest.yml | awk '{print $2}' || true)"
           if [ -n "$PCT" ] && [ "$PCT" != "100" ]; then echo "::error::stagingPercentage манифеста $PCT, ожидалось 100 или отсутствие (100)"; exit 1; fi
           echo "stagingPercentage манифеста: ${PCT:-отсутствует = 100}"
 
