@@ -1,3 +1,5 @@
+# Адаптировано фаза 16 фронт A под releases-репо: приложение в src/.
+# Синхронизировано фаза 32 фронт F из живого дерева (src-build -> src).
 # Code quality gates (ПСК1, 2.3.0): ast-grep уже в gate/all;
 # здесь jscpd (дубли) + dependency-cruiser (границы модулей) как
 # РАТЧЕТ по измеренному baseline (tools/code-quality-baseline.json):
@@ -13,10 +15,10 @@ on:
   workflow_call: # П24BA-MD05: gate/all зовёт как reusable
   push:
     branches: [main]
-    paths: ["src-build/**", ".github/workflows/code-quality.yml"]
+    paths: ["src/**", ".github/workflows/code-quality.yml"]
   pull_request:
     branches: [main]
-    paths: ["src-build/**", ".github/workflows/code-quality.yml"]
+    paths: ["src/**", ".github/workflows/code-quality.yml"]
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
@@ -40,44 +42,44 @@ jobs:
         with:
           node-version: "22.19.0"
           cache: npm
-          cache-dependency-path: src-build/package-lock.json
+          cache-dependency-path: src/package-lock.json
       - name: CI tools install (lockfile, NM2238-C F12)
         run: npm ci --prefix tools/ci-tools --ignore-scripts --no-audit --no-fund
       - name: jscpd duplicates report (lockfile)
-        working-directory: src-build
+        working-directory: src
         run: ../tools/ci-tools/node_modules/.bin/jscpd --config .jscpd.json .
       - name: dependency-cruiser boundaries report (pinned)
-        working-directory: src-build
+        working-directory: src
         run: >-
           ../tools/ci-tools/node_modules/.bin/dependency-cruiser --config .dependency-cruiser.cjs
           --output-type json --exclude 'node_modules|\.min\.js$|tools/.*\.test\.cjs$'
           . > depcruise-report.json
       - name: Ratchet vs baseline (рост = красный)
-        working-directory: src-build
+        working-directory: src
         run: >-
           node tools/code-quality-ratchet.cjs
           --jscpd jscpd-report/jscpd-report.json
           --depcruise depcruise-report.json
       - name: Install (lockfile, biome из devDeps)
-        run: node src-build/tools/ci-retry.cjs --cwd src-build -- npm ci --ignore-scripts --no-audit --no-fund
+        run: node src/tools/ci-retry.cjs --cwd src -- npm ci --ignore-scripts --no-audit --no-fund
       - name: Biome lint-долг по классам (ратчет, рост = красный)
         # biome ci падает только на error; warnings/infos раньше
         # росли без потолка (1250/87 на 13 Dec). Ратчет по классам:
         # новый класс или рост сверх baseline = красный.
         run: |
           set +e
-          src-build/node_modules/.bin/biome ci --reporter=json \
-            --max-diagnostics=10000 src-build > biome-report.json
+          src/node_modules/.bin/biome ci --reporter=json \
+            --max-diagnostics=10000 src > biome-report.json
           set -e
-          node src-build/tools/biome-ratchet.cjs biome-report.json
+          node src/tools/biome-ratchet.cjs biome-report.json
       - name: Reports artifact
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: code-quality-reports
           path: |
-            src-build/jscpd-report/
-            src-build/depcruise-report.json
+            src/jscpd-report/
+            src/depcruise-report.json
             biome-report.json
           retention-days: 14
           if-no-files-found: warn
@@ -98,21 +100,21 @@ jobs:
         with:
           node-version: "22.19.0"
           cache: npm
-          cache-dependency-path: src-build/package-lock.json
+          cache-dependency-path: src/package-lock.json
       - name: Install (lockfile, С7 retry сети)
-        run: node src-build/tools/ci-retry.cjs --cwd src-build -- npm ci --ignore-scripts --no-audit --no-fund
+        run: node src/tools/ci-retry.cjs --cwd src -- npm ci --ignore-scripts --no-audit --no-fund
       - name: "esbuild пин-версией (фаза32 H: как unit-tests)"
-        working-directory: src-build
+        working-directory: src
         run: node tools/ci-retry.cjs -- npm install --no-save --ignore-scripts --no-audit --no-fund esbuild@0.28.2
       - name: Unit with coverage (lcov)
-        working-directory: src-build
+        working-directory: src
         run: >-
           node --experimental-test-coverage
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=lcov --test-reporter-destination=coverage.lcov
           --test-timeout=120000 --test "tools/**/*.test.cjs" "tools/**/*.test.js"
       - name: Coverage floor ratchet + renderer inline ratchet (С13)
-        working-directory: src-build
+        working-directory: src
         run: |
           node tools/coverage-ratchet.cjs --lcov coverage.lcov
           node tools/renderer-inline-ratchet.cjs
@@ -121,6 +123,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-lcov
-          path: src-build/coverage.lcov
+          path: src/coverage.lcov
           retention-days: 14
           if-no-files-found: warn
