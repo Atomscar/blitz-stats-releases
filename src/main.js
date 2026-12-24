@@ -5959,14 +5959,14 @@ function getState(opts) {
     const list = store.snapshots || [];
     if (!list.some((x) => x && x.date === todayStr)) { recordSnapshot(false); saveStore(); }
   }
-  maybeFetchServerSnapshots(); // 2.2.3: серверные снимки — фоном, не чаще раза в час
-  // 2.2.7: все цифры главного окна и виджета проходят детерминированную проверку; невозможное значение становится «—», а не ложной цифрой.
+  maybeFetchServerSnapshots(); // 2.2.3: серверные снимки фоном, ≤1/час
+  // 2.2.7: цифры главного окна/виджета проходят проверку; невозможное — «—», не ложная цифра.
   const checkedStats = !widgetOnly ? currentStatsValidation() : currentStatsValidation(true); // DH1654-LC05
   const coreStats = checkedStats.sanitized;
   const trackingState = store.tracking ? (coreStats.tracking || { startedAt: store.tracking.startedAt, nickname: store.tracking.nickname, rows: [], total: { battles: 0, wins: 0, damage: 0, winrate: null, stats: { battles: 0, wins: 0, damage: 0 } }, hasBattles: false, updatedAt: null, fieldsV2: !!store.tracking.fieldsV2 }) : null;
   const sessionTanksState = store.tracking ? (coreStats.tracking ? { startedAt: coreStats.tracking.startedAt, accountId: store.tracking.accountId != null ? store.tracking.accountId : (coreStats.tracking.accountId != null ? coreStats.tracking.accountId : null), region: store.tracking.region || coreStats.tracking.region || null, nickname: coreStats.tracking.nickname, rows: coreStats.tracking.rows, total: Object.assign({}, coreStats.tracking.total, { avgDamage: coreStats.tracking.total?.battles ? Math.round(coreStats.tracking.total.damage / coreStats.tracking.total.battles) : null }), hasBattles: coreStats.tracking.hasBattles, updatedAt: coreStats.tracking.updatedAt } : { startedAt: store.tracking.startedAt, accountId: store.tracking.accountId != null ? store.tracking.accountId : null, region: store.tracking.region || null, nickname: store.tracking.nickname, rows: [], total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
   const sessionSnap = WidgetSessionSync.reconcileSession(coreStats.session, sessionTanksState); // СИНХ230: верх сессии и танки — один снимок, расхождение помечено
-  const duoState = store.duo ? (coreStats.duo || { startedAt: store.duo.startedAt, partnerInfo: store.duo.partner, me: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, partner: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
+  const duoState = store.duo && store.account && store.duo.accountId && String(store.account.account_id) === String(store.duo.accountId) ? (coreStats.duo || { startedAt: store.duo.startedAt, partnerInfo: store.duo.partner, me: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, partner: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, total: { battles: 0, wins: 0, damage: 0, winrate: null, avgDamage: null }, hasBattles: false, updatedAt: null }) : null;
   const clanState = store.clanStats ? Object.assign({}, store.clanStats, { careers: coreStats.clanCareers || [] }) : null;
   const watchlistState = { entries: coreStats.watchlistEntries || [], updatedAt: watchlistView ? watchlistView.updatedAt : null };
   // ПСКАЛ17-230: vehicles.rows и topTanks — одни танки дважды; vehicles есть — topTanks не шлём (deriveTopTanks).
@@ -6799,7 +6799,7 @@ async function selectAccount(accountId, nickname, region) {
   const k = requireApiKey(); if (!k.ok) return k;
   const acc = { account_id: typeof accountId === 'number' ? accountId : typeof accountId === 'string' && /^\+?\d+$/.test(accountId.trim()) ? Number(accountId.trim()) : NaN /* ПDH0144D16-TF04 +ID, как поиск */, nickname: cleanAccountNickname(nickname), region: regionNormSA };
   if (!Number.isSafeInteger(acc.account_id) || acc.account_id < 1) return { ok: false, reason: 'bad-id', message: 'Неверный ID аккаунта: нужно целое положительное число.' }; // ПТ-КОММУН230 + DH0844-CK06: 20-значный ID не округляется в чужой
-  // 2.2.6 RACE: два быстрых выбора аккаунта подряд — побеждает только последний вызванный; медленный ответ первого не пишет карьеру/сессию поверх уже выбранного второго (см. проверку gen ниже).
+  // 2.2.6 RACE: два быстрых выбора подряд — побеждает последний; медленный первый не пишет поверх второго (gen ниже).
   const gen = ++accountGen; if (authProlongateAbortZEZ) authProlongateAbortZEZ.abort(); /* ПDH1546D16-ZEZ03 */
   Resilience230.resetCopyRegistry230(); // DH0944D16-ZAC03 смена аккаунта: lastText прежнего не восстанавливается
   try {
@@ -6810,7 +6810,7 @@ async function selectAccount(accountId, nickname, region) {
     if (d.status !== 'ok' || !d.data || !d.data[acc.account_id]) { recordApiError('account/info', d, null); return { ok: false, reason: 'api-error', message: d.status === 'ok' ? 'API не вернул статистику этого аккаунта (аккаунт не найден или данные скрыты). Проверьте ID и регион.' : wgApiErrorMessage(d, 'статистика аккаунта') }; } // DH1604-JY02: скрытый/не найденный назван честно, как web
     const info = d.data[acc.account_id]; if (!info || typeof info !== 'object' || Array.isArray(info) || (info.account_id != null && (typeof info.account_id === 'string' && /^\+?\d+$/.test(info.account_id.trim()) /* DH1354D16-ZDR07 +ID как в поиске */ ? Number(info.account_id.trim()) : info.account_id) !== acc.account_id)) { recordApiError('account/info', d, null); return { ok: false, reason: 'api-error', message: 'Wargaming API вернуло статистику другого аккаунта — прежний аккаунт не заменён, попробуйте ещё раз.' }; } // П28OH28DH-OH02 класс: выбор и WG-вход
     acc.nickname = cleanAccountNickname(info.nickname) || acc.nickname;
-    // ПО-230: топ и tracking готовятся ДО мутации store; параллельный select не архивирует полуприменённое состояние, а проигравший вообще ничего не трогает. Финальный gen-check — перед применением.
+    // ПО-230: топ/tracking готовятся ДО мутации store; проигравший ничего не трогает, финальный gen-check перед применением.
     const careerNext = guardCareer(buildCareer(acc.account_id, info), { persist: false, region: acc.region }) // П25CV-QO01;
     const topGen = ++topTanksGen;
     const [topTanks, trackingData] = await Promise.all([
@@ -6838,7 +6838,7 @@ async function selectAccount(accountId, nickname, region) {
     vehiclesView = null; vehiclesError = null; lastVehiclesFetch = 0; // П24BE-MP07: техника прежнего игрока не переживает смену аккаунта
     topTanksError = null; // новый аккаунт — старая ошибка топа прошлого аккаунта не показывается (ошибка новой загрузки — в topTanksLastError ниже)
     if (!sameAccount) { setStoreField('duo', null); duoView = null; } // new account -> old duo bases are invalid; П24AS-LF04 тот же — взвод жив
-    // 2.1.9: reset the view on account change (same fix as web 2.1.8.6): a leftover mode ('rated') or period ('session'/'today') from the previous player made the new player's winrate and avg damage show as dashes — those views are computed from rated/session battles the freshly picked account does not have yet, even though the career battles number loaded fine. A new player always opens on 'Обычные бои' + 'Всё время' — career stats visible at once.
+    // 2.1.9: вид при смене аккаунта сбрасывается (как web 2.1.8.6): чужой mode/period давал прочерки вместо винрейта/урона; новый игрок открывается на «Обычные бои» + «Всё время».
     if (!sameAccount) { setStoreField('mode', 'regular'); setStoreField('period', 'all'); setStoreField('customPeriod', null); } // П24AS-LF04 + П26DS-TA03
     store.settings.region = acc.region;
     store.settings.nickname = acc.nickname;
@@ -6849,7 +6849,7 @@ async function selectAccount(accountId, nickname, region) {
     if (store.career.lastBattleTime) setStoreField('lastBattleTime', store.career.lastBattleTime);
     setStoreField('lastRefreshSkipped', false);
     recordSnapshot(true); ensureDailyBase(true); maybeFetchServerSnapshots();
-    if (sameAccount) { setStoreField('session', prevSession); setStoreField('sessionBattles', prevSessionBattles); setStoreField('duo', prevDuo); if (prevMode) setStoreField('mode', prevMode); if (prevPeriod) setStoreField('period', prevPeriod); } // П24AS-LF04: повторный выбор себя сессию не уничтожает
+    if (sameAccount) { if (store.session === prevSession) setStoreField('session', prevSession); setStoreField('sessionBattles', prevSessionBattles); if (store.duo === prevDuo) setStoreField('duo', prevDuo); if (prevMode) setStoreField('mode', prevMode); if (prevPeriod) setStoreField('period', prevPeriod); } // П24AS-LF04+П23DU234: повторный выбор себя сессию не уничтожает, карантин не отменяется
     else {
       sessionGen += 1; resetAiSessionWatcher(); // П23BH-FF03 смена аккаунта
       setStoreField('session', { accountId: store.account ? store.account.account_id : null, region: store.account ? store.account.region : null, /* П27GC-XF10 владелец сессии */ startedAt: new Date().toISOString(), gameDay: gameDayStr(), baseBattles: store.career.regularBattles, baseDamage: store.career.damageDealt != null ? store.career.damageDealt : store.career.regularBattles != null && store.career.avgDamage != null ? store.career.avgDamage * store.career.regularBattles : null /* П30VJ03 неизвестный урон — база null, не 0 */, baseWins: store.career.wins, ...sessionMetricBase(store.career), battles: 0, damage: 0, wins: 0 });
@@ -6862,7 +6862,7 @@ async function selectAccount(accountId, nickname, region) {
       if (topTanksLastError) topTanksError = topTanksLastError;
     }
     // Tracking подготовлен до мутаций; best-effort: при сбое tanks/stats tracking остаётся null и вкладка сессии предложит ручной старт.
-    if (sameAccount && prevTracking) { setStoreField('tracking', prevTracking); } // П24AS-LF04
+    if (sameAccount && prevTracking && store.tracking === prevTracking) { setStoreField('tracking', prevTracking); } // П24AS-LF04+П23DU234
     else if (trackingData?.ok && trackingData.tracking) {
       setStoreField('tracking', trackingData.tracking);
       trackingView = computeTrackingView(trackingData.tanks, careerNext);
@@ -10302,9 +10302,9 @@ async function linkWgAccount(auth, region) {
     recordSnapshot(true); ensureDailyBase(true);
     if (sameAccount) {
       // П26DS-TA04: тот же аккаунт — сессия и вид живут, токен обновлён ниже.
-      if (prevSession) setStoreField('session', prevSession);
+      if (prevSession && store.session === prevSession) setStoreField('session', prevSession); // П23DU234 карантин не отменяется
       if (prevSessionBattles) setStoreField('sessionBattles', prevSessionBattles);
-      if (prevDuo) setStoreField('duo', prevDuo);
+      if (prevDuo && store.duo === prevDuo) setStoreField('duo', prevDuo); // П23DU234
       if (prevMode) setStoreField('mode', prevMode);
       if (prevPeriod) setStoreField('period', prevPeriod);
       setStoreField('customPeriod', prevCustomPeriod || null);
@@ -10323,7 +10323,7 @@ async function linkWgAccount(auth, region) {
       if (topTanksLastError) topTanksError = topTanksLastError;
     }
     // П27EW-VO10: тот же аккаунт — прежняя база танков живёт; новый — подготовленный трекинг применяется (сбой tanks/stats — ручной старт).
-    if (prevTrackingEW) { setStoreField('tracking', prevTrackingEW); }
+    if (prevTrackingEW && store.tracking === prevTrackingEW) { setStoreField('tracking', prevTrackingEW); } // П23DU234
     else if (linkTrackingData?.ok && linkTrackingData.tracking) {
       setStoreField('tracking', linkTrackingData.tracking);
       trackingView = computeTrackingView(linkTrackingData.tanks, careerNext);
@@ -10644,7 +10644,7 @@ async function startDuoSession(partnerId, partnerNick, region) {
 }
 async function refreshDuo(force) {
   if (!store.duo) { duoView = null; return { ok: false, reason: 'no-duo' }; }
-  if (duoInFlight) { if (force) { duoPendingForce = true; duoPendingForceGen = accountGen; } return { ok: false, reason: 'already-fetching', queued: !!force, message: 'Обновление уже идёт — подождите секунду.' }; } // ПDH0506D16-VM04 ручной force не теряется
+  if (duoInFlight) { if (force) { duoPendingForce = true; duoPendingForceGen = accountGen; } return { ok: false, reason: 'already-fetching', queued: !!force, message: 'Обновление уже идёт — подождите секунду.' }; } // ПDH0506D16-VM04 force не теряется
   const now = Date.now();
   if (!force && now - lastDuoFetch >= 0 && now - lastDuoFetch < Math.max(currentRefreshMs(), 30000)) return { ok: true, view: duoView }; // ПМ п.4
   if (!store.account || !store.duo.accountId || String(store.account.account_id) !== String(store.duo.accountId)) return { ok: false, reason: 'account-changed' /* П23DU234 отсутствие метки — чужой, не свой */, message: 'Аккаунт сменился — начните парную сессию заново.' };
@@ -10655,19 +10655,19 @@ async function refreshDuo(force) {
     const r = await fetchPlayerCareer(duoRef.partner.account_id, duoRef.partner.nickname, duoRef.partner.region, k.key);
     // ПО-230: stop/reset/смена аккаунта во время fetch не воскресают.
     if (!store.duo || store.duo !== duoRef || store.duo.startedAt !== duoStartedAt || gen !== accountGen) return { ok: true, stale: true, view: duoView };
-    if (!r.ok) { lastDuoFetch = Date.now(); return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + (r.message || 'ошибка сети') }; } // ПDH0506D16-VM03 ошибка партнёра ставит троттл, как web
+    if (!r.ok) { lastDuoFetch = Date.now(); return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + (r.message || 'ошибка сети') }; } // ПDH0506D16-VM03 троттл, как web
     const nextDuo = computeDuoView(r.player.career);
     const duoChanged = JSON.stringify(nextDuo && [nextDuo.me, nextDuo.partner]) !== JSON.stringify(duoView && [duoView.me, duoView.partner]);
     duoView = nextDuo;
     lastDuoFetch = Date.now(); if (duoChanged) { saveStore(); broadcast(); } // ПМ п.4
     return { ok: true, view: duoView };
-  } catch (e) { if (!store.duo || store.duo !== duoRef || store.duo.startedAt !== duoStartedAt || gen !== accountGen) return { ok: true, stale: true, view: duoView }; lastDuoFetch = Date.now(); return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + ((e?.message) || 'ошибка сети') }; } // ПDH0506D16-VM03 бросок fetch обработан и ставит троттл, как web
+  } catch (e) { if (!store.duo || store.duo !== duoRef || store.duo.startedAt !== duoStartedAt || gen !== accountGen) return { ok: true, stale: true, view: duoView }; lastDuoFetch = Date.now(); return { ok: false, reason: 'api-error', message: 'Не удалось обновить парную сессию: ' + ((e?.message) || 'ошибка сети') }; } // ПDH0506D16-VM03 троттл, как web
   finally { duoInFlight = false; if (typeof duoPendingForce !== 'undefined' && duoPendingForce) { const __pfGen = duoPendingForceGen; duoPendingForce = false; if (__pfGen === accountGen) refreshDuo(true).catch((e) => { noteSwallowedError(e); }); } } // ПDH0506D16-VM04
 }
 async function resetDuoSession() {
-  if (!store.duo) return { ok: false, reason: 'no-duo', message: 'Парная сессия не начата.' };
+  if (!store.duo) return { ok: false, reason: 'no-duo', message: 'Парная сессия не начата.' }; if (!store.account || !store.duo.accountId || String(store.account.account_id) !== String(store.duo.accountId)) return { ok: false, reason: 'account-changed', message: 'Аккаунт сменился — начните парную сессию заново.' }; // П23DU234: без метки/чужой — отказ, как refresh
   const d = store.duo;
-  // MAXE-02-230: атомарный переснимок ОБЕИХ баз от одного момента. Раньше basePartner обновлялась только из duoView (в памяти): после рестарта duoView=null, база партнёра оставалась старой и дельта партнёра после reset не была нулевой. Теперь сначала свежий fetch партнёра; при ошибке сети — честный отказ, базы не трогаем.
+  // MAXE-02-230: атомарный переснимок ОБЕИХ баз от одного момента: свежий fetch партнёра; при ошибке сети честный отказ, базы не трогаем (duoView после рестарта null).
   const k = requireApiKey(); if (!k.ok) return k;
   const gen = accountGen;
   const [r, rMe] = await Promise.all([fetchPlayerCareer(d.partner.account_id, d.partner.nickname, d.partner.region, k.key), store.account ? fetchPlayerCareer(store.account.account_id, store.account.nickname, store.account.region || d.partner.region, k.key) : Promise.resolve({ ok: false, message: 'аккаунт не выбран' })]);

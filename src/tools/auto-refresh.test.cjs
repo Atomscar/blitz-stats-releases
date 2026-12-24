@@ -251,7 +251,13 @@ test('планировщик: упавший onTick не ломает распи
 
 test('grep-гейты: дедлайн в main/state, декремента в рендерере нет', () => {
   const main = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  const renderer = fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8');
+  // ПAN-234: отсчёт/баннер свежести вынесены из inline в
+  // renderer/freshness-paint234.js — grep-гейты смотрят оба настоящих
+  // источника рендерера поименно, утверждения не ослаблены.
+  const renderer =
+    fs.readFileSync(path.join(ROOT, 'renderer', 'index.html'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(ROOT, 'renderer', 'freshness-paint234.js'), 'utf8');
   const preload = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
@@ -271,10 +277,10 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   assert.ok(renderer.includes('Math.ceil((deadline -'), 'отсчёт рендерера считается от дедлайна');
   /* DH2146D16-ZJG07: потолок countdown (интервал+30) синхронен. */
   assert.ok(
-    renderer.includes('Math.min(Math.ceil(ivMs/1000) + 30,'),
+    renderer.includes('Math.min(Math.ceil(ivMs / 1000) + 30,'),
     'потолок countdown в рендерере — копия auto-refresh.js',
   );
-  assert.ok(renderer.includes('now - deadline > 2*ivMs'), 'страховка >2 интервалов');
+  assert.ok(renderer.includes('now - deadline > 2 * ivMs'), 'страховка >2 интервалов');
   assert.ok(
     renderer.includes(
       "document.addEventListener('visibilitychange', ()=>{ if(document.hidden) return; paintCountdown();",
@@ -283,7 +289,9 @@ test('grep-гейты: дедлайн в main/state, декремента в р�
   );
   // Рендерер-триггер по истечении счётчика убран: refresh(false) в
   // рендерере только внутри paintCountdown (страховка).
-  const refreshFalse = renderer.split('window.blitz.refresh(false)').length - 1;
+  // ПAN-234: biome-формат модуля разрывает цепочку window.blitz /
+  // .refresh(false) по строкам — счёт тем же поименным regex.
+  const refreshFalse = (renderer.match(/window\.blitz\s*\.refresh\(false\)/g) || []).length;
   // П23CK: второй именованный вызов — online-обработчик BZ02 (сеть
   // вернулась), не таймерный триггер; гейт считает оба поименно.
   assert.equal(refreshFalse, 2, 'refresh(false) в рендерере: страховка + online BZ02');

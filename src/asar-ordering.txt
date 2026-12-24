@@ -257,6 +257,7 @@ renderer/section-a4-ui.js
 renderer/advice-validate230.js
 renderer/diag-license230.js
 renderer/widget-panel230.js
+renderer/freshness-paint234.js
 renderer/section-a12-ui.js
 renderer/tank-image230.js
 renderer/tank3d-model-core.js

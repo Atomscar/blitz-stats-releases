@@ -129,7 +129,7 @@ const ASAR_ORDERING = Object.freeze([
   'renderer/3d-effects.js',
   'renderer/section-a4-screens.js', 'renderer/desktop-wave103.js', 'renderer/keyboard230-view.js', 'renderer/lab-html230.js',
   'renderer/section-a4-ui.js',
-  'renderer/advice-validate230.js', 'renderer/diag-license230.js', 'renderer/widget-panel230.js', 'renderer/section-a12-ui.js', 'renderer/tank-image230.js', 'renderer/tank3d-model-core.js',
+  'renderer/advice-validate230.js', 'renderer/diag-license230.js', 'renderer/widget-panel230.js', 'renderer/freshness-paint234.js', 'renderer/section-a12-ui.js', 'renderer/tank-image230.js', 'renderer/tank3d-model-core.js',
   'renderer/tank3d-model.js', 'renderer/web-vitals-attribution.js', 'renderer/marks-tracker230.js',
   'renderer/specs-diff230.js', 'renderer/own-meta230.js', 'renderer/stats230-view.js', 'renderer/drop-import230.js', 'renderer/local-tick232.js', 'renderer/cmdk-palette232.js',
   'renderer/to-top-fire232.js', 'renderer/widget-menu232.js',

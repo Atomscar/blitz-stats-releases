@@ -1,1605 +1,2252 @@
 {
-  "comment": "ПBF16-230 (13 Dec 2026): все пустые/comment-only/promise catch в прод-дереве заменены на отметку globalThis.__blitzNoteSwallowed(e) (счётчик в диагностике main/renderer), baseline = 0 по всем файлам. Ratchet только вниз: рост любого счётчика = красный гейт. 13 Dec 2026 пакет «Catch-ratchet baseline для новых модулей волн»: добавлены ai-max230/ai-monitoring230/live-diag230/ocr-worker-entry/replay-source230/sac230/screenshot230/perf-budgets230 (появился во время пакета) по факту замера гейтом 0/0/0 (пустых catch нет, все catch с осмысленным fallback); существующие записи не подняты. 13 Dec 2026 пакет «catch-ratchet baseline новых модулей»: добавлены external-p1-230/replay-import230/replay-stream230/replay-worker230 по факту замера гейтом 0/0/0 (пустых catch нет: external-p1-230 без catch вовсе, остальные catch с логом/обработкой); system-net-core230 уже был в baseline 0/0/0, toast-freshness230 — тест в tools/, не прод-модуль; существующие записи не подняты. 13 Dec 2026 пакет «catch-ratchet baseline game-features-core2/widget core230»: renderer/game-features-core2.js (catch нет вовсе), widget-extras-core230.js и widget-layout-core230.js (все catch с осмысленным fallback либо noteSwallowed) — записи 0/0/0 по факту замера гейтом; существующие записи не подняты. 13 Dec 2026 распил main.js порция 2: main-core2-230.js — запись 0/0/0 (пустых catch нет, все catch с fallback либо noteSwallowed); существующие записи не подняты. 13 Dec 2026 распил main.js порция 3: main-core3-230.js — запись 0/0/0 (пустых catch нет, все catch с fallback либо noteSwallowed); существующие записи не подняты. 13 Dec 2026 распил порция 4: main-core4-230.js — запись 0/0/0 (пустых catch нет, все catch с noteSwallowed); существующие записи не подняты. 13 Dec 2026 ремонт гейтов LU-MF: добавлены .dependency-cruiser.cjs и renderer/marks-tracker230.js по факту замера гейтом 0/0/0 (catch в файлах нет); существующие записи не подняты, пустой catch widget-extras-core230.js закрыт noteSwallowed, а не baseline. 13 Dec 2026 волна ремонта 190: добавлены ocr-consensus230/renderer/own-meta230/renderer/specs-diff230/resilience230/stats230 по факту замера 0/0/0; существующие записи не подняты. 13 Dec 2026 срочный ремонт лицензия NSIS+unit: добавлены ppocr230.js/renderer/stats230-view.js/tournaments230.js по факту замера гейтом 0/0/0 (ppocr230: catch 2 с обработкой, stats230-view: catch нет, tournaments230: catch 2 с обработкой); существующие записи не подняты. 13 Dec 2026 ремонт gates/unit: добавлены freshness230/widget-ux230/widget-session-sync230 (catch в файлах нет вовсе) и medals-catalog230 (каталог данных, catch нет) по факту замера 0/0/0; существующие записи не подняты. ФB-2б 13 Dec 2026: update-attempts-core230/update-attempts230 добавлены по факту замера гейтом 0/0/0; существующие записи не подняты. Фаза 23 фронт G 14 Dec 2026: permission-policy230.js (фронт F) добавлен по факту замера 0/0/0 (catch в файле нет); существующие записи не подняты. Фаза 23 фронт L 14 Dec 2026: keyboard230.js и renderer/keyboard230-view.js добавлены по факту замера 0/0/0 (все catch с noteSwallowed); существующие записи не подняты. Фаза31 (17 Dec 2026): добавлены записи факта 0 для 9 новых модулей (advice-guard-core230, embedded-ipv4-230, key-nick230, license-fallback230, net-fetch-dedupe230, png-whole230, preload-error230, widget-audit-core230, widget-drag230); потолки существующих не поднимались.",
+  "comment": "ПBF16-230 (13 Dec 2026): все пустые/comment-only/promise catch в прод-дереве заменены на отметку globalThis.__blitzNoteSwallowed(e) (счётчик в диагностике main/renderer), baseline = 0 по всем файлам. Ratchet только вниз: рост любого счётчика = красный гейт. 13 Dec 2026 пакет «Catch-ratchet baseline для новых модулей волн»: добавлены ai-max230/ai-monitoring230/live-diag230/ocr-worker-entry/replay-source230/sac230/screenshot230/perf-budgets230 (появился во время пакета) по факту замера гейтом 0/0/0 (пустых catch нет, все catch с осмысленным fallback); существующие записи не подняты. 13 Dec 2026 пакет «catch-ratchet baseline новых модулей»: добавлены external-p1-230/replay-import230/replay-stream230/replay-worker230 по факту замера гейтом 0/0/0 (пустых catch нет: external-p1-230 без catch вовсе, остальные catch с логом/обработкой); system-net-core230 уже был в baseline 0/0/0, toast-freshness230 — тест в tools/, не прод-модуль; существующие записи не подняты. 13 Dec 2026 пакет «catch-ratchet baseline game-features-core2/widget core230»: renderer/game-features-core2.js (catch нет вовсе), widget-extras-core230.js и widget-layout-core230.js (все catch с осмысленным fallback либо noteSwallowed) — записи 0/0/0 по факту замера гейтом; существующие записи не подняты. 13 Dec 2026 распил main.js порция 2: main-core2-230.js — запись 0/0/0 (пустых catch нет, все catch с fallback либо noteSwallowed); существующие записи не подняты. 13 Dec 2026 распил main.js порция 3: main-core3-230.js — запись 0/0/0 (пустых catch нет, все catch с fallback либо noteSwallowed); существующие записи не подняты. 13 Dec 2026 распил порция 4: main-core4-230.js — запись 0/0/0 (пустых catch нет, все catch с noteSwallowed); существующие записи не подняты. 13 Dec 2026 ремонт гейтов LU-MF: добавлены .dependency-cruiser.cjs и renderer/marks-tracker230.js по факту замера гейтом 0/0/0 (catch в файлах нет); существующие записи не подняты, пустой catch widget-extras-core230.js закрыт noteSwallowed, а не baseline. 13 Dec 2026 волна ремонта 190: добавлены ocr-consensus230/renderer/own-meta230/renderer/specs-diff230/resilience230/stats230 по факту замера 0/0/0; существующие записи не подняты. 13 Dec 2026 срочный ремонт лицензия NSIS+unit: добавлены ppocr230.js/renderer/stats230-view.js/tournaments230.js по факту замера гейтом 0/0/0 (ppocr230: catch 2 с обработкой, stats230-view: catch нет, tournaments230: catch 2 с обработкой); существующие записи не подняты. 13 Dec 2026 ремонт gates/unit: добавлены freshness230/widget-ux230/widget-session-sync230 (catch в файлах нет вовсе) и medals-catalog230 (каталог данных, catch нет) по факту замера 0/0/0; существующие записи не подняты. ФB-2б 13 Dec 2026: update-attempts-core230/update-attempts230 добавлены по факту замера гейтом 0/0/0; существующие записи не подняты. Фаза 23 фронт G 14 Dec 2026: permission-policy230.js (фронт F) добавлен по факту замера 0/0/0 (catch в файле нет); существующие записи не подняты. Фаза 23 фронт L 14 Dec 2026: keyboard230.js и renderer/keyboard230-view.js добавлены по факту замера 0/0/0 (все catch с noteSwallowed); существующие записи не подняты. Фаза31 (17 Dec 2026): добавлены записи факта 0 для 9 новых модулей (advice-guard-core230, embedded-ipv4-230, key-nick230, license-fallback230, net-fetch-dedupe230, png-whole230, preload-error230, widget-audit-core230, widget-drag230); потолки существующих не поднимались. АО234 (24 Dec 2026, контроль качества 08:24 CET): инвентарь расширен до пяти видов — catchReturnEmpty и promiseReturnEmpty поименно по файлам по факту замера, cap только вниз, новая заглушка без учёта краснит гейт; empty/commentOnly/promiseEmpty по-прежнему 0 по всем файлам.",
   "files": {
     ".dependency-cruiser.cjs": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "advice-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "advice-facts230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "advice-guard-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "advice-guard230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "advice-quality.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ai-grounding-claims230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ai-grounding-validate230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ai-grounding230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ai-max-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ai-max230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 1
     },
     "ai-monitoring-core230.js": {
+      "catchReturnEmpty": 4,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ai-monitoring230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "analytics-core229.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "analytics229.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "atomic-write-core.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "atomic-write.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "auto-refresh.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "automation-release.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "automation.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "autostart-paths.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "autostart.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "buyer-audit-session-ai/audit.html": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "career-floor-core.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "career-floor.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "celebrate-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "celebrate.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "coach230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "content-tracing230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "dedupe228.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-blockmap-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-blockmap.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-cache-io.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-cache.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-io.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-latest-yml.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-net.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-opts-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-opts.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-update-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "delta-update.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diag-sections-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diag-sections230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-core2.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-core3.js": {
+      "catchReturnEmpty": 8,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-core4.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-core5.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-core6.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-core7.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics-scrub230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "diagnostics.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "discord-activity.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "discord-rpc.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "embedded-ipv4-230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "external-p1-230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "fallback-tanks230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "farm.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "fingerprint-drift.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "fingerprint.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 1
     },
     "revoked-list234.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "freshness230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "game-detect.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "health-checks230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "health-core230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "health230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "hotkeys-capture.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "hotkeys-register.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "hotkeys.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "hwid-license.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity-core2.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity-core3.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity-zip230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity-core4.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity-core5.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 1
     },
     "integrity-core6.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity-core7.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "integrity.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ipc-payload-budget.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ipc-specs.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ipc-validate-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ipc-validate.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "key-layout.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "key-nick230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "keyboard230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "license-fallback230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "live-diag230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "log-rotate.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main-core2-230.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main-core230.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main-core3-230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main-core4-230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main-store-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main-store230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "main.js": {
+      "catchReturnEmpty": 76,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 8
     },
     "medals-catalog230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "net-fetch-dedupe230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "net-fetch-helpers.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "net-fetch.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "obs-alerts.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "obs-card.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "obs-overlay.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ocr-consensus230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ocr-scout-core.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ocr-scout.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ocr-utility-core.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ocr-utility.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ocr-worker-entry.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ota-decisions230.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ota-launch231.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ota-max230.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ota-monotonic232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "perf-budgets230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "period-tanks230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "permission-policy230.js": {
+      "catchReturnEmpty": 7,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pm228-ai230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pm228-fields230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pm228-core.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pm228-session230.js": {
+      "catchReturnEmpty": 4,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pm228.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "png-whole230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "popup-card-tank230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "popup-card-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "popup-medals230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "popup-card.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ppocr230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pr228-core.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "pr228.js": {
+      "catchReturnEmpty": 6,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "preload-error230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "preload.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "product-aggregates230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ps228-io232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ps228-core.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ps228-history232.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "ps228.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "quests.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/3d-effects.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/advice-validate230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/charts228-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/charts228-evo.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/charts228.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/cmdk-palette232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/coach229-ai-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/coach229-core.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/coach229.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/confetti-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/confetti.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/desktop-wave103.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/diag-license230.js": {
-      "empty": 0,
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
-      "promiseEmpty": 0
+      "empty": 0,
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/drop-import230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/early230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
+    },
+    "renderer/freshness-paint234.js": {
+      "catchReturnEmpty": 0,
+      "commentOnly": 0,
+      "empty": 0,
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/game-features-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/game-features-core2.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/game-features.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/index.html": {
+      "catchReturnEmpty": 11,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 1
     },
     "renderer/keyboard230-view.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/lab-html230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/marks-tracker230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/own-meta230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features-core2.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features-core3.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features-core4.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features-core5.js": {
+      "catchReturnEmpty": 6,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features-core6.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/p1-features.js": {
+      "catchReturnEmpty": 7,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/pd228-confirmations.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/pd228.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/pe228.js": {
+      "catchReturnEmpty": 9,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/pek228.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/perf230-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/perf230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/premium-look-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/premium-look.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/pt228.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/replay-analytics229-core.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/replay-analytics229-stream.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/replay-analytics229.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/replay-history230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-a12-ui.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-a4-screens.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-a4-ui.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-p6-core.js": {
+      "catchReturnEmpty": 4,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-p6-core2.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-p6-ui.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/section-p6.js": {
+      "catchReturnEmpty": 8,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/specs-diff230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/speech.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/stats230-view.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank-filter229-core.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank-filter229.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank-image230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank-lab229.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank-specs-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank-specs.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank3d-model-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/tank3d-model.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/toast.html": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/web-vitals-attribution.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/widget-menu232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/widget-panel230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-import230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-parser-core2.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-parser-core3.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-parser.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-pickle230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-source-core230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-source230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-stream230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "replay-worker230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "report-canonical.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "report-guard230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "report-outbox-io.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "report-outbox.js": {
+      "catchReturnEmpty": 4,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "report-preview.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "resilience230.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "sac230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "screenshot230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a-i18n3-230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a-i18n2-230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a-i18n230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a12-core.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a12-main.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a12-medals-core230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a12-watch-core.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a12-watch.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a12.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a13-main-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a13-main.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a13-reconcile232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a13-wn8-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a13-wn8.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a13.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a3-analytics-core.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a3-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a3.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a4-core2.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a4-core3.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a4-core4.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a4-core5.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a4-core6.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-a4.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-p6-main-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "section-p6-main.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core2.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core3.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core4.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core5.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core6.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core7.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-core8.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check-helpers-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "self-check.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "server-license-core.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "server-license-core2-230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "server-license-v2.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "server-snapshots-clean.js": {
+      "catchReturnEmpty": 4,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "server-snapshots.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "session-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "session-state-redaction.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "session-state-screenshot.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "session-state.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "session230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "settings-validate.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "stability-checksum-core230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "stability-checksum.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "stability-core.js": {
+      "catchReturnEmpty": 5,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "stability.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "startup-paths230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "startup230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "state-slice230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "stats230.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "strict-num230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "system-net-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "system-net230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "system-root232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "tank-compare-format.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "tank-compare.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "tier-xi230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "tournaments230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trend-stats.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trend.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trial-client-core.js": {
+      "catchReturnEmpty": 3,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trial-client-net.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trial-client.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trial-state-machine-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "trial-state-machine.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "update-attempts-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "update-attempts230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "update-journal230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "update-plan.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wg-accuracy-extra-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wg-accuracy-extra.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wg-accuracy-ids.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wg-accuracy-maintenance.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wg-accuracy-vehicle.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wg-accuracy.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-advice.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-audit-core230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-countup.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-drag230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-extras-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-extras.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-layout-core230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-layout-base230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-layout.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-profiles.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-reliability.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-session-sync230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-stats-text.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "widget-ux230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "win-env230.js": {
+      "catchReturnEmpty": 2,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wiring-diag230.js": {
+      "catchReturnEmpty": 1,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wiring-obs230-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wiring-obs230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 1
     },
     "wiring230-core.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "wiring230.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/local-tick232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     },
     "renderer/to-top-fire232.js": {
+      "catchReturnEmpty": 0,
       "commentOnly": 0,
       "empty": 0,
-      "promiseEmpty": 0
+      "promiseEmpty": 0,
+      "promiseReturnEmpty": 0
     }
   }
 }

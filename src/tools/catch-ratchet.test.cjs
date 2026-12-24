@@ -21,9 +21,16 @@ const baseline = JSON.parse(
 
 function countCatches(text) {
   const t = String(text || '');
-  // ПIC8-230: семантически пустое тело — только комментарии, ';',
-  // голый return, void <ident> или голый <ident>: ошибка проглочена
-  // так же молча, как пустым {}. return <значение> — не пустое.
+  // АО234 (24 Dec 2026, контроль качества 08:24 CET): класс заглушённых
+  // ошибок целиком, пять видов поименно. empty/commentOnly/promiseEmpty —
+  // молчание без значения (baseline 0, рост запрещён); catchReturnEmpty и
+  // promiseReturnEmpty — возврат пустого значения без отметки ошибки:
+  // честный паттерн «неизвестно — пусто», но каждая точка поименно в
+  // инвентаре baseline по файлу, новая без учёта краснит гейт, cap только
+  // вниз. Отметка noteSwallowed/__blitzNoteSwallowed или осмысленный
+  // fallback в теле — не заглушка и не считается. continue/break — ход
+  // управления, не молчание. Подсчёт текстовый: совпадение в строке или
+  // комментарии тоже считается, baseline это учитывает.
   const semanticEmpty = (body) => {
     const stripped = body
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -31,16 +38,41 @@ function countCatches(text) {
       .replace(/;/g, ' ')
       .trim()
       .replace(/\s+/g, ' ');
-    return /^(return|void [A-Za-z_$][\w$]*)?$/.test(stripped);
+    return /^(return|void [A-Za-z_$][\w$]*|(?!continue$|break$)[A-Za-z_$][\w$]*|0|false|null|undefined)?$/.test(
+      stripped,
+    );
   };
-  // ПDB17-230 + ПIC8-230: promiseEmpty — любая пустая форма обработчика:
-  // async-стрелка, comment-only тело, () => undefined, function-форма.
-  // () => null не считается: это осознанный fallback-результат, не молчание.
+  const EMPTY_VALUE = '(?:null|false|undefined|0|\'\'|""|\\[\\]|\\{\\}|void 0)';
   let promiseEmpty = 0;
+  let promiseReturnEmpty = 0;
   const handlerRe =
     /\.catch\(\s*(?:async\s+)?(?:function\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?:=>\s*)?(\{[^{}]*\}|undefined)\s*\)/g;
   for (const m of t.matchAll(handlerRe)) {
     if (m[1] === 'undefined' || semanticEmpty(m[1].slice(1, -1))) promiseEmpty += 1;
+  }
+  const promRetExprRe = new RegExp(
+    '\\.catch\\(\\s*(?:async\\s+)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>\\s*' +
+      EMPTY_VALUE.replace('undefined|', '') +
+      '\\s*\\)',
+    'g',
+  );
+  promiseReturnEmpty += [...t.matchAll(promRetExprRe)].length;
+  const promRetBlockRe = new RegExp(
+    '\\.catch\\(\\s*(?:async\\s+)?(?:function\\s*)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*(?:=>\\s*)?\\{\\s*(?:/\\*[^*]*\\*/\\s*)?return\\s+' +
+      EMPTY_VALUE +
+      '\\s*;?\\s*\\}\\s*\\)',
+    'g',
+  );
+  promiseReturnEmpty += [...t.matchAll(promRetBlockRe)].length;
+  const thenRejectRe = new RegExp(
+    '\\.then\\([^()]*,\\s*(?:async\\s+)?(?:\\([^)]*\\)|[A-Za-z_$][\\w$]*)\\s*=>\\s*(\\{\\s*\\}|' +
+      EMPTY_VALUE +
+      ')\\s*\\)',
+    'g',
+  );
+  for (const m of t.matchAll(thenRejectRe)) {
+    if (m[1].startsWith('{') || m[1] === 'undefined') promiseEmpty += 1;
+    else promiseReturnEmpty += 1;
   }
   let empty = 0;
   let commentOnly = 0;
@@ -51,7 +83,17 @@ function countCatches(text) {
       else empty += 1;
     }
   }
-  return { empty, commentOnly, promiseEmpty };
+  empty += [...t.matchAll(/catch\s*(?:\([^)]*\))?\s*\{\s*(?:\{\s*\}\s*;?\s*)+\}/g)].length;
+  empty += [...t.matchAll(/catch\s*(?:\([^)]*\))?\s*\{\s*if\s*\([^)]*\)\s*(?:\{\s*\}|;)\s*\}/g)]
+    .length;
+  const catchRetRe = new RegExp(
+    'catch\\s*(?:\\([^)]*\\))?\\s*\\{\\s*(?:/\\*[^*]*\\*/\\s*)?return\\s+' +
+      EMPTY_VALUE +
+      '\\s*;?\\s*\\}',
+    'g',
+  );
+  const catchReturnEmpty = [...t.matchAll(catchRetRe)].length;
+  return { empty, commentOnly, promiseEmpty, catchReturnEmpty, promiseReturnEmpty };
 }
 
 // ПDB17-230 + ПIC8-230: покрытие — всё прод-дерево рекурсивно, включая
@@ -119,7 +161,7 @@ test('ПКАТЧ230/ПDB17: пустые catch не растут, baseline не 
             actual[kind] +
             ' > baseline ' +
             cap[kind] +
-            ' — пустой catch запрещён, зови noteSwallowedError(e)',
+            ' — новая заглушка без учёта запрещена: зови noteSwallowedError(e), дай осмысленный fallback или внеси точку в инвентарь поименно',
         );
       } else if (actual[kind] < cap[kind]) {
         violations.push(
@@ -151,5 +193,52 @@ test('ПКАТЧ230: noteSwallowedError жив в main и early230, счётчи
   assert.ok(
     index.includes('<script src="early230.js"></script>'),
     'index.html не подключает early230.js без defer',
+  );
+});
+
+test('АО234: seeded-мутации — новая заглушка любого вида краснит, учтённая не считается', () => {
+  const seeded = [
+    ['try { f(); } catch (e) {}', 'empty'],
+    ['try { f(); } catch (e) { /* причина */ }', 'commentOnly'],
+    ['try { f(); } catch (e) { e; }', 'empty'],
+    ['try { f(); } catch (e) { {} }', 'empty'],
+    ['try { f(); } catch (e) { if (x) {} }', 'empty'],
+    ['try { f(); } catch (e) { return null; }', 'catchReturnEmpty'],
+    ['try { f(); } catch { return false; }', 'catchReturnEmpty'],
+    ["try { f(); } catch (e) { return ''; }", 'catchReturnEmpty'],
+    ['try { f(); } catch (e) { return []; }', 'catchReturnEmpty'],
+    ['p.catch(() => null)', 'promiseReturnEmpty'],
+    ['p.catch(() => { return null; })', 'promiseReturnEmpty'],
+    ['p.catch(function () { return false; })', 'promiseReturnEmpty'],
+    ['p.catch(() => {})', 'promiseEmpty'],
+    ['p.catch(() => undefined)', 'promiseEmpty'],
+    ['p.then(ok, () => null)', 'promiseReturnEmpty'],
+    ['p.then(ok, () => {})', 'promiseEmpty'],
+  ];
+  for (const [src, kind] of seeded) {
+    assert.equal(countCatches(src)[kind], 1, 'мутация не поймана: ' + src + ' (' + kind + ')');
+  }
+  const accounted = [
+    'try { f(); } catch (e) { noteSwallowedError(e); return null; }',
+    'try { f(); } catch (e) { continue; }',
+    'try { f(); } catch (e) { break; }',
+    'try { f(); } catch (e) { throw e; }',
+    'try { f(); } catch (e) { return fallback; }',
+    'p.catch(() => fallback)',
+    'p.catch((e) => { note(e); return null; })',
+    'p.then(ok, onErr)',
+  ];
+  for (const src of accounted) {
+    const c = countCatches(src);
+    const total = Object.values(c).reduce((a, b) => a + b, 0);
+    assert.equal(total, 0, 'учтённая форма посчитана заглушкой: ' + src);
+  }
+  // Новая заглушка в файле с нулевым cap превышает инвентарь поименно.
+  const zeroCap = Object.entries(baseline.files).find(([, cap]) => cap.catchReturnEmpty === 0);
+  assert.ok(zeroCap, 'нет файла с нулевым cap catchReturnEmpty для пробы');
+  const mutated = countCatches('try { f(); } catch (e) { return null; }');
+  assert.ok(
+    mutated.catchReturnEmpty > zeroCap[1].catchReturnEmpty,
+    'seeded-заглушка не превышает cap файла ' + zeroCap[0],
   );
 });

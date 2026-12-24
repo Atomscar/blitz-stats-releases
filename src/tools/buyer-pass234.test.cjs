@@ -226,8 +226,35 @@ test('15:04 снимки канала: дыра 9–10 Dec названа, ср�
 });
 
 test('15:09 сброс настроек называет настройки ИИ нетронутыми, мёртвой ветки автозапуска нет', () => {
-  const pd = read('renderer/pd228.js');
-  assert.match(pd, /настройки ИИ \(включение, провайдер, модель и локальный режим\)/);
+  // ПAN-234: текст живёт в настоящем источнике — CONFIRMATIONS вынесены
+  // пакетом AF в renderer/pd228-confirmations.js; проверяем источник,
+  // регистрацию модуля и живой реэкспорт, а не копию текста в pd228.js.
+  const confirmations = read('renderer/pd228-confirmations.js');
+  assert.match(confirmations, /настройки ИИ \(включение, провайдер, модель и локальный режим\)/);
+  const html = read('renderer/index.html');
+  assert.ok(
+    html.indexOf('<script src="pd228-confirmations.js" defer></script>') >= 0 &&
+      html.indexOf('pd228-confirmations.js') < html.indexOf('<script src="pd228.js"'),
+    'pd228-confirmations.js грузится перед pd228.js',
+  );
+  const ordering = read('asar-ordering.txt').split('\n');
+  assert.ok(
+    ordering.indexOf('renderer/pd228-confirmations.js') >= 0 &&
+      ordering.indexOf('renderer/pd228-confirmations.js') < ordering.indexOf('renderer/pd228.js'),
+    'asar-ordering: pd228-confirmations перед pd228',
+  );
+  const startup = read('startup230.js');
+  assert.ok(
+    startup.indexOf("'renderer/pd228-confirmations.js'") >= 0 &&
+      startup.indexOf("'renderer/pd228-confirmations.js'") < startup.indexOf("'renderer/pd228.js'"),
+    'startup integrity: pd228-confirmations перед pd228',
+  );
+  const Pd = require('../renderer/pd228.js');
+  assert.equal(Pd.CONFIRMATIONS, require('../renderer/pd228-confirmations.js'), 'реэкспорт ===');
+  assert.match(
+    Pd.CONFIRMATIONS['reset-settings'].kept,
+    /настройки ИИ \(включение, провайдер, модель и локальный режим\)/,
+  );
   const main = read('main.js');
   assert.doesNotMatch(main, /prevAutostartVQ05/);
 });
