@@ -23,8 +23,8 @@
 Name "${APPNAME} ${VERSION}"
 OutFile "BlitzStats-Setup-${VERSION}.exe"
 InstallDir "$PROGRAMFILES64\${APPNAME}"
-Icon "${__FILEDIR__}\src-build\assets\icon.ico"
-UninstallIcon "${__FILEDIR__}\src-build\assets\icon.ico"
+Icon "${__FILEDIR__}\src\assets\icon.ico"
+UninstallIcon "${__FILEDIR__}\src\assets\icon.ico"
 RequestExecutionLevel admin
 ; ПLIC-NSIS-230: Unicode явно — страница лицензии читает LICENSE-nsis.txt
 ; в UTF-16LE с BOM (UTF-8 LICENSE без BOM давала кракозябры на ПК владельца).
@@ -260,8 +260,8 @@ SetCompressor lzma
 ; first MUI page macro) makes makensis embed the branded icon at compile
 ; time — no post-processing of the finished installer, ever.
 !define MUI_ABORTWARNING
-!define MUI_ICON "${__FILEDIR__}\src-build\assets\icon.ico"
-!define MUI_UNINSTALLICON "${__FILEDIR__}\src-build\assets\icon.ico"
+!define MUI_ICON "${__FILEDIR__}\src\assets\icon.ico"
+!define MUI_UNINSTALLICON "${__FILEDIR__}\src\assets\icon.ico"
 ; ПИ 2.2.8: весь установщик в фирменном дизайне EMBERCHARGE (приказ
 ; пользователя 12 Dec 07:50 «смени на наш логотип и фон»): sidebar
 ; 164x314 с эмблемой на emblem background — приветствие/завершение и
@@ -273,14 +273,14 @@ SetCompressor lzma
 ; путей в макросе MUI. Поэтому все пути к файлам здесь — АБСОЛЮТНЫЕ через
 ; ${__FILEDIR__} (каталог самого installer.nsi): они не зависят от того,
 ; относительно чего makensis резолвит пути. Проверено на Linux makensis 3.11.
-!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
 ; ПИ 2.2.8: NOSTRETCH у header-битмапа убран — дока MUI прямо
 ; запрещает его для битмапа точного размера: при кастомном DPI поле
 ; заголовка другого размера и картинка не встанет по полю.
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src-build\assets\install-welcome.bmp"
-!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src-build\assets\install-header.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${__FILEDIR__}\src\assets\install-welcome.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${__FILEDIR__}\src\assets\install-header.bmp"
 
 
 Var SafeDir
@@ -4439,22 +4439,11 @@ Section "Install"
   ; П25DF-RL01: $DesktopShortcut здесь НЕ затирается прежним значением:
   ; он уже предвыбран в .onInit по снимку (OTA/тихая) или выбран
   ; пользователем на странице (ручная переустановка).
+  ; П24SO234: структурная валидация папки уже первым шагом секции
+  ; (после GuardSilentMove, до очистки отложенных удалений и места);
+  ; здесь только вычисление ужесточения ACL канонической папки
+  ; (CheckSystemPF читает кандидат из $0, как в TryPrevDir).
   StrCpy $0 $INSTDIR
-  ; 2.3.1: секция проверяет структуру тем же стражем; ACL папки вне
-  ; системного Program Files не отказ, а обязательное ужесточение
-  ; staging ниже до копирования файлов (HardenDirAcl, fail-closed).
-  Call IsSafeInstDirStructural
-  ${If} $SafeDir == 0
-    MessageBox MB_OK|MB_ICONSTOP "$(MsgSafeDir)" /SD IDOK
-    ; П28LE28-LE01: OTA закрыл приложение — прежняя версия перезапускается.
-    ${If} $OtaUpdated == 1
-    ${AndIf} $PrevRelaunchDir != ""
-      Call RelaunchPrevCopy
-    ${EndIf}
-    !insertmacro InstallerLogLine fv_safe_dir "Отказ установщика: недопустимая папка установки $INSTDIR, причина=$SafeDirReason, exit 2"
-    Abort
-  ${EndIf}
-  StrCpy $INSTDIR $0
   Call CheckSystemPF
   ${If} $InSystemPF == 1
     StrCpy $InstDirNeedsHarden 0
@@ -4821,7 +4810,7 @@ Section "Install"
   ${EndIf}
   StrCpy $StagingPhase "copy-icon"
   ClearErrors
-  File "${__FILEDIR__}\src-build\assets\icon.ico"
+  File "${__FILEDIR__}\src\assets\icon.ico"
   IfErrors staging_failed
   StrCpy $StagingPhase "copy-refresh-taskbar-icon"
   ClearErrors

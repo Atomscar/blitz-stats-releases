@@ -194,7 +194,7 @@ function gunDepressionBetter(a0, b0) {
   const eb = ele(b0);
   // CR32: elevation-only tez rozstrzyga.
   if (da == null && db == null) {
-    if (ea == null || eb == null || ea === eb) return ea != null && ea === eb ? 'tie' : null;
+    if (ea == null || eb == null || ea === eb) return null; // П23GD234 склонение неизвестно у обоих — не ничья
     return ea > eb ? 'a' : 'b';
   }
   if (da == null || db == null) return null;
@@ -202,7 +202,7 @@ function gunDepressionBetter(a0, b0) {
   // DF28: склонение равно, возвышение известно только у одного —
   // «неизвестно» (null), а не ничья. Ничья — оба известны и равны
   // или оба отсутствуют при равном склонении.
-  if (ea == null && eb == null) return 'tie';
+  if (ea == null && eb == null) return null; // П23GD234 возвышение неизвестно у обоих — не ничья
   if (ea == null || eb == null) return null;
   if (ea === eb) return 'tie';
   return ea > eb ? 'a' : 'b';
