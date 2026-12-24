@@ -565,7 +565,6 @@ function noteRendererCrash(kind) {
     return r;
   } catch (e) { return null; }
 }
-// ------ Песочница (поток 3, п.115) ------ app.enableSandbox() — все renderer'ы песочные; окна ниже задают sandbox: true явно. preload.js использует только contextBridge + ipcRenderer и в песочнице работает (см. шапку preload.js). WG-окно входа грузит удалённую страницу Wargaming без preload — песочница ему не мешает, навигация в нём — по allowlist ниже. ТОЛЬКО Windows: app.enableSandbox() перебивает даже флаг --no-sandbox (доказано A/B 10 Dec 2026: с ним под root в Linux — 73 FATAL 'Running as root without --no-sandbox' и краш-луп Utility-процесса, без него — 0). Приложение — только для Windows, а дымовые тесты гоняются в Linux под root с --no-sandbox; per-window sandbox: true при этом всё равно действует. 2.2.6 smoke #9 (11 Dec 2026): app.enableSandbox() ОТКЛЮЧЁН на Windows. Причина: с ним Playwright electron.launch виснет 180 с на GitHub Windows-раннерах (процесс стартует, debugger подключается, но окно так и не появляется — 0/18 комбинаций); на Linux, где песочница не включалась, тот же тест проходит 18/18. Прямой запуск на реальном ПК работает и с песочницей, и без неё. Per-window sandbox: true в окнах остаётся — изоляция рендереров сохраняется. Включить обратно — только через BLITZ_ENABLE_SANDBOX=1, после зелёного дыма с песочницей.
 if (!BLITZ_E2E_MODE && process.env.BLITZ_ENABLE_SANDBOX === '1' && process.platform === 'win32') /* Ф45-B: enableSandbox в e2e не включаем даже при env — известный hang electron.launch на Windows-раннерах (smoke #9 выше) */ { try { app.enableSandbox(); } catch (e) { noteSwallowedError(e); /* старые версии Electron */ } }
 // ------ error.log + непойманные ошибки (dev-security P0) ------ Реализует пакет github-ops2/error-reports (exe-error-log-addendum.md, фрагменты 1–4: error.log, IPC log-renderer-error/open-error-log, перехват в renderer) — НЕ применять тот пакет поверх: имена и формат те же, дублирования не будет. Плюс обработчики main-процесса (uncaughtException/unhandledRejection), которых в пакете ops2 сознательно не было: здесь они логируют и НЕ делают вид, что всё в порядке — uncaughtException после записи в лог завершает процесс с кодом 1 (поведение при падении то же, что и раньше, только теперь не молча: причина остаётся в error.log), а unhandledRejection только пишется в лог — отклонённый промис не должен ронять приложение. error.log пишется ВСЕГДА: это локальный файл на ПК игрока, никуда сам не отправляется. Отчёт о падении уходит через нашу самодиагностику (enqueueErrorReportSync ниже) на собственный приёмник отчётов.
 const errorLogPath = path.join(app.getPath('userData'), 'error.log');
@@ -1977,7 +1976,6 @@ function migrateStore221() {
   return migrated;
 }
 migrateStore221();
-// ------ 2.2.2: миграции store ------ 1) [2.2.6, 11 Dec 2026] ОТМЕНА сброса 2.2.2: вид «Сессия по танкам» теперь по умолчанию ВКЛ (дефолт widgetShowTank=true). Старый сброс вызывался при КАЖДОМ запуске и не давал галочке держаться — вид пропадал у всех, пользователь жаловался «там нету сессии по танкам». Одноразовый ремонт ниже: у кого в store лежит false (только из-за старого сброса — осознанно выключить никто не мог, галочка не держалась), один раз ставим true и помечаем флагом widgetShowTankRepaired226, чтобы не чинить повторно и не мешать осознанному выключению после ремонта. Галочка теперь называется «Сессия по танкам» и открывает/закрывает этот вид. 2) Имена медалей: энциклопедия WG отдаёт их с техническим ID в скобках («Решающий вклад» (medalCrucialContribution)) — чистим закэшированные имена в achMeta и в списке наград. 3) widgetOpacity: если в store лежит строка/мусор вместо числа — чиним в 0.92, чтобы прозрачность не падала в значение по умолчанию молча (см. также normalizeWidgetSettings). П26EI-UT04: хвост 2.2.2 (чистка имён наград) — одноразовый, под guard achNamesMigrated222: урок 2.2.6, миграция не бежит каждый старт и не затирает выбор пользователя повторной чисткой.
 function cleanAchNamesTail222() {
   let changed = false;
   if (store.achMeta && typeof store.achMeta === 'object') {
@@ -4298,7 +4296,6 @@ async function activateLicense(keyInput) {
   }
   const layoutNote = fmt.ok && fmt.layoutFixed ? fmt.message : '';
   if (serverLicense.USE_SERVER_LICENSE) return await activateLicenseViaServer(fmt.ok ? fmt.key : keyInput, layoutNote);
-  // 2.1.7: activation is FAST and never hangs. The old flow awaited the online revoked-keys check (раньше — через Muse-discovery: plain GET + скрытый Chromium-рендер до 25 с; удалено, теперь только прямой GET REVOKED_KEYS_URL) BEFORE answering — the UI sat on "Проверяю ключ..." with no progress, and on a slow/offline channel it looked frozen (the key did activate eventually). New flow: 1) local checksum check (instant) — a wrong key fails right away; 2) the licence is saved and the app activates IMMEDIATELY, the result is stored in store.activationMsg (state, not a DOM node a re-render could wipe) and broadcast at once; 3) the revoked-keys check runs in the BACKGROUND with a 5 s timeout (best-effort): if the key turns out revoked, the licence is deactivated and the UI says so; if the channel is unreachable, activation stands and the check repeats later (on the next update check, which already re-checks revocation). 2.2.5: локальная активация — только с привязкой к HWID (activateLicenseLocalHwid); machineId с MAC/hostname больше не пишется.
   return await activateLicenseLocalHwid(fmt.ok ? fmt.key : keyInput, null, layoutNote);
   } finally { licenseChangeInFlight = false; }
 }
@@ -4631,7 +4628,6 @@ app.on('will-quit', () => { // 2.2.6: снять хоткеи, останови�
   try { ReplayImport230.shutdownPool().catch((e) => noteSwallowedError(e)); } catch (e) { noteSwallowedError(e); }
 });
 let lastApiFetch = 0, apiInFlight = false, statsPendingForce = false, statsPendingForceGen = -1, /* П25CV-QP01 очередь ручного force */ updateDownloading = false, apiInFlightSince = 0, refreshGen = 0, pollFailure = null; // СВЕЖЕСТЬ230: видимый отказ опроса + watchdog зависшего fetch
-// ------ How often stats are refreshed (2.1.7, выбор интервала — 2.1.10) ------ Wargaming does NOT publish an exact refresh rate for account statistics (the Developer Room guide has a "Cache" section but no number; the FTR architecture article says the dossier is exported after every battle, so the underlying data moves per battle, but the PUBLIC API serves cached data). Third-party stats sites cache account/info for 10-15 minutes (statbits: 600 s, wows-numbers: 15 min). Polling every 5 s therefore cannot show anything new — it only burns the 10 req/s standalone limit and can trip REQUEST_LIMIT_EXCEEDED. We poll once a minute by default: fast enough to catch a finished battle within a minute, slow enough to never hit the limit. The UI also shows WG's own updated_at (when the server last refreshed this account) so the user can see whether the data is fresh. Manual "Обновить" bypasses the throttle. 2.1.10: the interval is a setting (30 s / 1 min / 2 min / 5 min / manually). 0 = manual only: no automatic timer, refresh happens only on the «Обновить» button. The choice is remembered in settings.refreshIntervalMs and applied immediately (the timer is re-scheduled in save-settings). Throttles still floor at 30 s so an automatic tick can never hammer the API faster than that.
 function refreshIntervalMs() {
   const v = (store.settings?.refreshIntervalMs);
   return REFRESH_INTERVALS.includes(v) ? v : 1000; // ПJ-АПД230: нет/битый интервал — 1000, не 5000
@@ -4753,7 +4749,10 @@ function applyAutostart() {
   try {
     if (store.settings) store.settings.autostartExplicitOffAt = desired ? null : Date.now(); // ПАВ: tombstone явного выкл
     if (desired && !exe.path) {
-      // Валидного локального пути нет: мёртвую/чужую запись в Run не создаём.
+      // П23AS234 (QC 02:34 CET 24 Dec 2026): новую запись не создаём, но
+      // устаревшие активные записи убираем независимо от нового пути.
+      const stalePlan234 = autostartPlan();
+      if (stalePlan234.plan && Array.isArray(stalePlan234.plan.cleanupItems)) for (const staleItem of stalePlan234.plan.cleanupItems) app.setLoginItemSettings({ openAtLogin: false, path: staleItem.path, args: staleItem.args });
       console.log('[autostart] no valid exe path, login item not written: ' + exe.source);
       autostartPlan();
       return false;
@@ -4794,7 +4793,7 @@ function reconcileAutostart() {
       saveStore();
     }
     if (plan.action === 'none') return plan;
-    if (plan.action === 'write-on' && !exe.path) return plan;
+    // П23AS234: write-on без валидного пути не блокирует уборку старых записей ниже; запись нового пути гейтится writePath.
     const before = autostartPlan();
     // П24BH-MW03: уборка активных устаревших дублей по их путям; деактивированную в Windows запись текущего exe не трогаем.
     if (Array.isArray(plan.cleanupItems) && plan.cleanupItems.length) {
@@ -9601,7 +9600,6 @@ function verifyLatestYmlSignature(text, signatureB64) {
   // OTA-MAX230: строгий формат .sig (одна строка канонического base64, 64 байта) — мусор после подписи не игнорируется.
   return OtaMax230.verifyChannelSignatureText(text, signatureB64, LATEST_YML_PUBLIC_KEY_PEM);
 }
-// Имя канального yml — ОДНО место истины (B1, 2.2.6): имя, которое проверяет verifyChannelSignature(), ДОЛЖНО совпадать с именем, которое читает electron-updater, иначе проверка — фикция (раньше verifier проверял несуществующий latest-beta*.yml, а updater читал beta*.yml — бета-обновления блокировались fail-closed с ошибкой про не тот файл, а при появлении latest-beta.yml скачивание шло бы по НЕпроверенному beta.yml). Поэтому имя выводится ИЗ ЖИВОГО autoUpdater.channel ровно так же, как это делает сам updater 6.8.11 (Provider.getCustomChannelName + util.getChannelFilename): channel = autoUpdater.channel || 'latest' — в нашей сборке build.publish НЕ задаёт channel, а autoUpdater.channel всегда выставляется из store.settings.betaChannel (загрузка настроек ниже и setBetaChannel), так что дефолт 'latest' — тот же, что и getDefaultChannelName() у updater'а; имя = channel + суффиксПлатформы + '.yml', суффикс: '-linux' (+ '-<arch>' для не-x64) на Linux, '-mac' на macOS, '' на Windows. Итог: stable — latest.yml / latest-linux.yml / latest-mac.yml; beta — beta.yml / beta-linux.yml / beta-mac.yml. CI ДОЛЖЕН сгенерировать И подписать beta.yml (+ beta-linux.yml, если есть Linux-сборка): beta.yml.sig рядом с beta.yml в корне канала; stable при этом НЕ меняется (latest.yml / latest.yml.sig как раньше).
 function betaChannelName(on) { return on ? 'beta' : 'latest'; }
 function updateChannelFileName(channel, platform, arch) {
   const base = (typeof channel === 'string' && channel) ? channel : 'latest';
@@ -15932,7 +15930,6 @@ app.whenReady().then(() => {
     }, 2000);
   }
   if (testOverride('BLITZ_TEST_OTA')) {
-    // TEST ONLY (2.2.3, night polish): OTA досконально, главный приоритет. Локальный HTTP-сервер отдаёт latest.yml 9.9.9 и 2.2.3 (полный URL ассета + sha512/size, как настоящий релиз GitHub). Проверяется: 1) застоявшийся updateAvailable 9.9.9 БЕЗ проверки в сессии — кнопка «Проверить обновления», НЕ «Обновить сейчас», баннера установки нет (gating «не раньше проверки»); 2) clearStaleUpdateAvailable стирает 2.2.3 и 2.2.2, а 9.9.9 — сохраняет; 3) feed 9.9.9 → checkForUpdates находит 9.9.9, флаг updateCheckedThisSession, кнопка становится «Обновить сейчас — версия 9.9.9»; 4) feed 2.2.3 → «У вас последняя версия», баннера нет; 5) двойной вызов performQuitAndInstall + downloadAndInstallUpdate в dry-run — ровно один запуск (guard); 6) EACCES: установщик без +x → spawn даёт EACCES → попытка shell.openPath (в логе 'falling back to shell.openPath'), guard отпущен, результат — не ok (или openPath сработал — тоже засчитывается, fallback был вызван). Автопроверка через 8 с после запуска во время теста смотрит в тот же локальный feed 9.9.9 и не мешает.
     setTimeout(async () => {
       try {
         const js = async (expr) => { try { return await mainWin.webContents.executeJavaScript(expr); } catch (e) { return 'ERR:' + (e.message || e); } };
