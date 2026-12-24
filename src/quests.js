@@ -1,5 +1,7 @@
 // Blitz Stats — свои достижения/квесты (идея №13). Свои значки за вехи внутри трекера…
 
+const { normalizeResult } = require('./strict-num230.js'); // пакет L дедуп словаря исхода
+
 // LA30-230: бросающий хук диагностики не роняет evaluateQuests.
 function noteSwallowed(e) {
   try {
@@ -96,39 +98,12 @@ function outcomeParts(b) {
         ? false
         : null;
   const r = typeof result === 'string' ? result.trim().toLowerCase() : null;
-  const res = [
-    'win',
-    'wins',
-    'won',
-    'victory',
-    'победа',
-    'победы',
-    'побед',
-    'победил',
-    'выиграл',
-    'перемога',
-    'перемоги',
-    'перемог',
-    'виграв',
-  ].includes(r) /* DH0026D17-ZKY02 словарь исхода ядра */
-    ? true
-    : [
-          'loss',
-          'losses',
-          'defeat',
-          'lost',
-          'lose',
-          'поражение',
-          'поражения',
-          'поражений',
-          'проиграл',
-          'поразка',
-          'поразки',
-          'поразок',
-          'програв',
-        ].includes(r) /* DH0026D17-ZKY02 */
-      ? false
-      : null;
+  const res =
+    normalizeResult(r) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
+      ? true
+      : normalizeResult(r) === 'loss' /* DH0026D17-ZKY02 */
+        ? false
+        : null;
   return { w: w, r: r, res: res };
 }
 function battleOutcome(b) {

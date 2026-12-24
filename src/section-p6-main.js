@@ -6,9 +6,10 @@ const AtomicWrite = require('./atomic-write.js'); // П23S-BE01: карточк�
 const { isWholePng } = require('./png-whole230.js'); /* П25CI-PF03 */
 const { exportWriteErrorMessage, ensureExtTarget } = require('./wiring-diag230.js'); // П26EM-VF09 + ПDH0144D16-TD01
 const { sanitizeMedals } = require('./section-p6-main-core230.js'); // headroom-распил 2.3.0
-const Resilience230 = require('./resilience230.js'); // DH0944D16-ZAC01 дедлайн+реестр буфера, уже в build.files
-const { noteSwallowed, scrubSecrets, cleanName, wn8ok, gatewayUrlOk, identityOk, retryCooldownMs } =
-  sanitizeMedals.helpers;
+const Resilience230 = require('./resilience230.js');
+const { isSafeCopyLink } = require('./renderer/section-p6-core.js'); // пакет L: канон безопасной ссылки // DH0944D16-ZAC01 дедлайн+реестр буфера, уже в build.files
+const { noteSwallowed, scrubSecrets, cleanName, wn8ok, gatewayUrlOk, identityOk, retryCooldownMs, economyStoreOwner, resolveEconomyOwner, ownEconomyEntries, appendEconomyEntry } =
+  sanitizeMedals.helpers; // П23EJ234 владелец журнала экономики — ядро
 
 function createP6(deps) {
   // GR23-230: createP6(null) не роняет catch на d.log.
@@ -22,28 +23,11 @@ function createP6(deps) {
       noteSwallowed(_e);
     }
   };
-  /* DH1506D16-ZEM04/ZEM05: журнал экономики — только владелец пары
-     ID+регион (QO05) на всех потребителях p6; ручная запись метится
-     владельцем, как авто-OCR. Конфликт форм владельца — не свой. */
-  const canonEconRegionZEM = (v) => { const r = typeof v === 'string' ? v.trim().toLowerCase() : ''; return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null; };
-  const econOwnerZEM = (store) => {
-    const a = store?.account && typeof store.account === 'object' ? store.account : null;
-    if (!a) return null;
-    const ids = [a.account_id, a.accountId].filter((x) => x != null && String(x).trim() !== '').map(String);
-    if (!ids.length || ids.some((x) => x !== ids[0])) return null;
-    return { id: ids[0], region: canonEconRegionZEM(a.region) };
-  };
-  const ownEconomyZEM = (store) => {
-    const owner = econOwnerZEM(store);
-    if (!owner || !Array.isArray(store.ocrEconomy)) return [];
-    return store.ocrEconomy.filter((e) => {
-      if (!e || typeof e !== 'object' || Array.isArray(e)) return false;
-      const ids = [e.accountId, e.account_id].filter((x) => x != null && String(x).trim() !== '').map(String);
-      if (!ids.length || ids.some((x) => x !== owner.id)) return false;
-      if (e.region == null || e.region === '') return true;
-      return canonEconRegionZEM(e.region) != null && canonEconRegionZEM(e.region) === owner.region;
-    });
-  };
+  /* DH1506D16-ZEM04/ZEM05 + П23EJ234: журнал экономики — только
+     доказанный владелец пары ID+регион на всех потребителях p6;
+     запись без региона недоказанна и не показывается. */
+  const econOwnerZEM = economyStoreOwner;
+  const ownEconomyZEM = (store) => ownEconomyEntries(store?.ocrEconomy, econOwnerZEM(store));
   const enqueueCardQueue = (run) => { /* DH1026D16-ZAT02 та же ограниченная очередь, что wiring: кап глубины и дедлайн ожидания */
     const CARD_QUEUE_MAX230 = 4;
     const depth230 = globalThis.__blitzCardQueueDepth230 || 0;
@@ -330,10 +314,7 @@ function createP6(deps) {
   async function runMenuItemInner(win, params, id) {
     const store = d.getStore();
     if (id === 'copy-selection') { const selText = params ? params.selectionText : null; if (typeof selText !== 'string' || !selText) throw new Error('copy-selection: empty'); await Resilience230.writeClipboard230(d.clipboard, 'text', selText); } // DH0944D16-ZAC01/ZAC02 пустое/не-строка буфер не затирает, дедлайн есть
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие/bidi символы запрещены/вырезаются намеренно
-    else if (id === 'copy-link') { const linkURL = typeof params.linkURL === 'string' ? params.linkURL.trim() : ''; if (linkURL.length > 2048 || !/^(https?:\/\/|mailto:)[^\s\u0000-\u001f\u007f]+$/i.test(linkURL) || (() => { try { const u = new URL(linkURL); if (u.username || u.password) return true; const s = linkURL; const isSecretParam230 = (k) => { const n = String(k).toLowerCase().replace(/[^a-z0-9]/g, ''); if (['monkey', 'hockey', 'keyboard', 'hotkey', 'hotkeys', 'author', 'authors', 'compass', 'tokencount', 'licenseplate', 'barcode', 'zipcode'].includes(n)) return false; return /token|secret|password|passwd|passphrase|credential|private|bearer|oauth|authorization|cookie|webhook|magiclink|passwordreset|resetpassword|onetimecode|codeverifier|clientassertion|securityanswer|securityquestion|recovery|backupcode|twofactor|2fa|csrf|hmac|vault|keystore|jwt|hwid|licen[cs]e|applicationid|clientid|apikey|accesskey|sessionkey|authcode|seedphrase|mnemonic|keymaterial|keyvalue|connectionstring|connectionuri|databaseurl|databaseuri/.test(n) || ['pair', 'paircode', 'pairingcode', 'reset', 'verify', 'confirm', 'invite', 'invitecode', 'activation', 'magic', 'code', 'state', 'session', 'sessionid', 'auth', 'key', 'signature', 'sig', 'otp', 'pin', 'pincode', 'otpcode', 'passcode', 'securitycode', 'verificationcode', 'totp', 'mfa', 'dsn', 'sid', 'xsrf', 'salt', 'seed'].includes(n) || n.startsWith('auth') || n.startsWith('session') || n.endsWith('sessionid') || ['jsessionid', 'phpsessid', 'sessid'].includes(n) || n.startsWith('otp') || (n.length > 3 && n.endsWith('key')); }; /* DH1119D16-ZBO01 составные секретные имена той же широты, что экспорт пакета */ const decodeDeep230 = (v) => { let s = String(v); for (let i = 0; i < 3; i++) { try { const n = decodeURIComponent(s.replace(/\+/g, ' ')); if (n === s) break; s = n; } catch (_e) { break; } } return s; }; /* ПDH0144D17-ZLW05 двойное кодирование имени или значения секрет не прячет */
-    const hasSecretPath230 = (rawPath) => { const segs = decodeDeep230(rawPath).split(/[/?#&;]+/).filter(Boolean); for (let i = 0; i + 1 < segs.length; i++) { const seg = segs[i].split('=')[0]; if (isSecretParam230(seg) || ['reset', 'verify', 'confirm', 'invite', 'activate', 'activation', 'magic', 'pair', 'auth', 'token', 'secret', 'session', 'code', 'otp', 'recovery'].includes(String(seg).toLowerCase().replace(/[^a-z0-9]/g, ''))) return true; } return false; }; /* ПDH0144D17-ZLW04 секретный сегмент пути со следующим значением в буфер не предлагается */
-    const hasSecretParam230 = (raw) => { if (!raw) return false; try { for (const [k, v] of new URLSearchParams(String(raw).replace(/;/g, '&')).entries()) { if (isSecretParam230(decodeDeep230(k))) return true; const dv = decodeDeep230(v); if (dv && (hasSecretPath230(dv) || (dv.includes('=') && hasSecretParam230(dv.slice(dv.indexOf('?') + 1))))) return true; } } catch (_e2) { return true; } return false; }; /* ПDH0144D17-ZLW05 вложенный секретный путь или параметр в значении перехода тоже отклоняется */ if (hasSecretParam230(u.search.slice(1)) || hasSecretParam230(u.hash.slice(1)) || hasSecretPath230(u.hash.slice(1))) return true; /* ПDH0144D17-ZLW05 фрагмент-путь с секретом */ let pathDec230 = u.pathname; try { pathDec230 = decodeURIComponent(pathDec230); } catch (_e2) { return true; } if (hasSecretParam230(pathDec230.split(';').slice(1).join('&')) || hasSecretParam230(pathDec230.split('/').filter((seg) => seg.includes('=')).join('&')) || hasSecretPath230(pathDec230)) return true; /* ПDH0144D17-ZLW04 обычный секретный сегмент пути со значением */ /* DH1049D16-ZBH03 секрет в query/fragment в буфер не предлагается */ if (u.protocol === 'mailto:') { let dec230 = s; for (let i230 = 0; i230 < 3; i230++) { try { const nxt230 = decodeURIComponent(dec230); if (nxt230 === dec230) break; dec230 = nxt230; } catch (_e2) { return true; } } if (u.search || /[?\r\n]/.test(dec230.slice(7)) || /%(0a|0d|3f|26)/i.test(s)) return true; } /* DH1049D16-ZBH04 закодированные заголовки mailto отклоняются */ return false; } catch (_e) { return true; } })()) throw new Error('copy-link: unsafe linkURL'); /* ПDH0609D16-WD07 */ await Resilience230.writeClipboard230(d.clipboard, 'text', linkURL); } // П29QT29-QT01 + DH0944D16-ZAC01
+    else if (id === 'copy-link') { const linkURL = typeof params.linkURL === 'string' ? params.linkURL.trim() : ''; if (!isSafeCopyLink(linkURL)) throw new Error('copy-link: unsafe linkURL'); /* ПDH0609D16-WD07 */ await Resilience230.writeClipboard230(d.clipboard, 'text', linkURL); } // П29QT29-QT01 + DH0944D16-ZAC01
     else if (id === 'cut') { win.webContents.cut(); const selCut230 = params && typeof params.selectionText === 'string' ? params.selectionText : ''; if (selCut230) Resilience230.noteExternalCopy230(selCut230); else Resilience230.noteExternalUnknownCopy230(); } /* ПDH0144D17-ZLW06 вырезание отмечается в реестре поколений */
     else if (id === 'paste') win.webContents.paste();
     else if (id === 'select-all') win.webContents.selectAll();
@@ -648,7 +629,7 @@ function createP6(deps) {
       // пишется призраком без метки: показ её никогда не покажет, а
       // лимит вытеснит свои записи. Отказ поименный.
       if (!econOwner) return { ok: false, reason: 'no-account', message: 'Сначала выберите аккаунт: запись экономики без аккаунта не сохраняется.' };
-      if (v.entry) v.entry = Object.assign({}, v.entry, { accountId: /^\d+$/.test(econOwner.id) && Number.isSafeInteger(Number(econOwner.id)) ? Number(econOwner.id) : econOwner.id, region: econOwner.region });
+      if (v.entry) v.entry = Object.assign({}, v.entry, { accountId: econOwner.id, region: econOwner.region });
       if (!Array.isArray(store.ocrEconomy)) store.ocrEconomy = [];
       // GR22-230: модель экономики считается безопасно (throw после save не роняет handler и не провоцирует дубль ретраем).
       const safeEconomy = () => {
@@ -659,21 +640,20 @@ function createP6(deps) {
           return null;
         }
       };
-      // GR22-230: повтор в пределах минуты — ретрай.
-      const lastEntry = store.ocrEconomy[store.ocrEconomy.length - 1];
-      if (lastEntry && v.entry && String(lastEntry.accountId ?? lastEntry.account_id ?? '') === String(v.entry.accountId ?? '') && canonEconRegionZEM(lastEntry.region) === canonEconRegionZEM(v.entry.region) && ['tank', 'credits', 'xp', 'damage', 'win', 'durationMin', 'source'].every( (k) => (lastEntry[k] ?? null) === (v.entry[k] ?? null),)
-      ) { /* DH1506D16-ZEM04 чужая/немаркированная запись ручную не дедупит */
+      // GR22-230: повтор в пределах минуты — ретрай. П23EJ234:
+      // последняя СВОЯ запись: чужая/призрак после своей повтор не
+      // пропускает дублем и сама ручную не дедупит.
+      const lastEntry = ownEconomyZEM(store).at(-1);
+      if (lastEntry && v.entry && ['tank', 'credits', 'xp', 'damage', 'win', 'durationMin', 'source'].every( (k) => (lastEntry[k] ?? null) === (v.entry[k] ?? null),)
+      ) {
         const lt = d.SectionP6.strictAtMs?.(lastEntry.at) ?? NaN,
           nt = d.SectionP6.strictAtMs?.(v.entry.at) ?? NaN;
         // JS10-230 + QC1605-1222: битая/несуществующая дата не дедупит.
         if (Number.isFinite(lt) && Number.isFinite(nt) && Math.abs(nt - lt) < 60000) return { ok: true, entry: lastEntry, economy: safeEconomy(), deduped: true };
       }
       const prevEconomy = store.ocrEconomy;
-      // П23EJ234: лимит 500 — по владельцу: чужие и призрачные
-      // записи свои не вытесняют и сами не теряются молча.
-      const joinedEJ = store.ocrEconomy.concat([v.entry]);
-      const ownEJ = ownEconomyZEM({ account: store.account, ocrEconomy: joinedEJ });
-      store.ocrEconomy = ownEJ.length <= 500 ? joinedEJ : joinedEJ.filter((e) => !ownEJ.includes(e) || ownEJ.indexOf(e) >= ownEJ.length - 500);
+      // П23EJ234: лимит 500 — по владельцу (appendEconomyEntry ядра).
+      store.ocrEconomy = appendEconomyEntry(store.ocrEconomy, v.entry) || prevEconomy;
       try {
         d.saveStore();
       } catch (e) {
@@ -695,4 +675,4 @@ function createP6(deps) {
   return { enrichCompare: enrichCompare, p6State: p6State, askGatewayCoach: askGatewayCoach, attachContextMenu: attachContextMenu, runMenuItem: runMenuItem, registerIpc: registerIpc, }; // П23AV-EB01
 }
 
-module.exports = { createP6: createP6 };
+module.exports = { createP6: createP6, economyStoreOwner: economyStoreOwner, resolveEconomyOwner: resolveEconomyOwner, ownEconomyEntries: ownEconomyEntries, appendEconomyEntry: appendEconomyEntry }; // П23EJ234 авто-путь и показ в main — тот же канон владельца

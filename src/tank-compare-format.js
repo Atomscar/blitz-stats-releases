@@ -200,8 +200,8 @@ function gunDepressionBetter(a0, b0) {
   if (da == null || db == null) return null;
   if (da !== db) return da > db ? 'a' : 'b';
   // DF28: склонение равно, возвышение известно только у одного —
-  // «неизвестно» (null), а не ничья. Ничья — оба известны и равны
-  // или оба отсутствуют при равном склонении.
+  // «неизвестно» (null), а не ничья. Ничья — только когда оба угла
+  // известны и равны (П23GD234).
   if (ea == null && eb == null) return null; // П23GD234 возвышение неизвестно у обоих — не ничья
   if (ea == null || eb == null) return null;
   if (ea === eb) return 'tie';

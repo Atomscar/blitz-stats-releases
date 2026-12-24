@@ -1,6 +1,7 @@
 // pm228-core.js — ядро пакета ПМ 2.2.8 (распил pm228.js): белый список импорта настроек…
 
 const SettingsValidate = require('./settings-validate.js');
+const { looseBool } = require('./strict-num230.js'); // пакет L дедуп
 const Hotkeys = require('./hotkeys.js'); // ПХОТ229: импорт валидируется тем же validateAccelerator
 const WidgetLayout = require('./widget-layout.js'); // ПJ-ИМПОРТ230: legacy размер/шрифт сворачиваются в масштаб тем же fold, что миграция
 
@@ -411,35 +412,7 @@ function sanitizeImportedSettings(input, current) {
           }
         }
       }
-      const impBool = (
-        x, // П28OO28DH-OO02: единый словарь string-bool (NU01) и bigint, как загрузка.
-      ) =>
-        x === true ||
-        x === 1 ||
-        x === 1n ||
-        (typeof x === 'string' &&
-          ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-            x.trim().toLowerCase(),
-          ))
-          ? true
-          : x === false ||
-              x === 0 ||
-              x === 0n ||
-              (typeof x === 'string' &&
-                [
-                  'false',
-                  '0',
-                  'no',
-                  'n',
-                  'off',
-                  'disabled',
-                  'нет',
-                  'не',
-                  'выкл',
-                  'выключено',
-                ].includes(x.trim().toLowerCase()))
-            ? false
-            : null;
+      const impBool = looseBool; // пакет L дедуп: словарь string-bool — канон strict-num230 looseBool
       if (
         v &&
         typeof v === 'object' &&
@@ -567,35 +540,7 @@ function sanitizeImportedSettings(input, current) {
     } else if (field === 'widgetViewsEnabled') {
       // П27FK-WC06 (остаток ПDH0004RE-RE04/RE05): сложные настройки, которые экспорт кладёт в файл…
       const viewIds = ['main', 'session', 'career', 'mini', 'tanks', 'pre', 'post'];
-      const valBool = (
-        x, // П28OO28DH-OO02: единый словарь string-bool (NU01) и bigint.
-      ) =>
-        x === true ||
-        x === 1 ||
-        x === 1n ||
-        (typeof x === 'string' &&
-          ['true', '1', 'yes', 'y', 'on', 'enabled', 'да', 'вкл', 'включено'].includes(
-            x.trim().toLowerCase(),
-          ))
-          ? true
-          : x === false ||
-              x === 0 ||
-              x === 0n ||
-              (typeof x === 'string' &&
-                [
-                  'false',
-                  '0',
-                  'no',
-                  'n',
-                  'off',
-                  'disabled',
-                  'нет',
-                  'не',
-                  'выкл',
-                  'выключено',
-                ].includes(x.trim().toLowerCase()))
-            ? false
-            : null;
+      const valBool = looseBool; // пакет L дедуп: словарь string-bool — канон strict-num230 looseBool
       const snapViews = SettingsValidate.snapImportFields(v, null); // П29OQ29-OQ04 снимок до валидации
       if (v === null) {
         out.widgetViewsEnabled = null; // П28NT28-NT05 null = все виды по умолчанию

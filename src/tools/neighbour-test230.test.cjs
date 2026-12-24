@@ -70,7 +70,12 @@ test('H: причины обёртки проходят TAP-allowlist gates', ()
     '\n# pass 0\n# fail 0\n# cancelled 0\n# skipped ' +
     reasons.length +
     '\n# todo 0\n';
-  assert.equal(parseUnitTap(tap).ok, true, JSON.stringify(parseUnitTap(tap).unallowed));
+  const synth = { minTests: 0, minTestsReason: 'синтетический TAP пробы allowlist' };
+  assert.equal(
+    parseUnitTap(tap, undefined, synth).ok,
+    true,
+    JSON.stringify(parseUnitTap(tap, undefined, synth).unallowed),
+  );
 });
 
 test('H: реальное чтение отсутствующего соседа превращается в skip', (t) => {

@@ -203,17 +203,25 @@ function licenceSection(lic) {
   } else if (lic.activated === true) {
     parts.push('План: PRO.');
     const days = countOrNull(lic.keyDaysLeft);
-    const remKind234 = lic.licenseRemaining && lic.licenseRemaining.kind;
-    const remHours234 = lic.licenseRemaining && lic.licenseRemaining.hoursLeft;
+    const remKind234 = lic.licenseRemaining?.kind;
+    const remHours234 = lic.licenseRemaining?.hoursLeft;
+    // П23KL234: часы только целые 1–23; 0 полных часов — «меньше часа»,
+    // мусор/отсутствие — просто «меньше суток», не «около null/0 ч.».
+    const remHoursText234 =
+      Number.isInteger(remHours234) && remHours234 >= 1 && remHours234 <= 23
+        ? 'около ' + remHours234 + ' ч.'
+        : remHours234 === 0
+          ? 'меньше часа'
+          : 'меньше суток';
     if (days === 0 && lic.keyExpired !== true) {
       if (status == null) status = 'warn';
       // П23KL234: одна строка с часами вместо двух строк с нулём.
       parts.push(
         remKind234 === 'expires_tomorrow'
-          ? 'Срок ключа: истекает завтра, осталось меньше суток (около ' + remHours234 + ' ч.) — ключ на грани истечения.'
+          ? 'Срок ключа: истекает завтра, осталось ' + remHoursText234 + ' — ключ на грани истечения.'
           : remKind234 === 'expires_today'
-            ? 'Срок ключа: истекает сегодня, осталось около ' + remHours234 + ' ч. — ключ на грани истечения.'
-            : 'Срок ключа: 0 дн. — ключ на грани истечения.',
+            ? 'Срок ключа: истекает сегодня, осталось ' + remHoursText234 + ' — ключ на грани истечения.'
+            : 'Срок ключа: осталось меньше суток — ключ на грани истечения.',
       );
       if (!action) action = 'Продлите ключ у продавца.';
     }
@@ -227,6 +235,9 @@ function licenceSection(lic) {
       status = 'fail';
       parts.push('Срок ключа истёк.');
       action = 'Продлите ключ у продавца и активируйте заново.';
+    } else if (days === 0 || (days != null && days > 3660)) {
+      // П23KL234: остаток уже назван одной строкой выше (часы/неправдоподобно) —
+      // вторая строка «Срок ключа: не доказан.» не повторяет и не противоречит ей.
     } else if (days != null && days > 0 && days <= 3660) parts.push('Срок ключа: осталось ' + days + ' дн.');
     else if (
       // CG06-230: бессрочный ключ (licenseRemaining.kind='perpetual') называется бессрочным, а не «срок не доказан».
@@ -409,7 +420,12 @@ function licenceSection(lic) {
     }
     parts.push(
       'План: пробный' +
-        (days != null && days <= 3 ? ', осталось ' + days + ' дн.' : ', срок не доказан.'),
+        // П23KL234: ноль и неправдоподобный остаток уже названы выше одной строкой.
+        (days != null && days > 0 && days <= 3
+          ? ', осталось ' + days + ' дн.'
+          : days === 0 || (days != null && days > 3)
+            ? '.'
+            : ', срок не доказан.'),
     );
     parts.push('Привязка и seat появятся после активации ключа.');
   }

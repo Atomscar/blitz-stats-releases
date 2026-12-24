@@ -78,14 +78,14 @@ function binaryPath(name, root, platform) {
   return path.join(root || toolsRoot(), name + '-' + GATE_TOOLS[name].version, name + ext);
 }
 
-function download(url, dest, redirects) {
+function download(url, dest, redirects, userAgent) {
   return new Promise((resolve, reject) => {
     https
-      .get(url, { headers: { 'user-agent': 'blitz-stats-gate-tools' } }, (res) => {
+      .get(url, { headers: { 'user-agent': userAgent || 'blitz-stats-gate-tools' } }, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           res.resume();
           if ((redirects || 0) > 5) reject(new Error('слишком много редиректов: ' + url));
-          else resolve(download(res.headers.location, dest, (redirects || 0) + 1));
+          else resolve(download(res.headers.location, dest, (redirects || 0) + 1, userAgent));
           return;
         }
         if (res.statusCode !== 200) {

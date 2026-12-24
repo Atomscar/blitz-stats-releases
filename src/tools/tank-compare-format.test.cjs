@@ -81,6 +81,30 @@ test('распил: better-хелперы — лексикографика и н
   assert.equal(F.gunDepressionBetter({ elevation: 20 }, { elevation: 5 }), 'a');
 });
 
+test('П24T-234: неизвестный угол УВН с обеих сторон — не ничья', () => {
+  // Склонение неизвестно у обоих, возвышение равно («— / +10°»):
+  // неизвестный угол мог различаться — «неизвестно», не ничья.
+  assert.equal(F.gunDepressionBetter({ elevation: 10 }, { elevation: 10 }), null);
+  // Склонение равно, возвышение неизвестно у обоих («−5° / —»).
+  assert.equal(F.gunDepressionBetter({ depression: -5 }, { depression: -5 }), null);
+  // Полностью известные равные углы — честная ничья.
+  assert.equal(
+    F.gunDepressionBetter({ depression: -5, elevation: 10 }, { depression: -5, elevation: 10 }),
+    'tie',
+  );
+  // Честный победитель по известному различающемуся углу сохраняется.
+  assert.equal(F.gunDepressionBetter({ elevation: 20 }, { elevation: 5 }), 'a');
+  assert.equal(F.gunDepressionBetter({ depression: -8 }, { depression: -5 }), 'a');
+  assert.equal(
+    F.gunDepressionBetter({ depression: -5, elevation: 20 }, { depression: -5, elevation: 10 }),
+    'a',
+  );
+  // Тот же класс у брони и маскировки: неизвестный компонент с обеих
+  // сторон при равных остальных — «неизвестно», не ничья.
+  assert.equal(F.armorBetter({ front: 100, rear: 50 }, { front: 100, rear: 50 }), null);
+  assert.equal(F.camoBetter([27.8], [27.8]), null);
+});
+
 test('распил: API tank-compare прежний, реэкспорт — те же функции', () => {
   assert.equal(TC.tankClassRu, F.tankClassRu);
   assert.equal(TC.armorRu, F.armorRu);

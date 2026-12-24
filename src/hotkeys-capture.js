@@ -10,8 +10,8 @@ function noteSwallowed(e) {
   }
   return undefined;
 }
-function createHotkeyCapture(deps) {
-  // LB06: null/битые deps — деградированное API, не TypeError фабрики.
+// Пакет L дедуп: инъекция deps общая для capture/register (LB06/LB07).
+function depHelpers(deps) {
   let d = {};
   try {
     d = deps && typeof deps === 'object' ? deps : {};
@@ -26,6 +26,18 @@ function createHotkeyCapture(deps) {
       return fallback;
     }
   };
+  const depStr = (name, fallback) => {
+    try {
+      return typeof d[name] === 'string' && d[name] ? d[name] : fallback;
+    } catch (e) {
+      noteSwallowed(e);
+      return fallback;
+    }
+  };
+  return { d, depFn, depStr };
+}
+function createHotkeyCapture(deps) {
+  const { depFn } = depHelpers(deps); // LB06
   const normalizeAccelerator = depFn('normalizeAccelerator', (a) =>
     typeof a === 'string' ? a.trim() : '',
   );
@@ -190,4 +202,4 @@ function createHotkeyCapture(deps) {
 
   return { acceleratorFromKeyEvent };
 }
-module.exports = { createHotkeyCapture };
+module.exports = { createHotkeyCapture, noteSwallowed, depHelpers }; // пакет L: общие помощники для register

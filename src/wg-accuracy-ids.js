@@ -2,7 +2,7 @@
 // (FV02/FV06/FV09 + HT17-21), вынесено ради ratchet ≤600 строк модулей.
 // Локальные num/counter: та же семантика, что в wg-accuracy-extra.js
 // (числовая строка — число, -0 -> +0), без цикла require extra<->ids.
-const { strictIsoMs } = require('./strict-num230.js');
+const { strictIsoMs, compareTankId } = require('./strict-num230.js'); // пакет L дедуп
 function num(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? (v === 0 ? 0 : v) : null;
   if (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v.trim())) {
@@ -234,36 +234,7 @@ function tankBattleDiff(prev, cur) {
       baselineMissing,
     });
   }
-  rows.sort(
-    (a, b) =>
-      b.battles - a.battles ||
-      ((x, y) => {
-        const s = (v) => {
-          const t =
-            typeof v === 'bigint'
-              ? v.toString()
-              : typeof v === 'number' && Number.isInteger(v)
-                ? BigInt(v).toString()
-                : typeof v === 'string'
-                  ? v.trim()
-                  : '';
-          return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-        };
-        const sx = s(x),
-          sy = s(y);
-        return sx === sy
-          ? 0
-          : !sx
-            ? 1
-            : !sy
-              ? -1
-              : sx.length !== sy.length
-                ? sx.length - sy.length
-                : sx < sy
-                  ? -1
-                  : 1;
-      })(a.tankId, b.tankId),
-  );
+  rows.sort((a, b) => b.battles - a.battles || compareTankId(a.tankId, b.tankId));
   return rows;
 }
 function hasTankRollback(prev, cur) {

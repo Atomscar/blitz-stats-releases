@@ -282,7 +282,7 @@ test('main-core3-230: состояние, мониторы, runCmdLogged', async
   assert.deepEqual(Object.keys(auto).sort(), ['hint', 'path', 'source']);
   // BX20: пустой скрипт дочернего node сам завершается с кодом 0;
   // литеральный выход процесса в тестах запрещён (false-green guard).
-  assert.deepEqual(await M.runCmdLogged(process.execPath, ['-e', ''], 5000), {
+  assert.deepEqual(await M.runCmdLogged(process.execPath, ['-e', ''], 30000), { // пакет L: спавн node под coverage дольше 5с
     ok: true,
     code: 0,
   });

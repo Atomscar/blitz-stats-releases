@@ -50,7 +50,9 @@ function runStep(name, args, required, opts) {
   // ПDB8-230: unit-шаги парсят TAP как gates (BX11): skip/todo вне
   // allowlist = FAIL шага, а не OK по одному exit 0 node:test.
   if (opts?.unit) {
-    const tap = parseUnitTap((r.stdout || '') + (r.stderr || ''));
+    // Нижняя граница числа тестов — только полный набор; поднабор
+    // p7 задаёт minTests явно с причиной (test-count-floor230).
+    const tap = parseUnitTap((r.stdout || '') + (r.stderr || ''), undefined, opts);
     if (!tap.ok) {
       status = 'FAIL';
       console.log(
@@ -105,7 +107,7 @@ function main(argv) {
       'p7-тесты (' + p7tests.length + ')',
       ['--test', '--test-reporter=tap', ...p7tests],
       true,
-      { unit: true },
+      { unit: true, minTests: 0, minTestsReason: 'поднабор p7-тестов, не полный набор' },
     ),
   );
   if (full) {

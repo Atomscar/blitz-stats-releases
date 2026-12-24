@@ -275,7 +275,22 @@ function applyRolloutTelemetry(channel, telemetry) {
      в канальный документ не копируются. */
   const telemetryPctOk =
     state.currentPct === 0 || Automation.ROLLOUT_STAGES.includes(state.currentPct);
-  if (!telemetryPctOk) {
+  if (!telemetryPctOk && decision.action === 'stop') {
+    /* П23CN234 (QC 04:51): достигнутый порог остановки битая ступень
+       телеметрии до hold не понижает — откат считается от валидной
+       ступени базового документа, причины порога сохраняются. */
+    const basePct = base.rollout.currentPct;
+    const baseIdx = Automation.ROLLOUT_STAGES.indexOf(basePct);
+    decision = {
+      action: 'stop',
+      currentPct: basePct,
+      nextPct: baseIdx > 0 ? Automation.ROLLOUT_STAGES[baseIdx - 1] : 0,
+      reasons: [
+        ...decision.reasons,
+        'неизвестный процент rollout в телеметрии: откат от ступени канала ' + basePct + '%',
+      ],
+    };
+  } else if (!telemetryPctOk) {
     decision = {
       action: 'hold',
       currentPct: base.rollout.currentPct,

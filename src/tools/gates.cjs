@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseInternalSkips, internalSkipNote } = require('./gates-internal-skip230.cjs');
+const { resolveMinTests } = require('./test-count-floor230.cjs');
 
 const APP_ROOT = path.join(__dirname, '..');
 // AX8 (2.3.0): корень репозитория — каталог с .github/workflows
@@ -214,7 +215,7 @@ const UNIT_SKIP_ALLOWLIST = [
     why: 'dist собирается buyer-audit/release-build, не unit CI',
   },
 ];
-function parseUnitTap(output, nowMs) {
+function parseUnitTap(output, nowMs, opts) {
   const text = String(output || '');
   // ПIC1-230: сводка берётся ПОСЛЕДНЯЯ по каждому счётчику, а расходящиеся
   // дубли сводки (фальшивая первая + настоящая) — красный: раньше match
@@ -263,9 +264,16 @@ function parseUnitTap(output, nowMs) {
   );
   const tapBalanced =
     accountedCount <= testsCount && (passCount == null || accountedCount === testsCount);
+  // Нижняя граница числа тестов (ratchet test-count-baseline230.json):
+  // потеря части набора — переименование, сбой шаблона, удаление при
+  // слиянии — красная, а не только полностью пустой набор. Синтетика
+  // проб задаёт minTests явно и только с minTestsReason.
+  const minTests = resolveMinTests(opts);
+  const belowFloor = testsCount < minTests;
   const ok =
     summariesComplete &&
     tapBalanced &&
+    !belowFloor &&
     testsCount > 0 &&
     failCount === 0 &&
     cancelledCount === 0 &&
@@ -284,6 +292,8 @@ function parseUnitTap(output, nowMs) {
     todoCount,
     todoLines,
     testsCount,
+    minTests,
+    belowFloor,
     failCount,
     passCount,
     cancelledCount,
@@ -312,6 +322,8 @@ function gatesVerdict(results) {
 // D-230: причина красного unit честно: fail при allowlist-skip — не «skip вне allowlist».
 function unitTapNote(tap) {
   if (tap.ok) return tap.skippedCount ? `unit skipped=${tap.skippedCount} (все в allowlist)` : '';
+  if (tap.belowFloor)
+    return `unit тестов ${tap.testsCount} ниже нижней границы ${tap.minTests} — потеря части набора (переименование/сбой шаблона/удаление); граница снижается только поименно в tools/test-count-baseline230.json`;
   const bad = tap.unallowed.length || tap.todoCount || tap.todoLines.length;
   if (bad || tap.skippedCount !== tap.skipLines.length)
     return `unit skip/todo вне allowlist: ${tap.unallowed.join(' | ') || `# skipped=${tap.skippedCount}/${tap.skipLines.length} # todo=${tap.todoCount}/${tap.todoLines.length}`}`;

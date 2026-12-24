@@ -5,6 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Gates = require('./gates.cjs');
+// Синтетические TAP проб ниже границы полного набора — обход только
+// явный и с причиной; сама граница стережётся test-count-floor230.test.cjs.
+const SYNTH = { minTests: 0, minTestsReason: 'синтетический TAP пробы parseUnitTap' };
 
 test('BX16: вердикт gates — SKIP и FAIL валят, все OK проходят', () => {
   assert.equal(Gates.gatesVerdict([{ name: 'unit', status: 'OK' }]).ok, true);
@@ -23,6 +26,8 @@ test('BX16: вердикт gates — SKIP и FAIL валят, все OK прох
 test('BX11: TAP skip вне allowlist — красный; allowlist с датой — зелёный', () => {
   const bad = Gates.parseUnitTap(
     'ok 1 - a\nok 2 - b # SKIP потому что лень\n# tests 2\n# skipped 1\n',
+    undefined,
+    SYNTH,
   );
   assert.equal(bad.ok, false);
   assert.equal(bad.skippedCount, 1);
@@ -31,35 +36,46 @@ test('BX11: TAP skip вне allowlist — красный; allowlist с дато�
   const allowed = Gates.parseUnitTap(
     'ok 1 - delta # SKIP BLITZ_DELTA_OLD_INSTALLER/BLITZ_DELTA_NEW_INSTALLER не заданы\n# tests 1\n# pass 0\n# fail 0\n# cancelled 0\n# skipped 1\n# todo 0\n', // П25CR-QE05 полная сводка
     Date.parse('2026-12-12T00:00:00Z'),
+    SYNTH,
   );
   assert.equal(allowed.ok, true);
 
   const expired = Gates.parseUnitTap(
     'ok 1 - delta # SKIP BLITZ_DELTA_OLD_INSTALLER не заданы\n# skipped 1\n',
     Date.parse('2027-06-01T00:00:00Z'),
+    SYNTH,
   );
   assert.equal(expired.ok, false, 'allowlist истёк — skip снова красный');
 
-  const counterOnly = Gates.parseUnitTap('# tests 3\n# skipped 2\n');
+  const counterOnly = Gates.parseUnitTap('# tests 3\n# skipped 2\n', undefined, SYNTH);
   assert.equal(counterOnly.ok, false, 'счётчик без строк SKIP не маскируется');
 
   const clean = Gates.parseUnitTap(
     'ok 1 - a\n# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n',
+    undefined,
+    SYNTH,
   ); // П25CR-QE05
   assert.equal(clean.ok, true, 'сводка # todo 0 — не todo-тест');
 
   // ПDB1/ПDB2-230: счётчик skip обязан сходиться со строками; todo красный.
   const mismatch = Gates.parseUnitTap(
     'ok 1 - x # SKIP @electron/asar не установлен\n# skipped 5\n# todo 0\n',
+    undefined,
+    SYNTH,
   );
   assert.equal(mismatch.ok, false, 'skipped=5 при 1 строке SKIP не проходит');
-  const todo = Gates.parseUnitTap('ok 1 - x # TODO позже\n# todo 1\n# skipped 0\n');
+  const todo = Gates.parseUnitTap(
+    'ok 1 - x # TODO позже\n# todo 1\n# skipped 0\n',
+    undefined,
+    SYNTH,
+  );
   assert.equal(todo.ok, false, 'todo-тест не зелёный');
   // D-230: fail при allowlist-skip называется fail, а не «skip вне allowlist».
   const failed = Gates.parseUnitTap(
     'ok 1 - delta # SKIP BLITZ_DELTA_OLD_INSTALLER не заданы\nnot ok 2 - x\n' +
       '# tests 2\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 1\n# todo 0\n',
     Date.parse('2026-12-12T00:00:00Z'),
+    SYNTH,
   );
   assert.equal(failed.ok, false);
   assert.match(Gates.unitTapNote(failed), /^unit fail=1 notOk=1 tests=2 \(skip в allowlist: 1\)$/);

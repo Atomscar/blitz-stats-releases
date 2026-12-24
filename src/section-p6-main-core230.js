@@ -199,6 +199,108 @@ function retryCooldownMs(body) {
       : 60;
   return Math.min(86400, Math.max(60, Math.ceil(raw))) * 1000; /* DH1946D16-ZHT07 */
 }
+// П23EJ234 (QC 05:49): владелец журнала экономики — только доказанная
+// пара ID+регион. Запись без ID, без региона, с конфликтующими формами
+// ID/региона или с битым регионом недоказанна: не показывается, не
+// пишется и не вытесняет свои записи из лимита 500 по владельцу.
+function canonEconRegion(v) {
+  const r = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return r === 'com' ? 'na' : ['eu', 'na', 'asia'].includes(r) ? r : null;
+}
+function econForms(o, keys, canon) {
+  const raws = keys
+    .map((k) => safeGet(o, k))
+    .filter((x) => x != null && !(typeof x === 'string' && !x.trim()));
+  const vals = raws.map(canon);
+  const ok = raws.length > 0 && vals.every((x) => x != null && x === vals[0]);
+  return { given: raws.length > 0, value: ok ? vals[0] : null };
+}
+function canonEconId(v) {
+  if (Number.isSafeInteger(v) && v > 0) return v;
+  if (typeof v !== 'string' || !/^[+]?0*[1-9]\d{0,15}$/.test(v.trim())) return null;
+  const n = Number(v.trim());
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+const econIdForms = (o) =>
+  econForms(o, ['accountId', 'account_id', 'ownerAccountId', 'owner_account_id'], canonEconId);
+const econRegionForms = (o) =>
+  econForms(o, ['region', 'ownerRegion', 'owner_region'], canonEconRegion);
+function economyOwnerPair(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const id = econIdForms(o).value;
+  const region = econRegionForms(o).value;
+  return id != null && region ? { id: id, region: region } : null;
+}
+function economyStoreOwner(store) {
+  return economyOwnerPair(safeGet(store, 'account'));
+}
+// Авто-запись кадра: ID кадра без региона дополняется регионом только
+// того же аккаунта; чужой текущий регион запись не усыновляет.
+function resolveEconomyOwner(entry, account) {
+  const ids = econIdForms(entry);
+  const regs = econRegionForms(entry);
+  const current = economyOwnerPair(account);
+  if (ids.given) {
+    if (ids.value == null || (regs.given && !regs.value)) return null;
+    if (regs.value) return { id: ids.value, region: regs.value };
+    return current && current.id === ids.value ? current : null;
+  }
+  if (regs.given) return current && regs.value === current.region ? current : null;
+  return current;
+}
+function isOwnEconomyEntry(e, owner) {
+  const pair = economyOwnerPair(e);
+  return !!pair && !!owner && pair.id === owner.id && pair.region === owner.region;
+}
+function ownEconomyEntries(list, owner) {
+  return Array.isArray(list) && owner ? list.filter((e) => isOwnEconomyEntry(e, owner)) : [];
+}
+// Лимит 500 — отдельно по владельцу: чужие и недоказанные записи свои
+// не вытесняют и сами при записи своей не теряются.
+function appendEconomyEntry(list, entry) {
+  const owner = economyOwnerPair(entry);
+  if (!owner) return null;
+  const joined = (Array.isArray(list) ? list : []).concat([entry]);
+  let ownSeen = 0;
+  for (const e of joined) if (isOwnEconomyEntry(e, owner)) ownSeen++;
+  let drop = ownSeen - 500;
+  if (drop <= 0) return joined;
+  return joined.filter((e) => {
+    if (drop > 0 && isOwnEconomyEntry(e, owner)) {
+      drop--;
+      return false;
+    }
+    return true;
+  });
+}
+// Загрузка/импорт журнала: последние 500 каждого доказанного владельца
+// и 500 недоказанных; общий предохранитель 5000 не вытесняет записи
+// защищённого (текущего) владельца чужими и призраками.
+function trimEconomyJournal(list, protectedOwner) {
+  const rows = (Array.isArray(list) ? list : []).filter(
+    (e) => e && typeof e === 'object' && !Array.isArray(e),
+  );
+  const counts = new Map();
+  const keptRev = [];
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const pair = economyOwnerPair(rows[i]);
+    const key = pair ? pair.id + ':' + pair.region : 'unproven';
+    const n = counts.get(key) || 0;
+    if (n >= 500) continue;
+    counts.set(key, n + 1);
+    keptRev.push(rows[i]);
+  }
+  const kept = keptRev.reverse();
+  if (kept.length <= 5000) return kept;
+  let excess = kept.length - 5000;
+  return kept.filter((e) => {
+    if (excess > 0 && !isOwnEconomyEntry(e, protectedOwner)) {
+      excess--;
+      return false;
+    }
+    return true;
+  });
+}
 // Экспорт ядра прежний (только sanitizeMedals); хелперы — на функции.
 sanitizeMedals.helpers = {
   noteSwallowed,
@@ -208,5 +310,13 @@ sanitizeMedals.helpers = {
   gatewayUrlOk,
   identityOk,
   retryCooldownMs,
+  canonEconRegion,
+  economyOwnerPair,
+  economyStoreOwner,
+  resolveEconomyOwner,
+  isOwnEconomyEntry,
+  ownEconomyEntries,
+  appendEconomyEntry,
+  trimEconomyJournal,
 };
 module.exports = { sanitizeMedals: sanitizeMedals };

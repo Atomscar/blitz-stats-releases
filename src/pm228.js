@@ -296,9 +296,41 @@ function resetAccountScoped(store, newId, newRegion) {
       }
     }
   };
+  // П23DU234: одиночные разделы с законно чужими id внутри (взвод —
+  // партнёр, клан — соклановцы) не доказательство владельца и сами
+  // доказываются только собственной меткой: legacy-форма без метки
+  // (или с конфликтной) при повторном выборе себя и при доказанном
+  // усыновлении хранилища не усыновляется текущим аккаунтом, а уходит
+  // в карантин поименно, как недоказанные разделы ниже. Чужая метка
+  // по-прежнему очищается cleanForeignLabels, своя живёт.
+  const parkFields = (parked) => {
+    if (!Object.keys(parked).length) return true;
+    const prevQ = safeGet(s, 'accountScopedQuarantine232');
+    const entries = prevQ && Array.isArray(prevQ.entries) ? prevQ.entries.slice(-4) : [];
+    entries.push({ at: new Date().toISOString(), reason: 'unmarked-owner', fields: parked });
+    if (!setField('accountScopedQuarantine232', { entries })) return false;
+    for (const field of Object.keys(parked))
+      if (setField(field, emptyScoped(field))) {
+        cleared.push(field);
+        quarantined.push(field);
+      }
+    return true;
+  };
+  const quarantineUnmarkedSingles = () => {
+    const parked = {};
+    for (const field of ['duo', 'clanStats']) {
+      const v = safeGet(s, field);
+      if (!v || typeof v !== 'object' || Array.isArray(v) || !Object.keys(v).length) continue;
+      const owner = ownerOf(v);
+      if (owner == null || owner === '__conflict__') parked[field] = v;
+    }
+    return parkFields(parked);
+  };
   if ((known && known !== next) || regionChanged) {
     clearAll(); // П21LEG: голый legacy пол — eu, смена региона не удаляет и не усыновляет
   } else if (known === next) {
+    if (!quarantineUnmarkedSingles())
+      return { changed: false, cleared: [], quarantined: [], adopted: false }; // frozen: данные не трогаем
     cleanForeignLabels();
   } else if (!known) {
     // П21UNM232: доказательство владельца — метки внутри данных (все = новый ID,
@@ -306,7 +338,13 @@ function resetAccountScoped(store, newId, newRegion) {
     const evidenceOwners = new Set();
     for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) if (!['watchlist', 'duo', 'clanStats', 'cmpSnapshots', 'expectedSamples'].includes(field)) scopedOwners(safeGet(s, field), evidenceOwners);
     const provenOwn = evidenceOwners.size === 1 && evidenceOwners.has(next) && !Object.keys(ACCOUNT_SCOPED_FIELDS).some((f) => hasForeignRegionLabel(safeGet(s, f)));
-    if (provenOwn) { adoptedProven = true; cleanForeignLabels(); } else {
+    if (provenOwn) {
+      // П23DU234: доказанное хранилище не доказывает взвод/клан без метки.
+      if (!quarantineUnmarkedSingles())
+        return { changed: false, cleared: [], quarantined: [], adopted: false };
+      adoptedProven = true;
+      cleanForeignLabels();
+    } else {
       // Недоказанное непустое — в карантин поименно; seasonArchive живёт фильтром вида.
       const parked = {};
       for (const field of Object.keys(ACCOUNT_SCOPED_FIELDS)) {
@@ -315,14 +353,8 @@ function resetAccountScoped(store, newId, newRegion) {
         const empty = v == null || v === 0 || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) || (field === 'dailyGoals' && v && typeof v === 'object' && !v.targetBattles && !v.targetWinrate);
         if (!empty) parked[field] = v;
       }
-      if (Object.keys(parked).length) {
-        const prevQ = safeGet(s, 'accountScopedQuarantine232');
-        const entries = prevQ && Array.isArray(prevQ.entries) ? prevQ.entries.slice(-4) : [];
-        entries.push({ at: new Date().toISOString(), reason: 'unmarked-owner', fields: parked });
-        if (setField('accountScopedQuarantine232', { entries })) {
-          for (const field of Object.keys(parked)) if (setField(field, emptyScoped(field))) { cleared.push(field); quarantined.push(field); }
-        } else return { changed: false, cleared: [], quarantined: [], adopted: false }; // frozen: данные не трогаем, метку не ставим
-      }
+      if (!parkFields(parked))
+        return { changed: false, cleared: [], quarantined: [], adopted: false }; // frozen: данные не трогаем, метку не ставим
       cleanForeignLabels();
     }
   }

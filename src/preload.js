@@ -111,29 +111,31 @@ function ipcTimeoutMs(channel) {
   if (IPC_NET_CHANNELS.has(channel)) return IPC_TIMEOUT_NET_MS;
   return IPC_TIMEOUT_DEFAULT_MS;
 }
+// Пакет L дедуп: язык интерфейса для текстов preload — один помощник
+// (П26DR-SP09: document.documentElement.lang, en/uk не получают русский).
+function uiLanguage230() {
+  try {
+    const l = String(
+      (typeof document !== 'undefined' &&
+        document.documentElement &&
+        document.documentElement.lang) ||
+        'ru',
+    )
+      .trim()
+      .toLowerCase()
+      .split(/[-_]/)[0];
+    return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru';
+  } catch (_e) {
+    return 'ru';
+  }
+}
 function invokeWithTimeout(channel, ...args) {
   const timeoutMs = ipcTimeoutMs(channel);
   let timer = null;
   const timeout = new Promise((_resolve, reject) => {
     timer = setTimeout(() => {
       // П26DR-SP09: язык интерфейса — document.documentElement.lang (рендерер ставит его из настроек); en/uk не получают русский текст.
-      let language = 'ru';
-      try {
-        language = (() => {
-          const l = String(
-            (typeof document !== 'undefined' &&
-              document.documentElement &&
-              document.documentElement.lang) ||
-              'ru',
-          )
-            .trim()
-            .toLowerCase()
-            .split(/[-_]/)[0];
-          return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru';
-        })(); // ПDH0144D17-ZLV02
-      } catch (_e) {
-        language = 'ru';
-      }
+      const language = uiLanguage230(); // ПDH0144D17-ZLV02
       const seconds = Math.round(timeoutMs / 1000);
       const err = new Error(
         language === 'en'
@@ -264,23 +266,7 @@ function invokeOnce(channel, start) {
 // IG04-230: размер виджета — строго конечное число; '300'/null/true не коэрсятся в 300/0/1, а уходят в main как NaN (валидатор отклонит), BigInt/Symbol — rejection, а не sync throw.
 function strictWidgetSize(v, start) {
   if (typeof v === 'bigint' || typeof v === 'symbol') {
-    let language = 'ru';
-    try {
-      language = (() => {
-        const l = String(
-          (typeof document !== 'undefined' &&
-            document.documentElement &&
-            document.documentElement.lang) ||
-            'ru',
-        )
-          .trim()
-          .toLowerCase()
-          .split(/[-_]/)[0];
-        return l === 'ua' ? 'uk' : l === 'en' || l === 'uk' || l === 'ru' ? l : 'ru';
-      })(); // ПDH0144D17-ZLV02
-    } catch (_e) {
-      language = 'ru';
-    }
+    const language = uiLanguage230(); // ПDH0144D17-ZLV02
     return Promise.reject(
       new TypeError(
         language === 'en'

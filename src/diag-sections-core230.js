@@ -1,6 +1,7 @@
 // biome-ignore-all format: уплотнённый модуль, тесты сверяют проводку дословно.
 // diag-sections-core230.js — чистое ядро diag-sections230.js: хелперы, clean, token, mergeVerdict (реэкспорт ===, API родителя прежний).
 const { scrubText: mainScrubText230 } = require('./diagnostics-scrub230.js'); // П28MI28-MI01..03 clean не слабее основного скраба
+const { compareVersions } = require('./ota-decisions230.js'); // П23VF234 само OTA-сравнение, модуль уже в build.files
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -603,7 +604,8 @@ function updateSection(s) {
     );
     // DH0106D17-ZLN38: завершённая попытка обязана вести в текущую версию.
     const toVer230 = attemptVersion(attemptRaw.toVersion);
-    if (attemptOutcome === 'completed' && version && toVer230 && toVer230 !== version) {
+    // П23VF234: build-метаданные — та же версия, не противоречие.
+    if (attemptOutcome === 'completed' && version && toVer230 && toVer230.split('+')[0] !== version.split('+')[0]) {
       status = 'warn';
       parts.push(
         'Завершённая попытка вела в версию ' +
@@ -669,20 +671,9 @@ function updateSection(s) {
     if (!action)
       action = 'Проверьте доступ к папке данных приложения и повторите проверку обновлений.';
   }
-  const avail =
-    typeof s.availableVersion === 'string' && versionRe.test(s.availableVersion)
-      ? s.availableVersion
-      : null;
+  const avail = typeof s.availableVersion === 'string' && versionRe.test(s.availableVersion.trim().replace(/^v/, '')) ? s.availableVersion.trim().replace(/^v/, '') : null; // П23VF234
   if (avail && version) {
-    const parseV = (v) => {
-      const [base, pre] = v.split('-');
-      const rank = !pre ? 3 : { alpha: 0, beta: 1, rc: 2 }[pre.split('.')[0]];
-      return [...base.split('.').map(Number), rank, pre ? Number(pre.split('.')[1]) : 0];
-    };
-    const cmp = parseV(avail);
-    const cur = parseV(version);
-    let diff = 0;
-    for (let i = 0; i < cmp.length && !diff; i++) diff = cmp[i] - cur[i];
+    const diff = compareVersions(avail, version);
     if (diff > 0) parts.push('Доступна версия ' + avail + '.');
     else if (diff === 0) {
       // JH12/IF04-230: актуальна только по свежей проверке канала.

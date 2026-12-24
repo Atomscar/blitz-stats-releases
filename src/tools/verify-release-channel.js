@@ -93,7 +93,7 @@ const localInstallerPath = arg('--local-installer'); // Ф57-I: артефакт
 // с Setup.exe (раньше verify требовал именно байт-копию).
 if (!latestYmlPath || !latestSigPath || !version) {
   console.error(
-    'usage: node verify-release-channel.js --latest-yml <latest.yml> --latest-sig <latest.yml.sig> [--latest-linux-yml <latest-linux.yml> [--latest-linux-sig <latest-linux.yml.sig>]] [--beta-yml <beta.yml> --beta-sig <beta.yml.sig>] --version <X.Y.Z> [--repo <owner/repo>] [--local-installer <Setup.exe>]',
+    'usage: node verify-release-channel.js --latest-yml <latest.yml> --latest-sig <latest.yml.sig> --flags <flags.json> --revoked <revoked.json> [--latest-linux-yml <latest-linux.yml> [--latest-linux-sig <latest-linux.yml.sig>]] [--beta-yml <beta.yml> --beta-sig <beta.yml.sig>] --version <X.Y.Z> [--repo <owner/repo>] [--local-installer <Setup.exe>] (П23CP234 пара манифеста и флагов и П23RV234 форма revoked обязательны перед публикацией)',
   );
   process.exit(2);
 }

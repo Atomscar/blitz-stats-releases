@@ -3,6 +3,7 @@
 const SettingsValidate = require('./settings-validate.js');
 const KeyLayout = require('./key-layout.js'); // П28OO28DH-OO06 ключ при загрузке тем же fixApiKey, что сохранение (модуль уже в build.files)
 const { defaultWidgetRows, noteSwallowedError, trialMsZLL, isStoreLike } = require('./main-store-core230.js'); // распил 2.3.4 под baseline, реэкспорт в module.exports ниже
+const EconJournalEJ = require('./section-p6-main-core230.js').sanitizeMedals.helpers; // П23EJ234 журнал экономики по владельцу (модуль уже в build.files)
 // ПDV3-230: слияние загруженного store без подмены прототипа: __proto__/constructor/prototype из JSON не назначаются, settings мержится поверх свежих дефолтов (старый профиль без новых ключей не затирает дефолты целиком — DV13).
 function assignStoreSafe(target, src) {
   if (!src || typeof src !== 'object') return target;
@@ -590,7 +591,7 @@ function migrateStore(s) {
       for (const kZKN of ['duo', 'playlist', 'tournaments', 'dailyProgress', 'careerFloor', 'cmpSnapshots', 'sessionSnapshot', 'serverSnapsStatus', 'replayMasteryMeta', 'aiAnalysis', 'aiAnalysisError', 'aiSessionAnalysis', 'aiSessionError', 'aiAccountAnalysis', 'aiAccountError', 'aiTankAnalysis', 'aiTankError', 'lastMasteryDiag', 'lastMasteryDiagCache']) if (t[kZKN] !== undefined && t[kZKN] !== null && !plainZKN(t[kZKN])) t[kZKN] = null;
       for (const kZKN of ['watchlist', 'masteryContradictions']) if (t[kZKN] !== undefined && !Array.isArray(t[kZKN])) t[kZKN] = [];
       if (t.replayMasteryByTank !== undefined && !plainZKN(t.replayMasteryByTank)) t.replayMasteryByTank = {};
-      if (t.ocrEconomy !== undefined && t.ocrEconomy !== null) { const rowsZKN = Array.isArray(t.ocrEconomy) ? t.ocrEconomy.filter(plainZKN).slice(-500) : []; t.ocrEconomy = rowsZKN.length ? rowsZKN : null; }
+      if (t.ocrEconomy !== undefined && t.ocrEconomy !== null) { const rowsZKN = Array.isArray(t.ocrEconomy) ? EconJournalEJ.trimEconomyJournal(t.ocrEconomy.filter(plainZKN), EconJournalEJ.economyStoreOwner(t)) : []; t.ocrEconomy = rowsZKN.length ? rowsZKN : null; } /* П23EJ234 лимит по владельцу: призраки/чужие свои при загрузке не вытесняют */
       /* ZKN04 служебные поля настроек и top-level install id */
       if (t.settings.aiInstallId !== undefined) t.settings.aiInstallId = typeof t.settings.aiInstallId === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(t.settings.aiInstallId) ? t.settings.aiInstallId : null;
       for (const kZKN of ['aiInstallId', 'diagInstallId', 'rolloutSeedId']) if (t[kZKN] !== undefined) t[kZKN] = typeof t[kZKN] === 'string' && /^[0-9a-f]{64}$/.test(t[kZKN]) ? t[kZKN] : null;

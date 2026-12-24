@@ -1,6 +1,7 @@
 // server-license-core.js — распил server-license-v2.js: константы, срок ключа,
 const crypto = require('node:crypto');
 const Fingerprint = require('./fingerprint.js'); // ПAN3-230: token 2-of-3
+const { hasDuplicateJsonKeys } = require('./integrity-core2.js'); // пакет L дедуп дублей ключей JSON
 
 const USE_SERVER_LICENSE = true; // 2.2.5: включён; fallback — локальная HWID-привязка (hwid-license.js).
 const SERVER_URL = 'https://blitz-stats-licenses.atomscar1.workers.dev'; // живой Worker лицензий
@@ -200,58 +201,6 @@ function isCanonicalB64url(s) {
     /^[A-Za-z0-9_-]+$/.test(s) &&
     b64urlToBuffer(s).toString('base64url') === s
   );
-}
-function hasDuplicateJsonKeys(text) {
-  const stack = [];
-  let rootDone = false; // ПLV3-230: второй JSON-документ после корня — отказ
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    if (rootDone) {
-      if (!/\s/.test(ch)) return true; // ПLV3-230
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      let j = i + 1;
-      while (j < text.length) {
-        if (text[j] === '\\') j += 2;
-        else if (text[j] === '"') break;
-        else j++;
-      }
-      let k = j + 1;
-      while (k < text.length && /\s/.test(text[k])) k++;
-      const top = stack[stack.length - 1];
-      if (top?.obj && text[k] === ':') {
-        let key;
-        try {
-          key = JSON.parse(text.slice(i, j + 1));
-        } catch (_e) {
-          key = text.slice(i, j + 1);
-        }
-        if (top.keys.has(key)) return true;
-        top.keys.add(key);
-      }
-      i = j + 1;
-      if (!stack.length) rootDone = true; // ПLV3-230: корневая строка
-    } else if (ch === '{') {
-      stack.push({ obj: true, keys: new Set() });
-      i++;
-    } else if (ch === '[') {
-      stack.push({ obj: false });
-      i++;
-    } else if (ch === '}' || ch === ']') {
-      if (!stack.length) return true; // ПLV3-230: скобка без корня — битый JSON
-      stack.pop();
-      if (!stack.length) rootDone = true; // ПLV3-230: корень закрыт
-      i++;
-    } else if (!stack.length && /[A-Za-z0-9+\-.]/.test(ch)) {
-      // ПLV3-230: примитивный корень (123/true/null) завершает документ.
-      while (i < text.length && /[A-Za-z0-9+\-.]/.test(text[i])) i++;
-      rootDone = true;
-    } else i++;
-  }
-  return false;
 }
 // П25BZ-OE01/OE09: компоненты подписанного токена — только известные поля с SHA-256 хэшами (diskAlt капом 8), а общий отпечаток обязан равняться combinedHash именно этих компонентов: иначе один токен подходит двум ПК (по отпечатку одному, по компонентам другому), а сырой серийник уезжает в экспорт резервной копии.
 function tokenComponentsWellFormed(components) {

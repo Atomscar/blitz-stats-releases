@@ -11,6 +11,8 @@ const { MAX_REPORT_BYTES } = require('./diagnostics-core7.js');
 const ERROR_REPORT_URL_PLACEHOLDER = '__ERROR_REPORT_URL__';
 const MAX_MASTERY_DIAG_BYTES = 8 * 1024; // диагностика знаков — не больше 8 КиБ
 const MAX_LOG_TAIL_LINES = 50;
+// biome-ignore format: компактно (ratchet модуля)
+const STRICT_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/; // П23VF234 строгая форма OTA, кап 32 — приёмник
 
 // Порядок проверок — он же порядок строк на экране «Диагностика».
 const CHECK_DEFS = Object.freeze(
@@ -105,8 +107,7 @@ function validateReport(report) {
   }
   if (r.kind !== 'error' && r.kind !== 'work') problems.push('kind');
   if (r.app !== 'blitz-stats') problems.push('app');
-  if (typeof r.version !== 'string' || !/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(r.version))
-    problems.push('version'); // GM19
+  if (typeof r.version !== 'string' || !STRICT_VERSION_RE.test(r.version)) problems.push('version'); // GM19+П23VF234 каноническая строгая форма
   if (!['win32', 'darwin', 'linux', 'web', 'unknown'].includes(r.platform))
     problems.push('platform');
   if (typeof r.installId !== 'string' || !/^[0-9a-f]{64}$/.test(r.installId))
@@ -213,7 +214,7 @@ function validateReport(report) {
       }
     }
   }
-  if (typeof r.version === 'string' && r.version.length > 64) problems.push('version');
+  if (typeof r.version === 'string' && r.version.length > 32) problems.push('version'); // П23VF234 кап приёмника
   if (typeof r.platform === 'string' && r.platform.length > 64) problems.push('platform');
   // GM18: пустой work-отчёт (нет проверок, счётчики пустые/нули и нет
   // masteryDiag) — не доказательство работы.
@@ -477,10 +478,9 @@ function buildReportInner(opts) {
     app: 'blitz-stats',
     // ПСЕКР230: чистятся ВСЕ поля, не только error/detail.
     // KW04-230: битая version/пустой platform не губят error-отчёт:
-    // fallback как у installId (0.0.0/unknown = «не доказано»).
-    version: /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(scrubCapped(o.version, 64))
-      ? scrubCapped(o.version, 64)
-      : '0.0.0',
+    // fallback как у installId (0.0.0/unknown = «не доказано»). П23VF234: нормализация пробелов/v, строгая форма, кап 32.
+    // biome-ignore format: компактно (ratchet модуля)
+    version: (() => { const v = scrubCapped(o.version, 64).trim().replace(/^v/, ''); return v.length <= 32 && STRICT_VERSION_RE.test(v) ? v : '0.0.0'; })(),
     platform: ['win32', 'darwin', 'linux', 'web'].includes(scrubCapped(o.platform, 64))
       ? scrubCapped(o.platform, 64)
       : 'unknown',

@@ -34,7 +34,7 @@ const {
   collectReplayPathsAsync,
   canonReplayPathKey,
 } = require('./replay-source-core230.js');
-const { strictIsoMs } = require('./strict-num230.js');
+const { strictIsoMs, normalizeResult } = require('./strict-num230.js'); // пакет L дедуп словаря исхода
 // ---------- drag-and-drop / импорт путей ----------
 // Пути от пользователя (drop, диалог): файлы .wotbreplay берутся как
 // есть, папки разворачиваются рекурсивно (глубина и число файлов —
@@ -282,46 +282,9 @@ function archiveRecord(result) {
 // отрезанием: архив растёт компактными записями (~0,5 КБ/бой). П28MU28-MU02: словарь исходов закрыт.
 function canonResultEF(v) {
   const t = typeof v === 'string' ? v.trim().toLowerCase() : '';
-  if (
-    [
-      'win',
-      'wins',
-      'won',
-      'victory',
-      'победа',
-      'победы',
-      'побед',
-      'победил',
-      'выиграл',
-      'перемога',
-      'перемоги',
-      'перемог',
-      'виграв',
-    ].includes(t) /* DH0026D17-ZKY02 словарь исхода ядра */
-  )
-    return 'win';
-  if (
-    [
-      'loss',
-      'losses',
-      'defeat',
-      'lost',
-      'lose',
-      'поражение',
-      'поражения',
-      'поражений',
-      'проиграл',
-      'поразка',
-      'поразки',
-      'поразок',
-      'програв',
-    ].includes(t) /* DH0026D17-ZKY02 */
-  )
-    return 'loss';
-  if (
-    ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(t) ||
-    t === 'tie'
-  )
+  if (normalizeResult(t) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */) return 'win';
+  if (normalizeResult(t) === 'loss' /* DH0026D17-ZKY02 */) return 'loss';
+  if (normalizeResult(t) === 'draw' || t === 'tie')
     return 'draw'; /* DH0026D17-ZKY02 */ /* DH2326D16-ZKL04 */
   return t === 'unknown' ? 'unknown' : '';
 }

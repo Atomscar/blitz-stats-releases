@@ -345,6 +345,12 @@ test('ПД UI: каждое действие из реестра подключ�
     'install-update': rendererAll,
     'delete-all-data': rendererAll,
     'reset-settings': rendererAll, // Ф31: П29RN29-RN01 сброс настроек с подтверждением
+    'delete-watchlist-entry': rendererAll, // ПY0624 мелкие удаления
+    'delete-recent-nick': rendererAll,
+    'clear-recent-nicks': rendererAll,
+    'delete-analytics-key': rendererAll,
+    'delete-ai-key': rendererAll,
+    'delete-gemini-key': rendererAll,
   };
   assert.deepEqual(
     Object.keys(wired).sort(),
@@ -457,4 +463,60 @@ test('ПД регрессия: инлайн-скрипт рендерера па
   assert.ok(m, 'инлайн-скрипт найден');
   assert.doesNotThrow(() => new vm.Script(m[1]), 'синтаксис целого рендерера');
   assert.ok(!/; \/\/ ПД[^\n]*;/.test(html), 'нет // ПД посреди строки с кодом после');
+});
+
+test('ПY0624: мелкие удаления спрашивают до удаления, отмена ничего не удаляет', () => {
+  // Исполнение настоящего каталога/гейта: тексты и отмена по каждому.
+  const small = [
+    'delete-watchlist-entry',
+    'delete-recent-nick',
+    'clear-recent-nicks',
+    'delete-analytics-key',
+    'delete-ai-key',
+    'delete-gemini-key',
+  ];
+  for (const id of small) {
+    const c = Pd.confirmation(id, 'Player');
+    assert.ok(c && c.loss.length >= 30 && c.kept.startsWith('Не тронуты:'), id);
+    const gate = Pd.createConfirmGate();
+    assert.equal(gate.resolve(gate.ask(id), false).approved, false, id + ': отмена');
+  }
+  assert.ok(Pd.confirmation('delete-watchlist-entry', 'Player').title.includes('Player'));
+  assert.ok(Pd.confirmation('delete-recent-nick', 'Player').title.includes('Player'));
+  // Порядок в обработчиках: askDestructive раньше разрушающего вызова.
+  const order = (marker, ask, act) => {
+    const at = html.indexOf(marker);
+    assert.ok(at >= 0, marker);
+    const seg = html.slice(at, at + 1600);
+    const a = seg.indexOf(ask);
+    const b = seg.indexOf(act);
+    assert.ok(a >= 0 && b > a, marker + ': подтверждение раньше удаления');
+  };
+  order('[data-del-watch]', "askDestructive('delete-watchlist-entry'", 'saveWatchlist(cur');
+  order('[data-clear-recent]', "askDestructive('clear-recent-nicks')", 'clearRecent()');
+  order('[data-del-recent]', "askDestructive('delete-recent-nick'", 'clearRecent({');
+  order("case 'btnSaveAi':", "askDestructive('delete-ai-key')", 'saveSettingsChecked({aiProvider');
+  order(
+    "case 'btnSaveGemini':",
+    "askDestructive('delete-gemini-key')",
+    'saveSettingsChecked({geminiKey',
+  );
+  order(
+    "case 'btnSaveAnalytics':",
+    "askDestructive('delete-analytics-key')",
+    'saveSettingsChecked({analyticsKey:k})',
+  );
+  order(
+    "case 'btnDeleteAnalytics':",
+    "askDestructive('delete-analytics-key')",
+    "saveSettingsChecked({analyticsKey:''})",
+  );
+  // Пустое сохранение без заданного ключа не спрашивает: сторож has*Key.
+  for (const guard of [
+    'S.aiSettings.hasKey',
+    'S.aiSettings.hasGeminiKey',
+    'S.settings.hasAnalyticsKey',
+  ]) {
+    assert.ok(html.includes(guard), guard);
+  }
 });

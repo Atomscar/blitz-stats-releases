@@ -23,6 +23,7 @@
     calendarModel,
     recapModel,
     WEEKDAYS_RU,
+    isSafeCopyLink: isSafeCopyLinkWD, // пакет L дедуп: канон section-p6-core
   } = Core;
   // ---------- №123: коллекция медалей ----------
   const MEDAL_SEC_RANK_WA = {
@@ -532,26 +533,6 @@
     return 'боёв';
   } // П23R-AZ10
   // ---------- №134: контекстное меню (модель, без Electron) ----------
-  function isSafeCopyLinkWD(linkURL) { // ПDH0609D16-WD07 креды в URL и заголовки mailto в буфер не предлагаются
-    if (typeof linkURL !== 'string' || linkURL.length > 2048) return false;
-    const s = linkURL.trim();
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: управляющие в URL запрещены намеренно
-    if (!/^(https?:\/\/|mailto:)[^\s\u0000-\u001f\u007f]+$/i.test(s)) return false;
-    try {
-      const u = new URL(s);
-      if (u.username || u.password) return false;
-      const isSecretParam230 = (k) => { const n = String(k).toLowerCase().replace(/[^a-z0-9]/g, ''); if (['monkey', 'hockey', 'keyboard', 'hotkey', 'hotkeys', 'author', 'authors', 'compass', 'tokencount', 'licenseplate', 'barcode', 'zipcode'].includes(n)) return false; return /token|secret|password|passwd|passphrase|credential|private|bearer|oauth|authorization|cookie|webhook|magiclink|passwordreset|resetpassword|onetimecode|codeverifier|clientassertion|securityanswer|securityquestion|recovery|backupcode|twofactor|2fa|csrf|hmac|vault|keystore|jwt|hwid|licen[cs]e|applicationid|clientid|apikey|accesskey|sessionkey|authcode|seedphrase|mnemonic|keymaterial|keyvalue|connectionstring|connectionuri|databaseurl|databaseuri/.test(n) || ['pair', 'paircode', 'pairingcode', 'reset', 'verify', 'confirm', 'invite', 'invitecode', 'activation', 'magic', 'code', 'state', 'session', 'sessionid', 'auth', 'key', 'signature', 'sig', 'otp', 'pin', 'pincode', 'otpcode', 'passcode', 'securitycode', 'verificationcode', 'totp', 'mfa', 'dsn', 'sid', 'xsrf', 'salt', 'seed'].includes(n) || n.startsWith('auth') || n.startsWith('session') || n.endsWith('sessionid') || ['jsessionid', 'phpsessid', 'sessid'].includes(n) || n.startsWith('otp') || (n.length > 3 && n.endsWith('key')); }; /* DH1119D16-ZBO01 составные секретные имена той же широты, что экспорт пакета */
-      const decodeDeep230 = (v) => { let s = String(v); for (let i = 0; i < 3; i++) { try { const n = decodeURIComponent(s.replace(/\+/g, ' ')); if (n === s) break; s = n; } catch (_e) { break; } } return s; }; /* ПDH0144D17-ZLW05 двойное кодирование имени или значения секрет не прячет */
-    const hasSecretPath230 = (rawPath) => { const segs = decodeDeep230(rawPath).split(/[/?#&;]+/).filter(Boolean); for (let i = 0; i + 1 < segs.length; i++) { const seg = segs[i].split('=')[0]; if (isSecretParam230(seg) || ['reset', 'verify', 'confirm', 'invite', 'activate', 'activation', 'magic', 'pair', 'auth', 'token', 'secret', 'session', 'code', 'otp', 'recovery'].includes(String(seg).toLowerCase().replace(/[^a-z0-9]/g, ''))) return true; } return false; }; /* ПDH0144D17-ZLW04 секретный сегмент пути со следующим значением в буфер не предлагается */
-    const hasSecretParam230 = (raw) => { if (!raw) return false; try { for (const [k, v] of new URLSearchParams(String(raw).replace(/;/g, '&')).entries()) { if (isSecretParam230(decodeDeep230(k))) return true; const dv = decodeDeep230(v); if (dv && (hasSecretPath230(dv) || (dv.includes('=') && hasSecretParam230(dv.slice(dv.indexOf('?') + 1))))) return true; } } catch (_e2) { return true; } return false; }; /* ПDH0144D17-ZLW05 вложенный секретный путь или параметр в значении перехода тоже отклоняется */
-      if (hasSecretParam230(u.search.slice(1)) || hasSecretParam230(u.hash.slice(1)) || hasSecretPath230(u.hash.slice(1))) return false; /* DH1049D16-ZBH03 + ПDH0144D17-ZLW05 секрет в query/fragment, включая фрагмент-путь, в буфер не предлагается */
-      let pathDec230 = u.pathname; try { pathDec230 = decodeURIComponent(pathDec230); } catch (_e2) { return false; } if (hasSecretParam230(pathDec230.split(';').slice(1).join('&')) || hasSecretParam230(pathDec230.split('/').filter((seg) => seg.includes('=')).join('&')) || hasSecretPath230(pathDec230)) return false; /* ПDH0144D17-ZLW04 обычный секретный сегмент пути со значением */
-      if (u.protocol === 'mailto:') { let dec230 = s; for (let i230 = 0; i230 < 3; i230++) { try { const nxt230 = decodeURIComponent(dec230); if (nxt230 === dec230) break; dec230 = nxt230; } catch (_e2) { return false; } } if (u.search || /[?\r\n]/.test(dec230.slice(7)) || /%(0a|0d|3f|26)/i.test(s)) return false; } /* DH1049D16-ZBH04 закодированные заголовки mailto отклоняются */
-      return true;
-    } catch (_e) {
-      return false;
-    }
-  }
   function isAppImageUrlWD(srcURL, appRoots) { // ПDH0609D16-WD03 чужой file://-хост и путь вне каталога приложения не обещаются
     if (typeof srcURL !== 'string' || srcURL.length > 4096) return false;
     let u;

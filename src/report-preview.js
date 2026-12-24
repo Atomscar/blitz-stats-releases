@@ -319,10 +319,14 @@ function reportPreviewInner(report) {
       Number.isFinite(sentAtMs) &&
       sentAtMs >= Date.UTC(2020, 0, 1) &&
       sentAtMs <= now + 60 * 60 * 1000,
+    // П23VF234: та же каноническая строгая форма и кап приёмника 32,
+    // что validateReport сформированного отчёта.
     version:
       typeof version === 'string' &&
-      version.length <= 64 &&
-      /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version),
+      version.length <= 32 &&
+      /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.test(
+        version,
+      ),
     platform: ['win32', 'darwin', 'linux', 'web', 'unknown'].includes(platform),
     arch: nonBlank(arch) && ['x64', 'arm64', 'ia32', 'arm'].includes(arch),
     extra: extraOk,

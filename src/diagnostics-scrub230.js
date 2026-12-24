@@ -105,13 +105,11 @@ const DEVICE_KEY_NAME_RE =
 // П28LX28-MA03: объектные поля не слабее текстовых (clanId числом, serialNo/device*, analytics/diag install id, refresh/private/mac/host/account/player/postalCode, *Code, провайдеры) — точные имена, счётчики целы.
 const LX_OBJECT_KEY_RE =
   /^(?:state|nonce|sig|tag|clanTag|clan_tag|name|search|query|q|display_name|leader_id|creator_id|owner_id|commander_id|member_id|opponent_id|partner_id|captain_id|deputy_id|officer_id|teammate_id|ally_id|enemy_id|rival_id|friend_id|leaderId|creatorId|ownerId|commanderId|memberId|opponentId|partnerId|captainId|deputyId|officerId|teammateId|allyId|enemyId|rivalId|friendId|clanId|clan_id|serialNo|serial_no|deviceSerial|device_serial|deviceFingerprint|device_fingerprint|analyticsId|analytics_id|diagInstallId|diag_install_id|aiInstallId|ai_install_id|rolloutSeedId|rollout_seed_id|seedId|seed_id|refresh|access|private|mac|host|account|player|postalCode|postal_code|zipCode|zip_code|keyMaterial|key_material|phpSessId|deepseek|gemini|openai|anthropic|claude|openrouter|pollinations|(?:invite|activation|device|reset|pairing|mfa|login|security|verification|access|auth|otp|pin|backup|recovery|confirmation|magic|session)[-_]?code)$/i;
-
 // П23CB: percent-форма только ASCII-букв/цифр/разделителей имени секрета.
 function pctAscii230(m, h) {
   const ch = String.fromCharCode(parseInt(h, 16));
   return /[A-Za-z0-9_=%:\\/-]/.test(ch) ? ch : m; // П25CX-QX05: %5C/%2F — разделители пути профиля
 }
-
 // ПDA1046D15-YN01: диакритика и невидимки-заполнители в имени секрета (tokén, token+CGJ, to<U+3164>ken) сворачиваются к ASCII-корню до NFKC, иначе NFKC компонует é раньше combining-правила; чистый
 // русский текст и слова без ASCII не трогаются.
 function foldDiacriticSecretNames230(s) {
@@ -289,14 +287,12 @@ const ZF_OBJECT_KEY_RE230 = {
     ),
 }; /* DH0814D16-ZF02 compass/discard не секреты */
 
-/* DH2226D16-ZJR01..ZJR06: подписи, которые объектная форма и клиентский
-   scrub уже скрывали, а текстовая/серверная — нет: webhook/hookUrl и
-   privateKeyPem любым разделителем (включая пробел), ssid/wifiSsid,
-   составные гео-имена и gps-пара, homeAddress/birthDate текстом,
-   Digest-поля response/cnonce/opaque и пунктуационные разделители
-   ~/# у подписей секретов. Статусное слово после подписи — проза
-   диагностики, сохраняется. Паритет exe+web+воркер приёмника. */
-function hideLabelledZJR230(out) {
+/* DH2226D16-ZJR01..ZJR06: подписи, скрытые объектной формой, но не
+   текстовой: webhook/hookUrl, privateKeyPem, ssid/wifiSsid, гео-имена,
+   homeAddress/birthDate, Digest response/cnonce/opaque, ~/#. Статусное
+   слово после подписи сохраняется. Паритет exe+web+воркер. */
+function hideLabelledZJR230(out, marker) {
+  const mkZ = typeof marker === 'string' && marker ? marker : '[скрыто]';
   const statusZJR =
     /^(?:unknown|missing|none|null|empty|error|errors|failed|failure|invalid|required|expired|declined|accepted|rejected|locked|blocked|active|inactive|valid|correct|wrong|changed|saved|stored|entered|shown|visible|hidden|enabled|disabled|received|sent|done|complete|completed|pending|timeout|ok|true|false|yes|no|неизвестно|неизвестен|неизвестна|отсутствует|пусто|пустой|ошибка|ошибки|неверн\p{L}*|ист[её]к\p{L}*|скрыто)$/iu;
   const keepZJR = (v) =>
@@ -306,7 +302,7 @@ function hideLabelledZJR230(out) {
         .split(/[\s"']+/)[0]
         .replace(/[.,;]+$/, ''),
     );
-  const hideZJR = (m, label, sep, v) => (keepZJR(v) ? m : label + sep + '[скрыто]');
+  const hideZJR = (m, label, sep, v) => (keepZJR(v) ? m : label + sep + mkZ);
   return out
     .replace(
       /(?<![A-Za-z0-9_-])((?:seed|mnemonic|recovery)[-_ ]?phrase|mnemonic)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|redacted|not\b|no\b|missing\b|empty\b))([^\r\n;]+)/gi,
@@ -314,11 +310,11 @@ function hideLabelledZJR230(out) {
     ) /* DH2306D16-ZKD01 фраза целиком, не первое слово */
     .replace(
       /(?<![A-Za-z0-9_-])((?:[A-Za-z][A-Za-z0-9_-]{0,32}[-_]?)?(?:latitude|longitude)(?:[-_]?(?:deg(?:rees)?|rad|value))?|gps[-_]?(?:lat|lon|lng)|(?:lat|lon|lng)[-_]?(?:deg(?:rees)?|rad))(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}(?:[.,]\d+)?/gi,
-      '$1$2[скрыто]',
+      (_m, g1, g2) => g1 + g2 + mkZ,
     )
     .replace(
       /(?<![A-Za-z0-9_-])(gps)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}[.,]\d+\s*[,; ]\s*-?\d{1,3}[.,]\d+/gi,
-      '$1$2[скрыто]',
+      (_m, g1, g2) => g1 + g2 + mkZ,
     )
     .replace(
       /(?<![A-Za-z0-9_-])((?:home|residential|postal|street|mailing)[-_ ]?address)(["']?\s*(?:[:=]|->|=>)\s*)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\r\n;]+)/gi,

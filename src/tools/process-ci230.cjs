@@ -18,20 +18,13 @@ function readIf(p) {
     return null;
   }
 }
+// Пакет L дедуп: строгая ISO-дата — канон process-gates230.cjs isDate
+// (ПDH1849D16-ZGY08), копия здесь не живёт. Require ленивый: модули
+// круговые (process-gates требует этот файл), деструктуризация при
+// загрузке process-gates первым захватывала undefined и валила
+// checkTree с «isDate is not a function».
 function isDate(s) {
-  // ПDH1849D16-ZGY08: строгая ISO-дата с календарём — '2036-02-30' и
-  // 'Dec 10 2026' не даты (Date.parse их перекатывает/принимает).
-  if (typeof s !== 'string') return false;
-  const m =
-    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(
-      s.trim(),
-    );
-  if (!m) return false;
-  const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  if (dt.getUTCFullYear() !== +m[1] || dt.getUTCMonth() !== +m[2] - 1 || dt.getUTCDate() !== +m[3])
-    return false;
-  if (m[4] != null && (+m[4] > 23 || +m[5] > 59 || (m[6] != null && +m[6] > 60))) return false;
-  return Number.isFinite(Date.parse(s));
+  return require('./process-gates230.cjs').isDate(s);
 }
 
 // --- ПSKILL6: синхронизация gate/all с вердиктом -----------------

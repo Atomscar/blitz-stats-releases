@@ -113,6 +113,38 @@ function rolloutDecision(input) {
     hoursAtStage: safeProp(src, 'hoursAtStage'),
     reportingInstalls: safeProp(src, 'reportingInstalls'),
   };
+  // П23CN234 (QC 04:51): пороговый сигнал остановки считается до
+  // всех проверок несогласованности — битый знаменатель (установки,
+  // попытки) и неизвестная ступень не понижают stop до hold, иначе
+  // ручное скачивание проходит по версии с краш-кластером. Сигнал —
+  // только валидные счётчики: мусорный краш/ошибки порогом не являются.
+  const stopReasons234 = [];
+  if (
+    validCount(i.newCrashClusterInstalls) &&
+    i.newCrashClusterInstalls >= ROLLOUT_CRASH_CLUSTER_STOP
+  )
+    stopReasons234.push(
+      'новый краш-кластер на ' +
+        i.newCrashClusterInstalls +
+        ' ПК (порог ' +
+        ROLLOUT_CRASH_CLUSTER_STOP +
+        ')',
+    );
+  if (
+    validCount(i.updateAttempts) &&
+    validCount(i.updateErrors) &&
+    i.updateAttempts >= ROLLOUT_UPDATE_MIN_ATTEMPTS &&
+    i.updateErrors / i.updateAttempts > ROLLOUT_UPDATE_ERROR_RATE_STOP
+  )
+    stopReasons234.push(
+      'ошибки обновления ' +
+        i.updateErrors +
+        '/' +
+        i.updateAttempts +
+        ' (> ' +
+        Math.round(ROLLOUT_UPDATE_ERROR_RATE_STOP * 100) +
+        '%)',
+    );
   // CD-HB01: остановленный rollout (0%) — stop, как stagingPercentage: 0
   // в подписанном канале: ручная загрузка тоже блокируется (update-plan).
   if (i.currentPct === 0) {
@@ -123,15 +155,22 @@ function rolloutDecision(input) {
       reasons: ['rollout остановлен (0%): автоматический подъём запрещён, включение вручную'],
     };
   }
-  // Мусорный/неизвестный процент не превращается в ступень 1: hold.
+  // Мусорный/неизвестный процент не превращается в ступень 1: hold —
+  // но достигнутый порог остановки и здесь stop с обеими причинами,
+  // ступень неизвестна, поэтому откат в 0, а не на предыдущую ступень.
   if (!ROLLOUT_STAGES.includes(i.currentPct)) {
     const echoed = validCount(i.currentPct) ? Math.min(100, i.currentPct) : 0;
-    return {
-      action: 'hold',
-      currentPct: echoed,
-      nextPct: echoed,
-      reasons: ['неизвестный процент rollout: ступень не определена, данные проверить вручную'],
-    };
+    const unknownReason =
+      'неизвестный процент rollout: ступень не определена, данные проверить вручную';
+    if (stopReasons234.length) {
+      return {
+        action: 'stop',
+        currentPct: echoed,
+        nextPct: 0,
+        reasons: [...stopReasons234, unknownReason],
+      };
+    }
+    return { action: 'hold', currentPct: echoed, nextPct: echoed, reasons: [unknownReason] };
   }
   const current = i.currentPct;
   const idx = ROLLOUT_STAGES.indexOf(current);
@@ -197,36 +236,8 @@ function rolloutDecision(input) {
   ) {
     junk.push('краш-кластер шире числа отчитавшихся установок: данные несогласованы');
   }
-  // П23CN234 (QC 04:51): пороговый сигнал остановки сильнее
-  // несогласованности знаменателя — краш-кластер 10 при 0 установок
-  // и ошибки 30/20 дают stop с обеими причинами, не hold.
-  const stopReasons234 = [];
-  if (
-    validCount(i.newCrashClusterInstalls) &&
-    i.newCrashClusterInstalls >= ROLLOUT_CRASH_CLUSTER_STOP
-  )
-    stopReasons234.push(
-      'новый краш-кластер на ' +
-        i.newCrashClusterInstalls +
-        ' ПК (порог ' +
-        ROLLOUT_CRASH_CLUSTER_STOP +
-        ')',
-    );
-  if (
-    validCount(i.updateAttempts) &&
-    validCount(i.updateErrors) &&
-    i.updateAttempts >= ROLLOUT_UPDATE_MIN_ATTEMPTS &&
-    i.updateErrors / i.updateAttempts > ROLLOUT_UPDATE_ERROR_RATE_STOP
-  )
-    stopReasons234.push(
-      'ошибки обновления ' +
-        i.updateErrors +
-        '/' +
-        i.updateAttempts +
-        ' (> ' +
-        Math.round(ROLLOUT_UPDATE_ERROR_RATE_STOP * 100) +
-        '%)',
-    );
+  // П23CN234: несогласованность при достигнутом пороге — stop с
+  // обеими причинами поименно (краш 10 при 0 установок, ошибки 30/20).
   if (stopReasons234.length && junk.length) {
     return {
       action: 'stop',
@@ -238,31 +249,12 @@ function rolloutDecision(input) {
   if (junk.length) {
     return { action: 'hold', currentPct: current, nextPct: current, reasons: junk };
   }
-  const reasons = [];
   // Условия остановки сильнее всего: ступень не растёт, процент
   // возвращается на предыдущую ступень (или 0 — стоп для всех новых).
-  const crashInstalls = i.newCrashClusterInstalls || 0;
-  if (crashInstalls >= ROLLOUT_CRASH_CLUSTER_STOP) {
-    reasons.push(
-      'новый краш-кластер на ' + crashInstalls + ' ПК (порог ' + ROLLOUT_CRASH_CLUSTER_STOP + ')',
-    );
-  }
+  // Причины — те же stopReasons234, посчитанные до проверок мусора.
+  const reasons = stopReasons234.slice();
   const attempts = hasAttempts ? i.updateAttempts : 0;
   const errors = hasErrors ? i.updateErrors : 0;
-  if (
-    attempts >= ROLLOUT_UPDATE_MIN_ATTEMPTS &&
-    errors / attempts > ROLLOUT_UPDATE_ERROR_RATE_STOP
-  ) {
-    reasons.push(
-      'ошибки обновления ' +
-        errors +
-        '/' +
-        attempts +
-        ' (> ' +
-        Math.round(ROLLOUT_UPDATE_ERROR_RATE_STOP * 100) +
-        '%)',
-    );
-  }
   if (reasons.length) {
     return {
       action: 'stop',

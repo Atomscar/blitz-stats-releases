@@ -45,7 +45,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 // P3 QC 22 Dec 2026 15:17 CET: дата канала строгим разбором всех
 // компонентов (час 24:00 раньше сдвигался в следующий день).
-const { strictChannelDateMs } = require('./yaml-key230.cjs');
+const { strictChannelDateMs, decodeYamlKey } = require('./yaml-key230.cjs');
 
 function arg(name) {
   const i = process.argv.indexOf(name);
@@ -170,36 +170,6 @@ const data = fs.readFileSync(latestYmlPath);
   // П26DQ-SS03: канонический последний символ, как клиент (FS12-230):
   // неканонический sha512 канал подписывать нельзя — клиент его режет.
   const SHA512_RE = /^[A-Za-z0-9+/]{85}[AQgw]==$/;
-  /* ПDH0529D16-VV07: ключ в кавычках/escape-форме ("version", "vers\u0069on", 'version') — тот же ключ YAML, что plain: дубли и allowlist считаются по нормализованному имени. */
-  const decodeYamlKey = (token) => {
-    const t = String(token || '');
-    if (t.startsWith("'")) return t.slice(1, -1).replace(/''/g, "'");
-    if (!t.startsWith('"')) return t;
-    const body = t.slice(1, -1);
-    let out = '';
-    for (let i = 0; i < body.length; i++) {
-      if (body[i] !== '\\') {
-        out += body[i];
-        continue;
-      }
-      const e = body[++i];
-      if (e === 'u') {
-        out += String.fromCharCode(parseInt(body.slice(i + 1, i + 5), 16) || 0);
-        i += 4;
-      } else if (e === 'U') {
-        const cpU = parseInt(body.slice(i + 1, i + 9), 16) || 0;
-        out +=
-          cpU <= 0x10ffff && !(cpU >= 0xd800 && cpU <= 0xdfff)
-            ? String.fromCodePoint(cpU)
-            : '\uFFFD'; /* П23EC232 */
-        i += 8;
-      } else if (e === 'x') {
-        out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16) || 0);
-        i += 2;
-      } else out += { n: '\n', t: '\t', r: '\r', 0: '\0' }[e] ?? e ?? '';
-    }
-    return out;
-  };
   const KEY_TOKEN = "(\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^']|'')*'|[A-Za-z][A-Za-z0-9]*)";
   const topKeys = [];
   const fileKeys = [];

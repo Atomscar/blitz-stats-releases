@@ -1329,3 +1329,56 @@ test('LE05-230: destPath symlink на каталог — отказ prepare, н�
   const okBroken = prepareDeltaPartPaths({ destPath: destBroken, oldInstallerPath: old });
   assert.equal(okBroken.partPath, destBroken + '.part');
 });
+
+test('П23DL234: процент не залипает на 99 на границе копирования и скачивания', async () => {
+  // QC 03:39: монотонный максимум общий на фазы давал 99 весь этап
+  // скачивания. Сторож исполняет последовательность фаз настоящим
+  // загрузчиком: полное копирование — 99, первые байты скачивания —
+  // своя доля, середина — своя, 100 только после сборки.
+  const oldBlocks = [];
+  for (let i = 0; i < 20; i++) oldBlocks.push(makeBlock(31000 + i, 16384));
+  const newBlocks = oldBlocks.slice();
+  newBlocks[18] = makeBlock(777101, 16384);
+  newBlocks[19] = makeBlock(777102, 16384);
+  const oldI = makeInstaller(oldBlocks);
+  const newI = makeInstaller(newBlocks);
+  const dir = tmpDir();
+  const oldPath = path.join(dir, 'old.exe');
+  const destPath = path.join(dir, 'new.exe');
+  fs.writeFileSync(oldPath, oldI.data);
+  const srv = await serve(newI.data);
+  const progress = [];
+  try {
+    const r = await Delta.downloadDelta({
+      oldInstallerPath: oldPath,
+      oldBlockMap: oldI.blockMapBuffer,
+      newBlockMap: newI.blockMapBuffer,
+      newUrl: srv.url,
+      destPath,
+      expectedSize: newI.data.length,
+      expectedSha512: newI.sha512,
+      allowHttp: true,
+      chunkBytes: 4096,
+      concurrency: 1,
+      onProgress: (p) => progress.push(p),
+    });
+    assert.equal(r.ok, true);
+    const copy = progress.filter((p) => p.phase === 'copy');
+    const download = progress.filter((p) => p.phase === 'download');
+    assert.ok(copy.length >= 1 && download.length >= 2, 'обе фазы названы поименно');
+    assert.equal(copy[copy.length - 1].percent, 99, 'полное копирование — потолок 99');
+    assert.equal(copy[copy.length - 1].copiedBytes, copy[copy.length - 1].copyTotal);
+    const first = download[0];
+    assert.ok(first.downloadedBytes > 0 && first.downloadedBytes < first.downloadTotal);
+    assert.equal(
+      first.percent,
+      Math.max(1, Math.min(99, Math.floor((first.downloadedBytes / first.downloadTotal) * 100))),
+      'первые байты скачивания дают свою долю, а не 99 копирования',
+    );
+    for (let i = 1; i < download.length; i++)
+      assert.ok(download[i].percent >= download[i - 1].percent, 'монотонность внутри фазы');
+    assert.equal(progress[progress.length - 1].percent, 100, '100 только после сборки');
+  } finally {
+    await srv.close();
+  }
+});

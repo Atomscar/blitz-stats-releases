@@ -11,7 +11,7 @@ const {
   dailyGoalProgress,
   vsAveragePills,
 } = require('./obs-card.js');
-const { strictIsoMs } = require('./strict-num230.js');
+const { strictIsoMs, normalizeResult } = require('./strict-num230.js'); // пакет L дедуп словаря исхода
 const POPUP_TEMPLATES = Object.freeze(['always', 'win', 'record', 'streak', 'off']); // GL17-230
 const POPUP_POSITIONS = Object.freeze([
   'bottom-right',
@@ -725,45 +725,10 @@ function battleStreak(history) {
     const winBool = parseWinBool(h.win); // IJ02b-230
     if (winBool != null) known.push(winBool);
     const result = typeof h.result === 'string' ? h.result.trim().toLowerCase() : null;
-    if (
-      [
-        'win',
-        'wins',
-        'won',
-        'victory',
-        'победа',
-        'победы',
-        'побед',
-        'победил',
-        'выиграл',
-        'перемога',
-        'перемоги',
-        'перемог',
-        'виграв',
-      ].includes(result)
-    )
+    if (normalizeResult(result) === 'win')
       known.push(true); /* ПDH2346D16-ZKP06/ZKQ02 словарь исхода целиком */
-    else if (
-      [
-        'loss',
-        'losses',
-        'defeat',
-        'lost',
-        'lose',
-        'поражение',
-        'поражения',
-        'поражений',
-        'проиграл',
-        'поразка',
-        'поразки',
-        'поразок',
-        'програв',
-      ].includes(result)
-    )
-      known.push(false); /* ПDH2346D16-ZKP06 */
-    else if (
-      ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)
-    )
+    else if (normalizeResult(result) === 'loss') known.push(false); /* ПDH2346D16-ZKP06 */
+    else if (normalizeResult(result) === 'draw')
       return null; /* ПDH2346D16-ZKP06 ничья ru/uk серию рвёт */ // П28NY28-NY01 ничья — не серия побед/поражений и не win:null, серия честно рвётся
     if (!known.length) return null;
     return known.every((v) => v === known[0]) ? { win: known[0], count: 1 } : null; // П28NH28DH NH06

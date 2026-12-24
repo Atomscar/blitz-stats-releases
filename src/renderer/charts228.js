@@ -434,36 +434,45 @@
     // подписи: смена конца интервала или winsBattles меняет тултип и
     // значение, кэш не отдаёт прежний HTML.
     // biome-ignore format: компактно (ratchet строк)
-    const rawSig = (() => { let h = 2166136261; const rows = Array.isArray(days) ? days : []; const n = Math.min(rows.length || 0, 100000); const mix = (t) => { for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); }; mix(String(Math.min(rows.length || 0, 100001)) + '|'); for (let i = 0; i < n; i++) { try { const d = rows[i]; mix([d?.date, d?.startDate, d?.endDate, d?.spanDays, d?.winsBattles, d?.winrateBattles, d?.damageBattles].map((v) => String(v).slice(0, 64)).join(':') + '|'); } catch (_e) { if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e); mix('bad-row|'); } } return 'r' + (h >>> 0).toString(36) + ':' + n; })(); // П28OE28-OE05: подпись капится хэшем, сырьё не строится строкой
+    // Пакет L дедуп: ключ точки ряда один на хэш и строку подписи.
+    const pointKey230 = (p) =>
+      [p.date, p.startDate, p.spanDays, p.battles, p.value, p.wins, p.winrate, p.avgDamage, p.endDate, p.winsBattles, p.winrateBattles, p.damageBattles].map((v) => String(v)).join(':');
+    const rawSig = (() => {
+      let h = 2166136261;
+      const rows = Array.isArray(days) ? days : [];
+      const n = Math.min(rows.length || 0, 100000);
+      const mix = (t) => {
+        for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+      };
+      mix(String(Math.min(rows.length || 0, 100001)) + '|');
+      for (let i = 0; i < n; i++) {
+        try {
+          const d = rows[i];
+          mix(
+            [
+              d?.date,
+              d?.startDate,
+              d?.endDate,
+              d?.spanDays,
+              d?.winsBattles,
+              d?.winrateBattles,
+              d?.damageBattles,
+            ]
+              .map((v) => String(v).slice(0, 64))
+              .join(':') + '|',
+          );
+        } catch (_e) {
+          if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
+          mix('bad-row|');
+        }
+      }
+      return 'r' + (h >>> 0).toString(36) + ':' + n;
+    })(); // П28OE28-OE05: подпись капится хэшем, сырьё не строится строкой
     // DH-K5: длинный ряд — компактный хэш-подпись, не строка на каждый день истории при каждом рендере.
     if (pts.length > 1000) {
       let h = 2166136261;
       for (const p of pts) {
-        const s =
-          p.date +
-          ':' +
-          p.startDate +
-          ':' +
-          p.spanDays +
-          ':' +
-          p.battles +
-          ':' +
-          p.value +
-          ':' +
-          p.wins +
-          ':' +
-          p.winrate +
-          ':' +
-          p.avgDamage +
-          ':' +
-          p.endDate +
-          ':' +
-          p.winsBattles +
-          ':' +
-          p.winrateBattles +
-          ':' +
-          p.damageBattles +
-          '|';
+        const s = pointKey230(p) + '|';
         for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
       }
       for (let i = 0; i < rawSig.length; i++) h = Math.imul(h ^ rawSig.charCodeAt(i), 16777619);
@@ -478,38 +487,7 @@
         pts[pts.length - 1].date
       );
     }
-    return (
-      pts
-        .map(
-          (p) =>
-            p.date +
-            ':' +
-            p.startDate +
-            ':' +
-            p.spanDays +
-            ':' +
-            p.battles +
-            ':' +
-            p.value +
-            ':' +
-            p.wins +
-            ':' +
-            p.winrate +
-            ':' +
-            p.avgDamage +
-            ':' +
-            p.endDate +
-            ':' +
-            p.winsBattles +
-            ':' +
-            p.winrateBattles +
-            ':' +
-            p.damageBattles,
-        )
-        .join('|') +
-      '#' +
-      rawSig
-    );
+    return pts.map((p) => pointKey230(p)).join('|') + '#' + rawSig;
   }
 
   // Спарклайн тренда за 7 дней из того же дневного ряда: точка дня — только если день покрыт точкой ряда целиком внутри окна; день без боёв — null и разрыв сегмента, не 0%.

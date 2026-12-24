@@ -6,6 +6,7 @@
 // и текущие тоталы танков; чужих данных нет. Малая выборка честно:
 // n показан всегда, винрейт при n<5 — null («—» в UI), не 100% на
 // одном бое. Чистый модуль без Electron.
+const { compareTankId } = require('./strict-num230.js'); // пакет L дедуп тай-брейка tankId
 
 const MIN_BATTLES_FOR_WINRATE = 5;
 // IY03-230: счётчики боёв/побед — целые в разумном капе; урон — целый суммарный. Дробные/огромные значения — битый вход, не факт.
@@ -623,32 +624,7 @@ function perTankPeriod(snaps, current, days, todayStr, limit) {
       b.battles - a.battles ||
       String(a.name).localeCompare(String(b.name), 'ru', { numeric: true }) ||
       // П26DN-SI02: финальный тай-брейк по tankId — равные имя и бои не перетасовываются от порядка входа (был только в комментарии).
-      ((x, y) => {
-        const s = (v) => {
-          const t =
-            typeof v === 'bigint'
-              ? v.toString()
-              : typeof v === 'number' && Number.isInteger(v)
-                ? BigInt(v).toString()
-                : typeof v === 'string'
-                  ? v.trim()
-                  : '';
-          return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-        };
-        const sx = s(x),
-          sy = s(y);
-        return sx === sy
-          ? 0
-          : !sx
-            ? 1
-            : !sy
-              ? -1
-              : sx.length !== sy.length
-                ? sx.length - sy.length
-                : sx < sy
-                  ? -1
-                  : 1;
-      })(a.tankId, b.tankId),
+      compareTankId(a.tankId, b.tankId),
   ); // DH1634-KQ06
   // IY06-230: limit=0 — ноль строк; отрицательный/мусорный — дефолт 8.
   const limCanon =

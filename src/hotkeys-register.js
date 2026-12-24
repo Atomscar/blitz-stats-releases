@@ -2,38 +2,9 @@
 // hotkeys.js (ratchet ≤600): фабрика с инъекцией зависимостей,
 // API hotkeys.js не меняется.
 // LB07: бросающий диагностический hook не роняет обработчики.
-function noteSwallowed(e) {
-  try {
-    if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-  } catch (_hookErr) {
-    return undefined;
-  }
-  return undefined;
-}
+const { noteSwallowed, depHelpers } = require('./hotkeys-capture.js'); // пакет L дедуп LB06/LB07
 function createHotkeyRegister(deps) {
-  // LB06: отсутствующие/битые deps и не-строковые DEFAULT_* — деградированное API с встроенными дефолтами, не TypeError.
-  let d = {};
-  try {
-    d = deps && typeof deps === 'object' ? deps : {};
-  } catch (e) {
-    noteSwallowed(e);
-  }
-  const depFn = (name, fallback) => {
-    try {
-      return typeof d[name] === 'function' ? d[name] : fallback;
-    } catch (e) {
-      noteSwallowed(e);
-      return fallback;
-    }
-  };
-  const depStr = (name, fallback) => {
-    try {
-      return typeof d[name] === 'string' && d[name] ? d[name] : fallback;
-    } catch (e) {
-      noteSwallowed(e);
-      return fallback;
-    }
-  };
+  const { depFn, depStr } = depHelpers(deps); // LB06
   const normalizeAccelerator = depFn('normalizeAccelerator', (a) =>
     typeof a === 'string' ? a.trim() : '',
   );

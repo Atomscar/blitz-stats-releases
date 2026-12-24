@@ -6,6 +6,40 @@
 // Расхождение движков = низкая уверенность, а не «среднее» выдуманное
 // число: экономика боя не должна получать факт из спора движков.
 
+// Пакет L дедуп: физические капы полей боя — одна таблица на оба
+// потребителя (plausibleField и consensus), значения прежние поименно.
+const BATTLE_FIELD_CAPS_ZCX = {
+  damage: 50000,
+  frags: 14,
+  credits: 10000000,
+  xp: 100000,
+  baseXp: 100000,
+  freeXp: 100000,
+  assisted: 50000,
+  blocked: 50000,
+  shots: 1000,
+  hits: 1000,
+  penetrations: 1000,
+  accuracy: 100,
+  mastery: 4,
+  masteryDegree: 4,
+  hitpointsLeft: 20000,
+  hitpointsMax: 20000,
+  hpLeft: 20000,
+  hpMax: 20000,
+  creditsSpent: 10000000,
+  consumablesCost: 10000000,
+  repairCost: 10000000,
+  ammoCost: 10000000,
+  durationSecs: 3600,
+  spotted: 14,
+  droppedCapture: 100,
+  capture: 100,
+  capturePoints: 100,
+  dropped_capture_points: 100,
+  damageReceived: 50000,
+  battleTime: 3600,
+};
 const MAX_FIELDS = 64;
 const MAX_ROI_PIXELS = 1920 * 1200;
 
@@ -221,38 +255,7 @@ function consensusNumbers(engineFields, opts) {
       integer: k !== 'accuracy',
       min: 0,
     }; /* DH2319D16-ZKI04 accuracy — процент, не счётчик */
-    const capZCX = {
-      damage: 50000,
-      frags: 14,
-      credits: 10000000,
-      xp: 100000,
-      baseXp: 100000,
-      freeXp: 100000,
-      assisted: 50000,
-      blocked: 50000,
-      shots: 1000,
-      hits: 1000,
-      penetrations: 1000,
-      accuracy: 100,
-      mastery: 4,
-      masteryDegree: 4,
-      hitpointsLeft: 20000,
-      hitpointsMax: 20000,
-      hpLeft: 20000,
-      hpMax: 20000,
-      creditsSpent: 10000000,
-      consumablesCost: 10000000,
-      repairCost: 10000000,
-      ammoCost: 10000000,
-      durationSecs: 3600,
-      spotted: 14,
-      droppedCapture: 100,
-      capture: 100,
-      capturePoints: 100,
-      dropped_capture_points: 100,
-      damageReceived: 50000,
-      battleTime: 3600,
-    }[k];
+    const capZCX = BATTLE_FIELD_CAPS_ZCX[k]; // пакет L дедуп таблицы капов
     if (capZCX != null)
       /* DH1709D16-ZFR05 капы spotted/droppedCapture и соседних полей боя */ o.max =
         capZCX; /* ПDH1246D16-ZCX05 физические капы известных полей боя по умолчанию, как парсер экрана */
@@ -401,38 +404,7 @@ function consensusNumbers(engineFields, opts) {
           : null;
     // DH2049-H/F04: дефолты полей боя (целые >= 0) не теряются от того, что передан только tolerance; явный min/max/integer ослабляет честно.
     const fieldOpts = { integer: k !== 'accuracy', min: 0 }; /* DH2319D16-ZKI04 */
-    const capFieldZCX = {
-      damage: 50000,
-      frags: 14,
-      credits: 10000000,
-      xp: 100000,
-      baseXp: 100000,
-      freeXp: 100000,
-      assisted: 50000,
-      blocked: 50000,
-      shots: 1000,
-      hits: 1000,
-      penetrations: 1000,
-      accuracy: 100,
-      mastery: 4,
-      masteryDegree: 4,
-      hitpointsLeft: 20000,
-      hitpointsMax: 20000,
-      hpLeft: 20000,
-      hpMax: 20000,
-      creditsSpent: 10000000,
-      consumablesCost: 10000000,
-      repairCost: 10000000,
-      ammoCost: 10000000,
-      durationSecs: 3600,
-      spotted: 14,
-      droppedCapture: 100,
-      capture: 100,
-      capturePoints: 100,
-      dropped_capture_points: 100,
-      damageReceived: 50000,
-      battleTime: 3600,
-    }[k];
+    const capFieldZCX = BATTLE_FIELD_CAPS_ZCX[k]; // пакет L дедуп таблицы капов
     if (capFieldZCX != null)
       /* DH1709D16-ZFR05 */ fieldOpts.max =
         capFieldZCX; /* ПDH1246D16-ZCX05 согласие движков невозможное не легализует */

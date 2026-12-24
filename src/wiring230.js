@@ -573,20 +573,27 @@ function createWiring230(deps) {
         log('[card-ipc] ' + name + ': ' + scrubErrorText(e));
       }
     };
-    registerChannel('session-card-png', async (_e, opts) => {
-      let data;
+    // Пакет L дедуп: провайдер данных карточки бросает — {ok:false},
+    // не reject IPC (EO22), один помощник на три канала карточек.
+    const cardDataOrFail = (produce) => {
       try {
-        data = cardDeps.sessionCardData();
+        return { data: produce() };
       } catch (err) {
-        // EO22: провайдер данных бросает — {ok:false}, не reject IPC.
         return {
-          ok: false,
-          reason: 'card-data-failed',
-          message: err?.code
-            ? exportWriteErrorMessage(err)
-            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          fail: {
+            ok: false,
+            reason: 'card-data-failed',
+            message: err?.code
+              ? exportWriteErrorMessage(err)
+              : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
+          },
         };
       }
+    };
+    registerChannel('session-card-png', async (_e, opts) => {
+      const got = cardDataOrFail(() => cardDeps.sessionCardData());
+      if (got.fail) return got.fail;
+      const data = got.data;
       return deliver(
         opts,
         data,
@@ -597,18 +604,9 @@ function createWiring230(deps) {
       );
     });
     registerChannel('account-card-png', async (_e, opts) => {
-      let data;
-      try {
-        data = cardDeps.accountCardData();
-      } catch (err) {
-        return {
-          ok: false,
-          reason: 'card-data-failed',
-          message: err?.code
-            ? exportWriteErrorMessage(err)
-            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
-        };
-      }
+      const got = cardDataOrFail(() => cardDeps.accountCardData());
+      if (got.fail) return got.fail;
+      const data = got.data;
       return deliver(
         opts,
         data,
@@ -632,9 +630,8 @@ function createWiring230(deps) {
         safeGet(s, 'lastBattle'),
       );
       const battle = picked.battle;
-      let data;
-      try {
-        data = ObsOverlay.battleCardData(battle, {
+      const got = cardDataOrFail(() =>
+        ObsOverlay.battleCardData(battle, {
           generatedAt: new Date().toISOString(), // ПDH0629D16-WI05
           ownerVerified: picked.ownerVerified,
           accountId: accId,
@@ -646,16 +643,10 @@ function createWiring230(deps) {
             (typeof safeGet(settings(), 'nickname') === 'string'
               ? safeGet(settings(), 'nickname')
               : ''),
-        });
-      } catch (err) {
-        return {
-          ok: false,
-          reason: 'card-data-failed',
-          message: err?.code
-            ? exportWriteErrorMessage(err)
-            : 'Не удалось сделать карточку: ' + scrubErrorText(err), // П26EM-VF09
-        };
-      }
+        }),
+      );
+      if (got.fail) return got.fail;
+      const data = got.data;
       return deliver(
         opts,
         data,

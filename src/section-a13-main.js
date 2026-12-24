@@ -1,5 +1,5 @@
 // Blitz Stats — проводка раздела А13 (2.2.8, п.152/153/155) в main. Логика — в section-a13.js… включения покупателя не делаем; пользователь одобрял автоскриншоты для себя…
-const { strictIsoMs } = require('./strict-num230.js'); // Распил порция 26: сверка с API, диагностический снимок, состояние и own-WN8 — section-a13-main-core.js дословно.
+const { strictIsoMs, TANK_TRANSLIT } = require('./strict-num230.js'); // пакет L дедуп транслита // Распил порция 26: сверка с API, диагностический снимок, состояние и own-WN8 — section-a13-main-core.js дословно.
 const A13 = require('./section-a13.js');
 const Shot230 = require('./screenshot230.js');
 const OcrConsensus230 = require('./ocr-consensus230.js'); // П26DX-230 TL06
@@ -587,49 +587,7 @@ function createA13(deps) {
             ? x.tank
                 .trim()
                 .toLowerCase()
-                .replace(
-                  /[а-яёіїєґ]/g,
-                  (c) =>
-                    ({
-                      а: 'a',
-                      б: 'b',
-                      в: 'v',
-                      г: 'g',
-                      д: 'd',
-                      е: 'e',
-                      ё: 'e',
-                      ж: 'zh',
-                      з: 'z',
-                      и: 'i',
-                      й: 'y',
-                      к: 'k',
-                      л: 'l',
-                      м: 'm',
-                      н: 'n',
-                      о: 'o',
-                      п: 'p',
-                      р: 'r',
-                      с: 's',
-                      т: 't',
-                      у: 'u',
-                      ф: 'f',
-                      х: 'kh',
-                      ц: 'ts',
-                      ч: 'ch',
-                      ш: 'sh',
-                      щ: 'shch',
-                      ъ: '',
-                      ы: 'y',
-                      ь: '',
-                      э: 'e',
-                      ю: 'yu',
-                      я: 'ya',
-                      і: 'i',
-                      ї: 'yi',
-                      є: 'ye',
-                      ґ: 'g',
-                    })[c] ?? c,
-                )
+                .replace(/[а-яёіїєґ]/g, (c) => TANK_TRANSLIT[c] ?? c)
                 .replace(/(?<![\p{L}\d])obekt(?![\p{L}\d])/gu, 'object')
                 .replace(/(?<![\p{L}\d])ob(?=[\s\-_.()/_]*\d)/gu, 'obj')
                 .replace(/[\s\-_.()[\]]+/g, '')
@@ -669,49 +627,7 @@ function createA13(deps) {
           ? v
               .trim()
               .toLowerCase()
-              .replace(
-                /[а-яёіїєґ]/g,
-                (c) =>
-                  ({
-                    а: 'a',
-                    б: 'b',
-                    в: 'v',
-                    г: 'g',
-                    д: 'd',
-                    е: 'e',
-                    ё: 'e',
-                    ж: 'zh',
-                    з: 'z',
-                    и: 'i',
-                    й: 'y',
-                    к: 'k',
-                    л: 'l',
-                    м: 'm',
-                    н: 'n',
-                    о: 'o',
-                    п: 'p',
-                    р: 'r',
-                    с: 's',
-                    т: 't',
-                    у: 'u',
-                    ф: 'f',
-                    х: 'kh',
-                    ц: 'ts',
-                    ч: 'ch',
-                    ш: 'sh',
-                    щ: 'shch',
-                    ъ: '',
-                    ы: 'y',
-                    ь: '',
-                    э: 'e',
-                    ю: 'yu',
-                    я: 'ya',
-                    і: 'i',
-                    ї: 'yi',
-                    є: 'ye',
-                    ґ: 'g',
-                  })[c] ?? c,
-              )
+              .replace(/[а-яёіїєґ]/g, (c) => TANK_TRANSLIT[c] ?? c)
               .replace(/(?<![\p{L}\d])obekt(?![\p{L}\d])/gu, 'object')
               .replace(/(?<![\p{L}\d])ob(?=[\s\-_.()/_]*\d)/gu, 'obj')
               .replace(/[\s\-_.()[\]]+/g, '')

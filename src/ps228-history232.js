@@ -19,7 +19,8 @@ const HISTORY_MAP_BYTE_CAP232 = 3500000;
 function cleanHistorySections232(src, owner, reg) {
   const s = src && typeof src === 'object' && !Array.isArray(src) ? src : {};
   const ownEntry = (e) => { if (!e || typeof e !== 'object' || Array.isArray(e)) return false; const oc = ownerCanonPS(e); if (oc.conflict || (oc.given && oc.key !== owner)) return false; const rc = regionCanonPS(e); return !rc.conflict && !(rc.given && !rc.key) && (!rc.key || !reg || rc.key === reg); };
-  const list = (v, cap, head) => { const rows = (Array.isArray(v) ? v : []).filter(ownEntry); return cloneJson(head ? rows.slice(0, cap) : rows.slice(-cap)) || []; };
+  const ownEconomyEntry = (e) => { if (!e || typeof e !== 'object' || Array.isArray(e) || !reg) return false; const oc = ownerCanonPS(e); const rc = regionCanonPS(e); return oc.given && !oc.conflict && oc.key === owner && rc.given && !rc.conflict && rc.key === reg; }; // П23EJ234 журнал экономики в архив/возврат — только доказанная пара ID+регион, призрак и запись без региона не усыновляются и лимит 500 не занимают
+  const list = (v, cap, head, pred) => { const rows = (Array.isArray(v) ? v : []).filter(pred || ownEntry); return cloneJson(head ? rows.slice(0, cap) : rows.slice(-cap)) || []; };
   const map = (v, cap) => { const srcMap = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; const out = {}; for (const k of Object.keys(srcMap).filter((x) => !['__proto__', 'constructor', 'prototype'].includes(x)).slice(-cap)) { const val = srcMap[k]; if (val && typeof val === 'object' && !Array.isArray(val) && !ownEntry(val)) continue; out[k] = cloneJson(val); } return out; }; // П23BP234 (QC 13:04): картографические разделы фильтруются по владельцу записи, как списочные
   const record = (v, cap) => (Number.isSafeInteger(v) && v >= 0 ? Math.min(v, cap) : 0);
   const plain = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? cloneJson(v) : null);
@@ -30,7 +31,7 @@ function cleanHistorySections232(src, owner, reg) {
     maxBattleFrags: record(s.maxBattleFrags, 15), maxBattleXp: record(s.maxBattleXp, 30000),
     replayFeed: list(s.replayFeed, 600, true), replayArchive: list(s.replayArchive, 5000, true),
     replayQuarantine: list(s.replayQuarantine, 500), replayStreamSources: map(s.replayStreamSources, 5000),
-    ocrEconomy: list(s.ocrEconomy, 500), expectedSamples: list(s.expectedSamples, 1000),
+    ocrEconomy: list(s.ocrEconomy, 500, false, ownEconomyEntry), expectedSamples: list(s.expectedSamples, 1000),
     masteryByTank: map(s.masteryByTank, 4096), replayMasteryByTank: map(s.replayMasteryByTank, 4096),
     replayMasteryMeta: meta && ownEntry(meta) ? meta : null, lastBattle: (() => { const lb = plain(s.lastBattle); return lb && ownEntry(lb) ? lb : null; })(), // П23BP234 (QC 13:04): чужой последний бой под чужим владельцем не архивируется
   };

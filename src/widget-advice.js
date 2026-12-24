@@ -2,6 +2,7 @@
 
 // Порог тильта: 3 поражения подряд. Обоснование: 1–2 поражения — обычная дисперсия (при винрейте ~60% серия из двух случается в ~16% пар боёв, предупреждать о ней — спам); серия из трёх при том же винрейте — уже ~6% и именно с неё игроки обычно начинают «отыгрываться» на эмоциях. Порог совпадает с вехой серии побед (3/5/10) в celebrate.js.
 const Quality = require('./advice-quality.js');
+const { normalizeResult } = require('./strict-num230.js'); // пакет L дедуп словаря исхода
 // JA17-230: санитайзер недоверенной метки вшит в реальный тор промпта: cleanTankNameForPrompt (main-core3) идёт через WidgetAdvice.cleanTankName.
 const ExternalP1 = require('./external-p1-230.js');
 const TILT_THRESHOLD = Quality.TILT_THRESHOLD;
@@ -279,46 +280,10 @@ function sessionResults(sessionBattles, battleHistory, sessionStartedAt, owner) 
     if (lossesZHC === 1) known.push(false);
     const winNorm = winNormValue(winRaw);
     if (winNorm != null) known.push(winNorm);
-    if (
-      [
-        'win',
-        'wins',
-        'won',
-        'victory',
-        'победа',
-        'победы',
-        'побед',
-        'победил',
-        'выиграл',
-        'перемога',
-        'перемоги',
-        'перемог',
-        'виграв',
-      ].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */
-    )
+    if (normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */)
       known.push(true);
-    else if (
-      [
-        'loss',
-        'losses',
-        'defeat',
-        'lost',
-        'lose',
-        'поражение',
-        'поражения',
-        'поражений',
-        'проиграл',
-        'поразка',
-        'поразки',
-        'поразок',
-        'програв',
-      ].includes(result) /* DH0026D17-ZKY02 */
-    )
-      known.push(false);
-    else if (
-      ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)
-    )
-      known.push(null); /* DH0026D17-ZKY03 */
+    else if (normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */) known.push(false);
+    else if (normalizeResult(result) === 'draw') known.push(null); /* DH0026D17-ZKY03 */
     if (!known.length) return null;
     return known.every((v) => v === known[0]) ? known[0] : null;
   };
@@ -456,40 +421,10 @@ function adviceEvent(input) {
     ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(
       lbResult,
     ) /* DH0026D17-ZKY03 */ ||
-    ([
-      'win',
-      'wins',
-      'won',
-      'victory',
-      'победа',
-      'победы',
-      'побед',
-      'победил',
-      'выиграл',
-      'перемога',
-      'перемоги',
-      'перемог',
-      'виграв',
-    ].includes(lbResult) /* DH0026D17-ZKY02 словарь исхода ядра */
+    (normalizeResult(lbResult) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
       ? lb.win !== true
       : false) ||
-    ([
-      'loss',
-      'losses',
-      'defeat',
-      'lost',
-      'lose',
-      'поражение',
-      'поражения',
-      'поражений',
-      'проиграл',
-      'поразка',
-      'поразки',
-      'поразок',
-      'програв',
-    ].includes(lbResult) /* DH0026D17-ZKY02 */
-      ? lb.win !== false
-      : false) ||
+    (normalizeResult(lbResult) === 'loss' /* DH0026D17-ZKY02 */ ? lb.win !== false : false) ||
     (lbWins === 1 && lb.win !== true) ||
     (lbWins === 0 && lb.win !== false)
   )
@@ -503,39 +438,12 @@ function adviceEvent(input) {
       const w = winNormValue(safeGet(r, 'win'));
       const resRaw = safeGet(r, 'result');
       const res = typeof resRaw === 'string' ? resRaw.trim().toLowerCase() : null;
-      const resWin = [
-        'win',
-        'wins',
-        'won',
-        'victory',
-        'победа',
-        'победы',
-        'побед',
-        'победил',
-        'выиграл',
-        'перемога',
-        'перемоги',
-        'перемог',
-        'виграв',
-      ].includes(res) /* DH0026D17-ZKY02 словарь исхода ядра */
-        ? true
-        : [
-              'loss',
-              'losses',
-              'defeat',
-              'lost',
-              'lose',
-              'поражение',
-              'поражения',
-              'поражений',
-              'проиграл',
-              'поразка',
-              'поразки',
-              'поразок',
-              'програв',
-            ].includes(res) /* DH0026D17-ZKY02 */
-          ? false
-          : null;
+      const resWin =
+        normalizeResult(res) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */
+          ? true
+          : normalizeResult(res) === 'loss' /* DH0026D17-ZKY02 */
+            ? false
+            : null;
       const winsRaw = safeGet(r, 'wins');
       const wins = countStr(winsRaw);
       const winsWin = wins === 1 ? true : wins === 0 ? false : null;

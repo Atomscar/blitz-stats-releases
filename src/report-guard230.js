@@ -1,7 +1,5 @@
-// report-guard230.js — 2.3.0 пакет 2 самодиагностики: allowlist полей
-// отчёта, подтверждённая доставка приёмника, вердикт проверки кнопок и
-// контекст окружения. Чистый модуль без Electron и сети: всё тестируется
-// моками (proof test-diagnostics-report-230.js).
+// biome-ignore-all format: уплотнённый модуль (ratchet строк).
+// report-guard230.js — 2.3.0 пакет 2 самодиагностики: allowlist полей отчёта, подтверждённая доставка приёмника, вердикт проверки кнопок и контекст окружения. Чистый модуль без Electron и сети: всё тестируется моками (proof test-diagnostics-report-230.js).
 //
 // Контракт приёмника (blitz-stats-error-reports/worker.js): строгая схема,
 // лишнее поле = 400 и отчёт потерян; успех = 200 {ok:true, id} или
@@ -106,6 +104,10 @@ function cachedAtOk(v) {
 function boundedInt(v, max) {
   return Number.isInteger(v) && v >= 0 && v <= max ? v : undefined;
 }
+// П23VF234: строгая форма — как OTA; egress осознанно уже (только alpha/beta/rc и build токены), кап 32 — приёмник; mastery ver — строгая + легаси 4-й компонент (2.1.10.27).
+const STRICT_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+const EGRESS_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:alpha|beta|rc)(?:\.(0|[1-9]\d*))?)?(?:\+(?:build(?:\.(0|[1-9]\d*))?|(0|[1-9]\d*)))?$/;
+const MASTERY_VER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 
 // Allowlist-сборка masteryDiag: чужие ключи (ник, accountId, почта, HWID, заметки с путями) не уезжают вообще, разрешённые строки чистятся scrub-ом вызывающего и режутся по лимитам
 // приёмника. Битое поле выбрасывается, а не роняет весь отчёт. Пустой результат — null (поля в отчёте не будет).
@@ -124,10 +126,7 @@ function sanitizeMasteryDiag(md, scrub) {
   };
   const out = {};
   try {
-    if (typeof md.ver === 'string' && md.ver)
-      out.ver = clean(md.ver)
-        .slice(0, 32)
-        .replace(/[\ud800-\udbff]$/, '') /* DH1906D16-ZHD03 */;
+    if (typeof md.ver === 'string' && md.ver) { const ver = clean(md.ver).trim().replace(/^v/, ''); if (ver.length <= 32 && MASTERY_VER_RE.test(ver)) out.ver = ver; } // П23VF234
     if (
       typeof md.at === 'string' &&
       isIso(md.at.trim()) &&
@@ -200,8 +199,7 @@ function masteryDiagProblemsInner(md) {
       'extra:masteryDiag.' + k.slice(0, 64).replace(/[\ud800-\udbff]$/, '') /* DH1906D16-ZHD03 */,
     );
   if (extraKeys.length > 20) problems.push('extra:masteryDiag.…и ещё ' + (extraKeys.length - 20));
-  if (md.ver !== undefined && !(typeof md.ver === 'string' && md.ver.length <= 32))
-    problems.push('masteryDiag.ver');
+  if (md.ver !== undefined && !(typeof md.ver === 'string' && md.ver.length <= 32 && MASTERY_VER_RE.test(md.ver))) problems.push('masteryDiag.ver'); // П23VF234
   if (md.at !== undefined && (!isIso(md.at) || Date.parse(md.at) > Date.now() + 3600000))
     problems.push('masteryDiag.at'); // DH1446D16-ZEF02
   for (const k of MASTERY_BOOL_KEYS) {
@@ -492,16 +490,11 @@ function envCheckDetail(opts) {
     typeof o.commit === 'string' && /^[0-9a-f]{7,40}$/i.test(o.commit.trim())
       ? o.commit.trim().toLowerCase().slice(0, 40)
       : 'неизвестен';
-  const electron =
-    typeof o.electron === 'string' &&
-    /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(o.electron.trim())
-      ? o.electron.trim().slice(0, 32)
-      : 'неизвестна';
+  const electron = typeof o.electron === 'string' && o.electron.trim().length <= 32 && STRICT_VERSION_RE.test(o.electron.trim()) ? o.electron.trim() : 'неизвестна'; // П23VF234 строгая форма
   const screen = SCREEN_ALLOWLIST.has(o.screen) ? o.screen : 'unknown';
   return 'коммит: ' + commit + '; Electron: ' + electron + '; экран: ' + screen;
 }
-const ENV_DETAIL_RE =
-  /^коммит: (?:[0-9a-f]{7,40}|неизвестен); Electron: (?:\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?|неизвестна); экран: (?:main|widget|settings|welcome|unknown)$/; // DH1149D16-ZCE01 строгая форма env-detail: коммит 40hex не секрет и scrub его не уничтожает
+const ENV_DETAIL_RE = /^коммит: (?:[0-9a-f]{7,40}|неизвестен); Electron: (?:(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?|неизвестна); экран: (?:main|widget|settings|welcome|unknown)$/; // DH1149D16-ZCE01+П23VF234 строгая форма env-detail: коммит 40hex не секрет и scrub его не уничтожает
 const isEnvDetail = (v) => typeof v === 'string' && ENV_DETAIL_RE.test(v); // DH1149D16-ZCE01
 function hasEnvContext(opts) {
   return (
@@ -565,8 +558,12 @@ function allowlistReport(report, scrub, snapshotCheck) {
     if (k === 'kind' && v !== 'error' && v !== 'work') continue;
     if (k === 'installId' && !/^[0-9a-f]{64}$/.test(v)) continue;
     if (k === 'app' && v !== 'blitz-stats') continue;
-    // LA27-230/DH2249-AM05: version строго X.Y.Z, prerelease только alpha/beta/rc(+номер); произвольный токен не уезжает.
-    if (k === 'version' && !/^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)?)?$/.test(v)) continue;
+    if (k === 'version') { // LA27-230/DH2249-AM05+П23VF234 egress-форма, нормализация v, кап 32
+      const nv = v.replace(/^v/, '');
+      if (nv.length > 32 || !EGRESS_VERSION_RE.test(nv)) continue;
+      out[k] = nv;
+      continue;
+    }
     // П27HL-YI16: sentAt — календарь и время как checkedAt/mastery at
     // (isIso), а не только форма: 2026-02-31T25:99:99Z не уезжает
     // строгому приёмнику ценой всего отчёта.

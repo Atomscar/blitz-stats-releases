@@ -1,6 +1,7 @@
 // Blitz Stats — раздел А4, ядро 3: п.68 экспорт/импорт настроек и сессий без секретов; API прежний — …
 // biome-ignore-all format: уплотнённое ядро (лимит 600 строк, ratchet)
 const { strictIsoMs } = require('./strict-num230.js');
+const { hideLabelledZJR230 } = require('./diagnostics-scrub230.js'); // пакет L дедуп скраба подписей
 const Pm228 = require('./pm228.js'); // ПМ 07:26: белый список импорта настроек
 const { isObj, num } = require('./section-a4-core2.js'); // распил порция 1: общие хелперы
 const { hasDuplicateJsonKeys, normalizeImportText, shrinkBackupDoc } = require('./section-a4-core6.js');
@@ -86,40 +87,6 @@ const SECRET_PATH_RE230 = /(\/(?!(?:author|token[_-]?count|hotkey)\/)[A-Za-z0-9_
 function normalizeSecretNameForms(str) { /* П24AX-LT04: percent/entity только при %/& — без квадратичного отката */ /* ПDA1046D15-YN01: диакритика/невидимки в имени секрета — к ASCII-корню до NFKC, как scrub */ const folded = str.replace(/([A-Za-z])\p{M}+/gu, '$1').replace(/(?<=[A-Za-z])[\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0]+(?=[A-Za-z:=])/g, '').replace(/[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff\u0100-\u017f]+/g, (w) => /[A-Za-z]/.test(w) && [...w].some((ch) => ch.codePointAt(0) > 127) ? w.normalize('NFD').replace(/\p{M}/gu, '') : w); let out = folded.normalize('NFKC'); if (/[\u200b-\u200d\ufeff]/.test(out)) out = out.replace(/[\u200b-\u200d\ufeff]/g, ''); if (out.includes('&')) out = out.replace(/&(?:#0*61|#x0*3d|equals);/gi, '=').replace(/&(?:#0*58|#x0*3a|colon);/gi, ':'); if (!out.includes('%')) return out; return out.replace(/[A-Za-z0-9_-]*(?:%[0-9A-Fa-f]{2}[A-Za-z0-9_-]*)+/g, (run) => /[A-Za-z]/.test(run.replace(/%[0-9A-Fa-f]{2}/g, '')) ? run.replace(/%([0-9A-Fa-f]{2})/g, (m, hex) => { const ch = String.fromCharCode(parseInt(hex, 16)); return /[A-Za-z0-9_-]/.test(ch) ? ch : m; }) : run); }
 /* DH2226D16-ZJR01..ZJR06: подписи, которые объектная форма и клиентский
    scrub уже скрывали, а текстовая/серверная — нет: … */
-function hideLabelledZJR230(out) {
-  const statusZJR =
-    /^(?:unknown|missing|none|null|empty|error|errors|failed|failure|invalid|required|expired|declined|accepted|rejected|locked|blocked|active|inactive|valid|correct|wrong|changed|saved|stored|entered|shown|visible|hidden|enabled|disabled|received|sent|done|complete|completed|pending|timeout|ok|true|false|yes|no|неизвестно|неизвестен|неизвестна|отсутствует|пусто|пустой|ошибка|ошибки|неверн\p{L}*|ист[её]к\p{L}*|скрыто)$/iu;
-  const keepZJR = (v) =>
-    statusZJR.test(
-      String(v)
-        .replace(/^["']/, '')
-        .split(/[\s"']+/)[0]
-        .replace(/[.,;]+$/, ''),
-    );
-  const hideZJR = (m, label, sep, v) => (keepZJR(v) ? m : label + sep + '[скрыто]');
-  return out
-    .replace(/(?<![A-Za-z0-9_-])((?:seed|mnemonic|recovery)[-_ ]?phrase|mnemonic)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|redacted|not\b|no\b|missing\b|empty\b))([^\r\n;]+)/gi, hideZJR) /* DH2306D16-ZKD01 фраза целиком, не первое слово */
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:[A-Za-z][A-Za-z0-9_-]{0,32}[-_]?)?(?:latitude|longitude)(?:[-_]?(?:deg(?:rees)?|rad|value))?|gps[-_]?(?:lat|lon|lng)|(?:lat|lon|lng)[-_]?(?:deg(?:rees)?|rad))(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}(?:[.,]\d+)?/gi,
-      '$1$2[скрыто]',
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])(gps)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)-?\d{1,3}[.,]\d+\s*[,; ]\s*-?\d{1,3}[.,]\d+/gi,
-      '$1$2[скрыто]',
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:home|residential|postal|street|mailing)[-_ ]?address)(["']?\s*(?:[:=]|->|=>)\s*)(?!(?:\[)?скрыто)("[^"]*"|'[^']*'|[^\r\n;]+)/gi,
-      hideZJR,
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])((?:wg|wargaming|ssh)[-_ ]?key|seed[-_ ]?phrase|mnemonic(?:[-_ ]?phrase)?|recovery[-_ ]?phrase|webhook(?:[-_ ]?(?:url|uri|endpoint))?|hook[-_ ]?(?:url|uri|endpoint)|private[-_ ]?key[-_ ]?pem|(?:(?:wifi|wlan|wireless)[-_ ]?)?ssid(?:[-_ ]?name)?|(?:home|residential|postal|street|mailing)[-_ ]?address|birth[-_ ]?date|date[-_ ]?of[-_ ]?birth|dob|response|cnonce|opaque)(["']?\s*(?:[:=~#]|->|=>)\s*|\s+)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-      hideZJR,
-    )
-    .replace(
-      /(?<![A-Za-z0-9_-])([A-Za-z0-9_-]{0,64}(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|secret|password|passwd|passphrase|passcode|cookie|session|jwt|credential|private[-_]?key|auth|bearer|signature|csrf|hmac|webhook|authorization|licen[cs]e(?:[-_]?key)?|response|cnonce|opaque|nonce)[A-Za-z0-9_-]{0,64})(["']?\s*[~#]\s*)(?!(?:\[)?(?:скрыто|not\b|no\b|missing\b|empty\b))("[^"]*"|'[^']*'|[^\s"',;&}\]]+)/gi,
-      hideZJR,
-    );
-}
 function stripSecrets(value, depth, state) {
   const d = depth || 0;
   if (d > 200) return null; // ПCY05-230: глубина 40 не режется молча

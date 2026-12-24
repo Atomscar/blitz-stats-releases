@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const CI = require('./process-ci230.cjs');
+const { resolveMinTests } = require('./test-count-floor230.cjs');
 
 const DAY = 86400000;
 
@@ -143,6 +144,18 @@ function testSuiteHealth(stats, opts) {
     if (!Number.isFinite(stats[k]) || stats[k] < 0) failures.push(k + ' не число >= 0');
   }
   if (stats.total === 0) failures.push('сьют пуст — зелёный не доказан');
+  // Нижняя граница числа тестов — тот же ratchet, что у parseUnitTap
+  // (test-count-baseline230.json): потеря части набора красная и
+  // здесь, и в CI (--test-health), не только пустой набор.
+  const minTests = resolveMinTests(o);
+  if (Number.isFinite(stats.total) && stats.total > 0 && stats.total < minTests)
+    failures.push(
+      'тестов ' +
+        stats.total +
+        ' ниже нижней границы ' +
+        minTests +
+        ' — потеря части набора; граница снижается только поименно в tools/test-count-baseline230.json',
+    );
   if (stats.failed > 0) failures.push('failed=' + stats.failed);
   if (stats.flaky > 0) failures.push('flaky=' + stats.flaky + ' при retries=0 — карантин или фикс');
   if (Number.isFinite(stats.durationMs) && Number.isFinite(o.durationBudgetMs)) {
@@ -468,7 +481,7 @@ function checkTree(exeRoot, webRoot) {
   if (quarantine && Array.isArray(quarantine.quarantine)) {
     const health = testSuiteHealth(
       { total: 1, failed: 0, flaky: 0, quarantine: quarantine.quarantine },
-      {},
+      { minTests: 0, minTestsReason: 'checkTree проверяет только реестр карантина, не набор' },
     );
     for (const f of health.failures) failures.push('flaky-quarantine230: ' + f);
   }
@@ -642,6 +655,7 @@ function main(argv) {
 if (require.main === module) main(process.argv);
 
 module.exports = {
+  isDate,
   libyears,
   testSuiteHealth,
   changeSizeRisk,

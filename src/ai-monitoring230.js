@@ -7,6 +7,9 @@
 // fallback, allowlist-payload и dispatch с ack (тумблер = ноль сети).
 const HealthChecks = require('./health-checks230.js');
 const ReportGuard = require('./report-guard230.js');
+// П23VF234: версия мониторинга — строгая форма OTA, нормализация пробелов/v.
+// biome-ignore format: компактно (ratchet модуля)
+const cleanDiagVersion = (v) => { const nv = typeof v === 'string' ? v.trim().replace(/^v/, '') : ''; return nv.length <= 32 && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.test(nv) ? nv : null; };
 
 const {
   MAX_CLUSTERS,
@@ -191,12 +194,8 @@ function createMonitor(deps) {
     c.severity = severityOf(c.class, c.fatalCount > 0, c.count);
     const screen = safeGet(o, 'screen');
     if (SCREEN_ALLOWLIST.has(screen) && !c.screens.includes(screen)) c.screens.push(screen);
-    const version = safeGet(o, 'version');
-    if (
-      typeof version === 'string' &&
-      /^\d+\.\d+\.\d+$/.test(version) &&
-      !c.versions.includes(version)
-    ) {
+    const version = cleanDiagVersion(safeGet(o, 'version'));
+    if (version && !c.versions.includes(version)) {
       c.versions.push(version);
       // IW26: cap версий кластера — память не растёт без предела.
       while (c.versions.length > 20) c.versions.shift();
@@ -362,9 +361,9 @@ function createMonitor(deps) {
     }
     const checks = [...byId.values()].slice(0, 20);
     const integ = integrityVerdict(safeGet(o, 'integrity'));
-    const version = safeGet(o, 'version');
+    const version = cleanDiagVersion(safeGet(o, 'version'));
     return {
-      version: typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : 'unknown',
+      version: version || 'unknown',
       checks,
       clusters: triage()
         .slice(0, 10)

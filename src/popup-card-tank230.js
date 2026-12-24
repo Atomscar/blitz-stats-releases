@@ -4,6 +4,7 @@
 // popup-card-core.js, API родителя прежний (реэкспорт ===).
 // biome-ignore format: компактно, как popup-card-core.js
 const { strictNumLoose: strictNum, countInt, safeGet, parseWinBool, scrubSecretText } = require('./obs-card.js');
+const { TANK_TRANSLIT, normalizeResult } = require('./strict-num230.js'); // пакет L дедуп словаря исхода // пакет L дедуп транслита
 function cleanName(v) {
   if (typeof v !== 'string') return '';
   // JP29-230: невидимый префикс не съедает ник — читаем чанками, пока не наберётся 512 видимых символов (IJ12: дальше не сканируем).
@@ -110,88 +111,7 @@ function bestSessionTank(rows, sessionBattles, maxBattles) {
       .normalize('NFC')
       .trim()
       .toLowerCase()
-      .replace(/[а-яёіїєґ]/g, (ch) =>
-        ch in
-        {
-          а: 'a',
-          б: 'b',
-          в: 'v',
-          г: 'g',
-          д: 'd',
-          е: 'e',
-          ё: 'e',
-          ж: 'zh',
-          з: 'z',
-          и: 'i',
-          й: 'y',
-          к: 'k',
-          л: 'l',
-          м: 'm',
-          н: 'n',
-          о: 'o',
-          п: 'p',
-          р: 'r',
-          с: 's',
-          т: 't',
-          у: 'u',
-          ф: 'f',
-          х: 'kh',
-          ц: 'ts',
-          ч: 'ch',
-          ш: 'sh',
-          щ: 'shch',
-          ъ: '',
-          ы: 'y',
-          ь: '',
-          э: 'e',
-          ю: 'yu',
-          я: 'ya',
-          і: 'i',
-          ї: 'yi',
-          є: 'ye',
-          ґ: 'g',
-        }
-          ? {
-              а: 'a',
-              б: 'b',
-              в: 'v',
-              г: 'g',
-              д: 'd',
-              е: 'e',
-              ё: 'e',
-              ж: 'zh',
-              з: 'z',
-              и: 'i',
-              й: 'y',
-              к: 'k',
-              л: 'l',
-              м: 'm',
-              н: 'n',
-              о: 'o',
-              п: 'p',
-              р: 'r',
-              с: 's',
-              т: 't',
-              у: 'u',
-              ф: 'f',
-              х: 'kh',
-              ц: 'ts',
-              ч: 'ch',
-              ш: 'sh',
-              щ: 'shch',
-              ъ: '',
-              ы: 'y',
-              ь: '',
-              э: 'e',
-              ю: 'yu',
-              я: 'ya',
-              і: 'i',
-              ї: 'yi',
-              є: 'ye',
-              ґ: 'g',
-            }[ch]
-          : ch,
-      )
+      .replace(/[а-яёіїєґ]/g, (ch) => (ch in TANK_TRANSLIT ? TANK_TRANSLIT[ch] : ch))
       .replace(/[\s\-._()]+/g, '')
       .replace(/^obekt(?=\d)/, 'object')
       .replace(/^ob(?=\d)/, 'obj'); /* DH0026D17-ZKY08 транслит-канон танка, как session-core230 */
@@ -301,41 +221,10 @@ function bestSessionTank(rows, sessionBattles, maxBattles) {
       // KR04-230: draw + win:false — согласованная ничья, конфликт — win:true.
       const winSignal =
         winBool === true ||
-        [
-          'win',
-          'wins',
-          'won',
-          'victory',
-          'победа',
-          'победы',
-          'побед',
-          'победил',
-          'выиграл',
-          'перемога',
-          'перемоги',
-          'перемог',
-          'виграв',
-        ].includes(res) /* DH0026D17-ZKY02 словарь исхода ядра */;
-      const lossSignal =
-        winBool === false ||
-        [
-          'loss',
-          'losses',
-          'defeat',
-          'lost',
-          'lose',
-          'поражение',
-          'поражения',
-          'поражений',
-          'проиграл',
-          'поразка',
-          'поразки',
-          'поразок',
-          'програв',
-        ].includes(res) /* DH0026D17-ZKY02 */;
+        normalizeResult(res) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */;
+      const lossSignal = winBool === false || normalizeResult(res) === 'loss' /* DH0026D17-ZKY02 */;
       const outcome =
-        ['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(res) &&
-        !winSignal /* DH0026D17-ZKY02 */
+        normalizeResult(res) === 'draw' && !winSignal /* DH0026D17-ZKY02 */
           ? 'draw'
           : winSignal &&
               !lossSignal &&

@@ -27,10 +27,9 @@ function verbBattlesR(n, one, many) { return pluralBattlesR(n) === 'бой' ? on
 // числу дельт. Нет честной базы — «недостаточно данных» с честным N.
 // Запасной путь — sessionBattles (бои сегодняшней сессии пополам);
 // он честно помечен source:'session', а не «форма за 7 дней».
-
 const Analytics229 = require('./analytics229.js'); // п.66–68
+const { normalizeResult } = require('./strict-num230.js'); // пакет L дедуп словаря исхода
 const { safeGet, aggregate, newcombeWilsonPp, classifyDelta, insufficient, MAX_AVG_DAMAGE, counter, dayKey, shiftDayKey, dayDiff, gameDayKey } = require('./trend-stats.js');
-
 const MIN_BATTLES = 20;
 const WINDOW_DAYS = 7;
 
@@ -359,11 +358,11 @@ function computeTrend(input) {
       // JN24/JN25-230: win 0/1/'0'/'1' — исход как boolean; конфликт — карантин.
       const winStr = typeof winFlag === 'string' ? winFlag.trim().toLowerCase() : null;
       const winNorm = winFlag === true || winFlag === 1 || winStr === '1' || winStr === 'true' ? true : winFlag === false || winFlag === 0 || winStr === '0' || winStr === 'false' ? false : null;
-      if (['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(result)) return null; /* DH0026D17-ZKY02 */
-      if ((winNorm === false && (['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */)) || (winNorm === true && (['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(result) /* DH0026D17-ZKY02 */))) {
+      if (normalizeResult(result) === 'draw') return null; /* DH0026D17-ZKY02 */
+      if ((winNorm === false && (normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */)) || (winNorm === true && (normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */))) {
         return null;
       }
-      const win = ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(result) /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : ['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(result) /* DH0026D17-ZKY02 */ ? false : winNorm;
+      const win = normalizeResult(result) === 'win' /* DH0026D17-ZKY02 словарь исхода ядра */ ? true : normalizeResult(result) === 'loss' /* DH0026D17-ZKY02 */ ? false : winNorm;
       if (win == null) return null;
       const tsRaw = safeGet(b, 'ts');
       const atRaw = safeGet(b, 'at');

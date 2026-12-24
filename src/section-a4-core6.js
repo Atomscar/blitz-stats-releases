@@ -6,64 +6,10 @@
 const nodePath = require('node:path');
 const { validDateStr, tankIdValue } = require('./strict-num230.js');
 const { num } = require('./section-a4-core2.js'); // распил порция 1: общие хелперы
+const { hasDuplicateJsonKeys } = require('./integrity-core2.js'); // пакет L дедуп дублей ключей JSON
 
 // DY09: дубли ключей JSON отклоняем; сканер учитывает строки/экранирование,
 // ключи сравниваются после JSON-декодирования (\u0061 == a).
-function hasDuplicateJsonKeys(text) {
-  if (typeof text !== 'string') return false; // LK09-230: как sibling GK17
-  const stack = [];
-  let rootDone = false; // ПLV3-230: второй JSON-документ после корня — отказ
-  let i = 0;
-  const n = text.length;
-  while (i < n) {
-    const ch = text[i];
-    if (rootDone) {
-      if (!/\s/.test(ch)) return 'trailing'; // ПLV3-230 + П24BG-MT09: хвост — не дубли ключей
-      i++;
-      continue;
-    }
-    if (ch === '"') {
-      let j = i + 1;
-      while (j < n) {
-        if (text[j] === '\\') j += 2;
-        else if (text[j] === '"') break;
-        else j++;
-      }
-      const raw = text.slice(i, j + 1);
-      let k = j + 1;
-      while (k < n && /\s/.test(text[k])) k++;
-      const top = stack[stack.length - 1];
-      if (top?.obj && text[k] === ':') {
-        let key;
-        try {
-          key = JSON.parse(raw);
-        } catch (_e) {
-          key = raw;
-        }
-        if (top.keys.has(key)) return true;
-        top.keys.add(key);
-      }
-      i = j + 1;
-      if (!stack.length) rootDone = true; // ПLV3-230: корневая строка
-    } else if (ch === '{' || ch === '[') {
-      // LK10-230: кап глубины 128, как sibling JM06: bracket-bomb
-      // отклоняется, а не съедает память стеком на 200k скобок.
-      if (stack.length >= 128) return 'depth'; // П24AX-LT12: глубокая вложенность — не дубли ключей
-      stack.push(ch === '{' ? { obj: true, keys: new Set() } : { obj: false });
-      i++;
-    } else if (ch === '}' || ch === ']') {
-      if (!stack.length) return true; // ПLV3-230: скобка без корня — битый JSON
-      stack.pop();
-      if (!stack.length) rootDone = true; // ПLV3-230: корень закрыт
-      i++;
-    } else if (!stack.length && /[A-Za-z0-9+\-.]/.test(ch)) {
-      // ПLV3-230: примитивный корень (123/true/null) завершает документ.
-      while (i < text.length && /[A-Za-z0-9+\-.]/.test(text[i])) i++;
-      rootDone = true;
-    } else i++;
-  }
-  return false;
-}
 function normalizeImportText(text) {
   // LK11-230: не-строка — пустой импорт, без коэрции и сырого toString.
   if (typeof text !== 'string') return '';

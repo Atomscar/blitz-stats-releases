@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const G = require('./process-gates230.cjs');
+const { MIN_TESTS } = require('./test-count-floor230.cjs');
 const AQ = require('../advice-quality.js');
 
 const NOW = Date.parse('2026-12-13T00:00:00Z');
@@ -41,7 +42,7 @@ test('libyears: известное значение, EOL и пустой рее�
 
 test('test-suite health: flaky/карантин/пустой сьют красные', () => {
   assert.equal(
-    G.testSuiteHealth({ total: 100, failed: 0, flaky: 0, quarantine: [] }, { now: NOW }).ok,
+    G.testSuiteHealth({ total: MIN_TESTS, failed: 0, flaky: 0, quarantine: [] }, { now: NOW }).ok,
     true,
   );
   assert.equal(G.testSuiteHealth({ total: 0, failed: 0, flaky: 0 }, { now: NOW }).ok, false);
@@ -210,7 +211,10 @@ test('ППРОЦ8: реестры на месте, паритет зависим
     fs.readFileSync(path.join(__dirname, 'flaky-quarantine230.json'), 'utf8'),
   );
   assert.equal(
-    G.testSuiteHealth({ total: 1, failed: 0, flaky: 0, quarantine: quarantine.quarantine }).ok,
+    G.testSuiteHealth(
+      { total: 1, failed: 0, flaky: 0, quarantine: quarantine.quarantine },
+      { minTests: 0, minTestsReason: 'проба только реестра карантина, не набора' },
+    ).ok,
     true,
   );
   const registries = JSON.parse(

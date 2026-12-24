@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const core = require('../server-license-core.js');
+const diag = require('../diag-sections230.js');
 
 test('П23KL234: 2 и 23 часа через полночь — expires_tomorrow с часами', () => {
   const fmt = core.formatLicenseRemaining;
@@ -35,10 +36,56 @@ test('П23KL234: все три поверхности называют завт�
       rel + ': подпись',
     );
   }
-  const diag = read('diag-sections230.js');
-  assert.ok(diag.includes("remKind234 === 'expires_tomorrow'"), 'диагностика: часы вместо нуля');
+  const diagText = read('diag-sections230.js');
   assert.ok(
-    diag.includes('days > 0 && days <= 3660'),
-    'диагностика: ноль не повторяется второй строкой',
+    diagText.includes("remKind234 === 'expires_tomorrow'"),
+    'диагностика: часы вместо нуля',
   );
+  // 0 полных часов на вкладке/полосе/активации — «меньше часа», не «около 0 ч.».
+  for (const rel of ['renderer/diag-license230.js', 'main.js', 'renderer/index.html']) {
+    assert.ok(read(rel).includes('hoursLeft > 0') || read(rel).includes('hoursLeft>0'), rel);
+    assert.ok(read(rel).includes('меньше часа'), rel + ': меньше часа');
+  }
+});
+
+test('П23KL234: диагностика исполнением — одна строка срока, без нуля и «не доказан»', () => {
+  const cases = [
+    // [сейчас, остаток часов, ожидаемый фрагмент]
+    [new Date(2026, 11, 24, 23, 45, 0).getTime(), 0.5, 'истекает завтра, осталось меньше часа'],
+    [new Date(2026, 11, 24, 23, 0, 0).getTime(), 2, 'истекает завтра, осталось около 2 ч.'],
+    [new Date(2026, 11, 24, 23, 0, 0).getTime(), 23, 'истекает завтра, осталось около 23 ч.'],
+    [new Date(2026, 11, 24, 10, 0, 0).getTime(), 2, 'истекает сегодня, осталось около 2 ч.'],
+  ];
+  for (const [now, hours, fragment] of cases) {
+    const rem = core.formatLicenseRemaining(now + hours * 3600000, now);
+    assert.equal(rem.daysLeft, 0);
+    const out = diag.licenceSection({
+      activated: true,
+      keyDaysLeft: rem.daysLeft,
+      keyExpired: false,
+      licenseRemaining: rem,
+      hwidBound: true,
+      resetsLeft: 2,
+    });
+    assert.ok(out.detail.includes(fragment), hours + ' ч.: ' + out.detail);
+    assert.ok(!out.detail.includes('0 дн.'), hours + ' ч.: нет нуля дней: ' + out.detail);
+    assert.ok(!out.detail.includes('около 0 ч.'), hours + ' ч.: нет нуля часов');
+    assert.ok(
+      !out.detail.includes('Срок ключа: не доказан'),
+      hours + ' ч.: вторая строка не противоречит: ' + out.detail,
+    );
+    assert.equal(
+      out.detail.split('Срок ключа:').length - 1,
+      1,
+      hours + ' ч.: ровно одна строка срока: ' + out.detail,
+    );
+  }
+  // Ровно сутки через полночь — уже честный 1 день, не часы.
+  const now = new Date(2026, 11, 24, 23, 0, 0).getTime();
+  const day = core.formatLicenseRemaining(now + 24 * 3600000, now);
+  assert.equal(day.kind, 'active');
+  assert.equal(day.daysLeft, 1);
+  // Дублирование нуля триала в диагностике тоже закрыто исполнением.
+  const trial = diag.licenceSection({ trialDaysLeft: 0 });
+  assert.equal(trial.detail.split('осталось 0 дн.').length - 1, 1, trial.detail);
 });

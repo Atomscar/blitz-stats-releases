@@ -64,8 +64,10 @@ const ANALYTICS_DEFAULT_HOST = 'https://eu.i.posthog.com';
 // KF23: semver с prerelease/build, но ПLR2-230: только известные
 // токены (alpha/beta/rc/dev/preview[.N], build.N/N) — свободный текст
 // в prerelease/build ('-nick-secret', '+build.nick') в аналитику не едет.
+// П23VF234: сужение токенов осознанное, но ведущие нули — не версия,
+// как в строгой форме OTA-сравнения.
 const VERSION_RE =
-  /^\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc|dev|preview)(?:\.\d{1,6})?)?(?:\+(?:build\.\d{1,6}|\d{1,6}))?$/;
+  /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})(?:-(?:alpha|beta|rc|dev|preview)(?:\.(0|[1-9]\d{0,5}))?)?(?:\+(?:build\.(0|[1-9]\d{0,5})|(0|[1-9]\d{0,5})))?$/;
 const ANALYTICS_PROP_RULES = {
   tab: (v) => (['main', 'vehicles', 'session', 'progress'].includes(v) ? v : undefined),
   widget: (v) => (typeof v === 'boolean' ? v : undefined),
@@ -74,7 +76,11 @@ const ANALYTICS_PROP_RULES = {
     const n = strictInt(v);
     return n != null && n >= 1 && n <= 11 ? n : undefined;
   },
-  from: (v) => (typeof v === 'string' && v.length <= 64 && VERSION_RE.test(v) ? v : undefined),
+  // П23VF234: нормализация пробелов/v, как диагностика.
+  from: (v) => {
+    const nv = typeof v === 'string' ? v.trim().replace(/^v/, '') : '';
+    return nv.length <= 64 && VERSION_RE.test(nv) ? nv : undefined;
+  },
 };
 function sanitizeAnalyticsProps(props) {
   const out = {};
@@ -100,8 +106,10 @@ function sanitizeAnalyticsProps(props) {
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // AO45: версия целиком по формату, суффикс-injection не проходит.
+// П23VF234: нормализация пробелов/v, как диагностика.
 function cleanAppVersion(v) {
-  return typeof v === 'string' && v.length <= 64 && VERSION_RE.test(v) ? v : '';
+  const nv = typeof v === 'string' ? v.trim().replace(/^v/, '') : '';
+  return nv.length <= 64 && VERSION_RE.test(nv) ? nv : '';
 }
 // AO48: битый/бросающий now() не роняет track.
 function safeNowMs(nowFn) {

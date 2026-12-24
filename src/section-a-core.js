@@ -3,7 +3,7 @@
 // топ-танков, №11 архив сезонов + «где я» по mm_rating.
 // Из section-a.js; API прежний — реэкспорт оттуда (===),
 // мини-график/парсинг/i18n остались в section-a.js.
-const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr, strictIsoMs } =
+const { strictNum, strictInt, strictCount, strictPct, normalizeId, validDateStr, strictIsoMs, compareTankId } =
   require('./strict-num230.js');
 const CareerFloorCore = require('./career-floor-core.js'); // FR02-230: сырой сезон до пола
 
@@ -302,7 +302,7 @@ function forecastTopTanks(rows, opts) {
   });
   // ПCZ5-230: сортировка по сырому прогнозу, не по округлённому.
   out.sort(
-    (a, b) => b._rawForecast - a._rawForecast || b.battles - a.battles || ((x, y) => { const s = (v) => { const t = typeof v === 'bigint' ? v.toString() : typeof v === 'number' && Number.isInteger(v) ? BigInt(v).toString() : typeof v === 'string' ? v.trim() : ''; return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : ''; }; const sx = s(x), sy = s(y); return sx === sy ? 0 : !sx ? 1 : !sy ? -1 : sx.length !== sy.length ? sx.length - sy.length : sx < sy ? -1 : 1; })(a.tankId, b.tankId),
+    (a, b) => b._rawForecast - a._rawForecast || b.battles - a.battles || compareTankId(a.tankId, b.tankId),
   ); // П25CV-QQ06 детерминированный тай-брейк
   out.forEach((r) => {
     delete r._rawForecast;

@@ -18,8 +18,6 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const https = require('node:https');
-const { pipeline } = require('node:stream/promises');
 const { spawnSync } = require('node:child_process');
 const {
   toolsRoot,
@@ -27,6 +25,7 @@ const {
   unpackArchive,
   describeRun,
   listDirNames,
+  download: downloadGate,
 } = require('./install-gate-tools.cjs');
 const { parseMakensisVersion } = require('./build-makensis.cjs');
 
@@ -115,32 +114,10 @@ function checkInstalled(root, opts) {
   return { ok: true, bin, note: NSIS.version };
 }
 
+// Пакет L дедуп: скачивание с редиректами/pipeline — канон
+// install-gate-tools.cjs download, здесь только свой user-agent.
 function download(url, dest, redirects) {
-  return new Promise((resolve, reject) => {
-    https
-      .get(url, { headers: { 'user-agent': 'blitz-stats-nsis' } }, (res) => {
-        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-          res.resume();
-          if ((redirects || 0) > 5) reject(new Error('слишком много редиректов: ' + url));
-          else resolve(download(res.headers.location, dest, (redirects || 0) + 1));
-          return;
-        }
-        if (res.statusCode !== 200) {
-          res.resume();
-          reject(new Error('HTTP ' + res.statusCode + ' для ' + url));
-          return;
-        }
-        const out = fs.createWriteStream(dest);
-        // QC 12:04 класс ожиданий потоков: pipe не пробрасывает
-        // обрыв ответа в ожидание finish — pipeline отклоняется
-        // поименно по ошибке/преждевременному закрытию обоих концов.
-        pipeline(res, out).then(() => {
-          if (out.closed) resolve();
-          else out.once('close', resolve);
-        }, reject);
-      })
-      .on('error', reject);
-  });
+  return downloadGate(url, dest, redirects, 'blitz-stats-nsis');
 }
 
 // Каталог makensis.exe — в PATH следующих шагов CI. Вне CI (нет

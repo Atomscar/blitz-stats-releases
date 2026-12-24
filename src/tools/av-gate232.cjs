@@ -5,7 +5,7 @@
 // нет входа / битый вход / пустой скан = FAIL, не PASS.
 // CLI:
 //   node tools/av-gate232.cjs vt <vt.json> [nowEpoch]
-//   node tools/av-gate232.cjs submission <setupId> <portableId> <setupResult> <portableResult>
+//   node tools/av-gate232.cjs submission <setupId> <portableId> <setupResult> <portableResult> [version] [setupSubmittedAt] [portableSubmittedAt]
 //   node tools/av-gate232.cjs defender <clean|skip|detect|missing> [причина пропуска]
 //   node tools/av-gate232.cjs channel <evidence.json> <version> <setupSha256> <portableSha256> <repairSha256>
 //   node tools/av-gate232.cjs publish <evidence.json> <version> <setupFile> <portableFile> <repairFile>
@@ -77,6 +77,31 @@
 // Регистр записи хэша не файл: нормализация одним каноном на всех
 // сравнениях инструмента поименно — evidence, аргументы канала,
 // привязки Microsoft и VirusTotal, сборка evidence.
+// Контроль качества 24 Dec 2026 06:49 CET (P3, П24AB234):
+// заявленная дата подачи известной заявки Microsoft не сверялась
+// со списком известных заявок — известные заявки 2.3.3 с заявленной
+// свежей датой подачи зеленили гейт за свою версию, а через 40 суток
+// свежая заявленная дата обходила границу давности 30 суток.
+// Теперь заявленная дата подачи известной заявки обязана совпадать
+// с известной датой подачи поименно (тот же момент в другой зоне —
+// тот же момент), отсутствие даты у известной заявки тоже красное.
+// Один knownSubmittedAtProblem через submissionVerdict на все пути:
+// submission, сборка evidence (в памяти и из каталога), channel,
+// channel-list и publish. У известной заявки без записанной даты
+// подачи (Portable 2.3.2) дата не выдумывается.
+// Контроль качества 24 Dec 2026 06:54 CET (P3, П24AC234, кандидаты
+// незаписанного среза 06:49 CET): лишняя и неизвестная категории
+// VirusTotal с пятью детектами игнорировались — vtVerdict смотрел
+// только известные ключи, — а список хэшей с одинаковым SHA-256
+// установщика и переносной сборки был зелёным: distinctHashProblems
+// стоял в channel и сборке evidence, но не в parseHashList, поэтому
+// CLI hashes печатал дубли как честные хэши. Теперь категории
+// VirusTotal — закрытый список поименно (семь категорий и
+// type-unsupported), любой другой ключ красный поименно, а
+// parseHashList отклоняет одинаковые хэши любых двух файлов тем же
+// distinctHashProblems. Один vtVerdict и один parseHashList на все
+// пути: vt, сборка evidence (в памяти и из каталога), channel,
+// channel-list, hashes и publish.
 // publish — ручной путь публикации канала: хэши считаются от самих
 // публикуемых файлов, а не берутся у вызывающего (иначе evidence
 // сверялось бы само с собой). Без зелёного evidence той же версии и
@@ -94,6 +119,10 @@ const VT_CATEGORIES = [
   'harmless',
 ];
 const VT_BLOCKING = ['malicious', 'suspicious', 'timeout', 'confirmed-timeout', 'failure'];
+// П24AC234: закрытый список категорий поименно — всё, что служба
+// назвала вне него (лишняя, неизвестная, вариант регистра известной),
+// гейт не игнорирует: детекты в чужой категории не прячутся.
+const VT_ALLOWED_CATEGORIES = [...VT_CATEGORIES, 'type-unsupported'];
 // Минимум чистых движков поименно (17:47 CET): настоящий скан
 // исполняемого файла или архива у VirusTotal даёт десятки
 // движков (фикстура обычного скана в тестах — 65 чистых), 40 —
@@ -130,6 +159,21 @@ function vtVerdict(payload, nowEpoch) {
     (!Number.isInteger(stats['type-unsupported']) || stats['type-unsupported'] < 0)
   ) {
     problems.push('категория type-unsupported не целое неотрицательное число движков');
+  }
+  // П24AC234: ключ вне закрытого списка красный поименно при любом
+  // значении, включая ноль и вариант регистра известной категории:
+  // гейт не решает за службу, что чужая категория безопасна.
+  for (const key of Object.keys(stats)) {
+    if (VT_ALLOWED_CATEGORIES.includes(key)) continue;
+    const shown = [...key]
+      .map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? '?' : ch))
+      .join('')
+      .slice(0, 64);
+    const count = Number.isFinite(stats[key]) ? `=${stats[key]}` : '';
+    problems.push(
+      `неизвестная категория VirusTotal «${shown}»${count} не из закрытого списка ` +
+        `(${VT_ALLOWED_CATEGORIES.join(', ')}) — детекты вне известных категорий не игнорируются`,
+    );
   }
   if (problems.length) return { ok: false, problems };
   // Пустой и тонкий скан (17:47 CET): чистых вердиктов меньше
@@ -206,7 +250,10 @@ function longestHexRun(hex, step) {
 // известных ID между Setup и Portable. Список пополняется при
 // каждой новой подаче (чеклист docs/wdsi-checklist-230.md).
 const KNOWN_PAST_SUBMISSION_IDS = new Map([
-  // П23KP234 (QC 06:04): настоящий ID Portable 2.3.2 из дерева.
+  // П23KP234 (QC 06:04 CET 24 Dec 2026): настоящий ID Portable
+  // 2.3.2 из дерева тестов гейта; хэш и дата подачи в дереве не
+  // названы, поэтому запись без них — сверка по хэшу для неё не
+  // выдумывается (см. guard ниже), а версия и вид файла названы.
   ['ceead783-00be-4834-91db-054e652a6718', { version: '2.3.2', kind: 'Portable' }],
   [
     '1d414b18-2a8b-45e1-ae12-61561cf0ba38',
@@ -214,6 +261,7 @@ const KNOWN_PAST_SUBMISSION_IDS = new Map([
       version: '2.3.3',
       kind: 'Setup',
       sha256: '1d3a6997a9639170126254052b66eaf599b1e634b69da5804903fd8b6bb0c1d4',
+      submittedAt: '2026-12-22T21:06:29+01:00',
     },
   ],
   [
@@ -222,9 +270,31 @@ const KNOWN_PAST_SUBMISSION_IDS = new Map([
       version: '2.3.3',
       kind: 'Portable',
       sha256: '52dbe06cfa57f96ad4fcf6d0d7d3b95c93b3874a1e25137d9a32651a0ab56ed3',
+      submittedAt: '2026-12-22T21:09:56+01:00',
     },
   ],
 ]);
+// П24AB234 (QC 06:49 CET 24 Dec 2026): заявленная дата подачи
+// известной заявки сверяется с известной датой подачи поименно по
+// моменту времени, а не по записи: тот же момент в другой зоне —
+// честная запись, свежая дата известную заявку не омолаживает.
+function knownSubmittedAtProblem(label, value, claimedSubmittedAt) {
+  const known = KNOWN_PAST_SUBMISSION_IDS.get(
+    String(value || '')
+      .trim()
+      .toLowerCase(),
+  );
+  if (!known?.submittedAt) return null;
+  const claimed = strictIsoEpoch(claimedSubmittedAt);
+  if (claimed != null && claimed === strictIsoEpoch(known.submittedAt)) return null;
+  return (
+    `дата подачи известной заявки Microsoft ${label} версии ${known.version} ` +
+    'не совпадает с известной датой подачи поименно: заявлена ' +
+    `«${String(claimedSubmittedAt || '').trim() || 'нет'}», известная подача ` +
+    `${known.submittedAt} — свежая дата известную заявку не омолаживает ` +
+    'и границу давности 30 суток не обходит (П24AB234)'
+  );
+}
 function submissionIdProblem(label, value, gateVersion, sha256) {
   // П23KH234 известная заявка привязана к хэшу
   const id = String(value || '').trim();
@@ -247,7 +317,10 @@ function submissionIdProblem(label, value, gateVersion, sha256) {
       ': ID прошлой версии гейт не зеленит, дубль не подавать'
     );
   }
-  if (knownPast && sha256 && String(sha256).trim().toLowerCase() !== knownPast.sha256) {
+  // П23KP234: хэш сверяется только когда он записан в списке
+  // поименно; у Portable 2.3.2 хэша в дереве нет, и отсутствие
+  // записи не должно ложно краснить её собственную версию.
+  if (knownPast?.sha256 && sha256 && String(sha256).trim().toLowerCase() !== knownPast.sha256) {
     return `известная заявка ${label} версии ${knownPast.version} подавалась по другому SHA-256 — пересборка старыми заявками гейт не зеленит (П23KH234)`;
   }
   if (knownPast && knownPast.kind !== label) {
@@ -307,10 +380,14 @@ function submissionIdProblem(label, value, gateVersion, sha256) {
   return null;
 }
 
-// Пара-счётчик (16:49 CET): два независимых ID портала не бывают
-// соседними значениями, не различаются одним-двумя символами и не
-// делят общий префикс первых четырёх групп (20 hex-символов). Такая пара — одно
-// значение, скопированное с правкой счётчика, а не две отправки.
+// Пара-счётчик (16:49 CET, хвост — П23KP234): два независимых ID
+// портала не бывают соседними значениями, не различаются одним-двумя
+// символами и не делят ни общий префикс первых четырёх групп, ни
+// общий хвост той же длины (20 hex-символов). Такая пара — одно
+// значение, скопированное с правкой счётчика или начала, а не две
+// отправки. Один counterPairProblem на все пути через
+// submissionVerdict: submission, сборка evidence, channel,
+// channel-list и publish.
 function counterPairProblem(setupId, portableId) {
   const a = String(setupId || '')
     .trim()
@@ -333,8 +410,26 @@ function counterPairProblem(setupId, portableId) {
   }
   let suffix = 0;
   for (let i = hexA.length - 1; i >= 0 && hexA[i] === hexB[i]; i--) suffix++;
-  // П23KP234 общий хвост той же длины — та же пара-счётчик.
+  // П23KP234 (QC 06:04 CET 24 Dec 2026): общий хвост той же
+  // длины, что общий префикс (20 hex-символов), — та же скопированная
+  // пара, только правка в начале; причина называется поименно.
   if (absDiff > 255n && differing > 2 && prefix < 20 && suffix < 20) return null;
+  if (suffix >= 20) {
+    return (
+      'идентификаторы отправки Setup и Portable — пара-счётчик: общий хвост ' +
+      `последних ${suffix} шестнадцатеричных символов при разных префиксах — ` +
+      'одно значение, скопированное с правкой начала, а не две независимые ' +
+      'отправки поименно'
+    );
+  }
+  if (prefix >= 20) {
+    return (
+      'идентификаторы отправки Setup и Portable — пара-счётчик: общий префикс ' +
+      `первых ${prefix} шестнадцатеричных символов при разных хвостах — ` +
+      'одно значение, скопированное с правкой счётчика, а не две независимые ' +
+      'отправки поименно'
+    );
+  }
   return (
     'идентификаторы отправки Setup и Portable — пара-счётчик: последовательные ' +
     'или почти одинаковые значения (различаются только счётчиком), а не две ' +
@@ -369,10 +464,22 @@ function microsoftResultProblem(label, value) {
 // Portable — разные файлы с разными хэшами, репутация одного не
 // покрывает другой. ID без чистого результата Microsoft гейт не
 // зеленит (09:53 CET).
-function submissionVerdict(setupId, portableId, setupResult, portableResult, version, hashes) {
+function submissionVerdict(
+  setupId,
+  portableId,
+  setupResult,
+  portableResult,
+  version,
+  hashes,
+  submittedAts,
+) {
   const problems = [
     submissionIdProblem('Setup', setupId, version, hashes?.setup),
     submissionIdProblem('Portable', portableId, version, hashes?.portable),
+    // П24AB234: даты подачи известных заявок сверяются здесь же,
+    // чтобы ранний шаг submission и все пути evidence видели одно.
+    knownSubmittedAtProblem('Setup', setupId, submittedAts?.setup),
+    knownSubmittedAtProblem('Portable', portableId, submittedAts?.portable),
     microsoftResultProblem('Setup', setupResult),
     microsoftResultProblem('Portable', portableResult),
   ].filter(Boolean);
@@ -604,6 +711,10 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
       evidence.files?.portable?.microsoft?.result,
       version,
       hashes,
+      {
+        setup: evidence.files?.setup?.microsoft?.submittedAt,
+        portable: evidence.files?.portable?.microsoft?.submittedAt,
+      },
     ).problems,
   );
   for (const name of ['setup', 'portable']) {
@@ -732,6 +843,7 @@ function buildEvidence(input, nowEpoch) {
       input?.portableResult,
       input?.version,
       input?.hashes,
+      { setup: input?.setupSubmittedAt, portable: input?.portableSubmittedAt },
     ).problems,
   );
   problems.push(
@@ -824,6 +936,13 @@ function parseHashList(text, version) {
       problems.push(`список хэшей: нет строки файла ${file} поименно`);
     }
   }
+  // П24AC234: одинаковый SHA-256 у любых двух файлов списка красный
+  // уже здесь, а не только в channel и сборке evidence: CLI hashes
+  // и channel-list не печатают и не принимают дубль как честные
+  // хэши трёх разных файлов. Регистр записи не значим (normHash).
+  for (const problem of distinctHashProblems(hashes)) {
+    problems.push(`список хэшей: ${problem}`);
+  }
   return { ok: problems.length === 0, problems, hashes };
 }
 
@@ -902,7 +1021,10 @@ if (require.main === module) {
   } else if (cmd === 'submission') {
     code = printVerdict(
       'Microsoft submission',
-      submissionVerdict(args[0], args[1], args[2], args[3], args[4]),
+      submissionVerdict(args[0], args[1], args[2], args[3], args[4], null, {
+        setup: args[5],
+        portable: args[6],
+      }),
     );
   } else if (cmd === 'defender') {
     code = printVerdict('Defender', defenderVerdict(args[0], args.slice(1).join(' ')));

@@ -383,16 +383,29 @@ function crashUploadDecision(opts) {
 // Метаданные уходят на сервер: только короткий токен без путей, переводов
 // строк и bidi (версия вида '2.2.8\nC:\\Users\\name' не пройдёт).
 function crashMetaToken(v) {
-  const first = sanitizeLogText(v == null ? '' : v, 64).split(/[\s\\/]+/)[0] || '';
+  const first =
+    sanitizeLogText(v == null ? '' : v, 64)
+      .trim()
+      .split(/[\s\\/]+/)[0] || ''; // П23VF234 пробелы по краям не губят токен
   return first.replace(/[^A-Za-z0-9._+-]/g, '').slice(0, 32);
 }
 
 function crashReportMeta(opts) {
   const o = opts || {};
   const sizeRaw = safeGetStab(o, 'size');
+  // П23VF234: версия краш-отчёта — строгая форма OTA-сравнения с
+  // нормализацией v; ведущие нули/мусор честно пустая, не токен на сервер.
+  const versionToken = crashMetaToken(safeGetStab(o, 'version')).replace(/^v/, '');
+  const version =
+    versionToken.length <= 32 &&
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.test(
+      versionToken,
+    )
+      ? versionToken
+      : '';
   return {
     kind: 'crash-dump',
-    version: crashMetaToken(safeGetStab(o, 'version')),
+    version,
     platform: crashMetaToken(safeGetStab(o, 'platform')),
     arch: crashMetaToken(safeGetStab(o, 'arch')),
     // ПСЕКР230: reason без путей (C:\Users\<имя>) и секретов.

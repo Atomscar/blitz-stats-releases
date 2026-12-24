@@ -179,7 +179,8 @@ function validateAccelerator(acc, platform) {
       ok: false,
       accelerator: acc.slice(0, 128),
       reason: 'invalid',
-      message: 'Комбинация слишком длинная — нужна клавиша с Ctrl, например Ctrl+Shift+B',
+      message:
+        'Комбинация слишком длинная — нужна клавиша с Ctrl: из букв с Ctrl+Shift разрешены только Ctrl+Shift+B, Ctrl+Shift+V и Ctrl+Shift+Q (переставляются между действиями), также F13–F24 и медиа-клавиши без Ctrl',
     };
   const n = normalizeAccelerator(acc);
   if (!n) {
@@ -187,7 +188,8 @@ function validateAccelerator(acc, platform) {
       ok: false,
       accelerator: '',
       reason: 'invalid',
-      message: 'Комбинация пустая — нажмите клавиши, например Ctrl+Shift+B',
+      message:
+        'Комбинация пустая — нажмите клавиши: из букв с Ctrl+Shift разрешены только Ctrl+Shift+B, Ctrl+Shift+V и Ctrl+Shift+Q (переставляются между действиями), также F13–F24 и медиа-клавиши без Ctrl',
     };
   }
   const parts = n.split('+');
@@ -202,7 +204,7 @@ function validateAccelerator(acc, platform) {
       message:
         'Комбинация ' +
         formatAccelerator(n) +
-        ' не поддерживается — нужна клавиша с Ctrl, например Ctrl+Shift+B',
+        ' не поддерживается — нужна клавиша с Ctrl: из букв с Ctrl+Shift разрешены только Ctrl+Shift+B, Ctrl+Shift+V и Ctrl+Shift+Q (переставляются между действиями), также F13–F24 и медиа-клавиши без Ctrl',
     };
   }
   const plat = platformOf(platform);
@@ -217,7 +219,7 @@ function validateAccelerator(acc, platform) {
         formatAccelerator(n) +
         ': клавиша Command (Cmd) на ' +
         label +
-        ' не работает — используйте Ctrl, например Ctrl+Shift+B',
+        ' не работает — используйте Ctrl: из букв с Ctrl+Shift разрешены только Ctrl+Shift+B, Ctrl+Shift+V и Ctrl+Shift+Q (переставляются между действиями), также F13–F24 и медиа-клавиши без Ctrl',
     };
   }
   // ПZ7-230: глобальная клавиша не крадёт системные/редакторские сочетания:
@@ -357,7 +359,7 @@ function validateAccelerator(acc, platform) {
       message:
         'Комбинация ' +
         formatAccelerator(n) +
-        ' совпадает с рядом ввода AltGr (Ctrl+Alt) — на европейских раскладках так вводятся символы, глобальная клавиша сломала бы ввод везде. Выберите Ctrl+Shift+клавишу, например Ctrl+Shift+V',
+        ' совпадает с рядом ввода AltGr (Ctrl+Alt) — на европейских раскладках так вводятся символы, глобальная клавиша сломала бы ввод везде. Выберите: из букв с Ctrl+Shift разрешены только Ctrl+Shift+B, Ctrl+Shift+V и Ctrl+Shift+Q (переставляются между действиями), также F13–F24 и медиа-клавиши без Ctrl',
     };
   }
   // AU03: системные сочетания не перестают быть системными от лишнего

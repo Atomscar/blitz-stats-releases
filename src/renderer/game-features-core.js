@@ -3,6 +3,34 @@
   if (typeof module === 'object' && module.exports) module.exports = factory(root);
   else root.GameFeaturesCore = factory(root);
 })(typeof self !== 'undefined' ? self : this, (root) => {
+  // Пакет L дедуп: тай-брейк tankId один на модуль (канон strict-num230
+  // compareTankId; UMD-ядро в renderer require не делает).
+  var compareTankIdGF = (x, y) => {
+    const s = (v) => {
+      const t =
+        typeof v === 'bigint'
+          ? v.toString()
+          : typeof v === 'number' && Number.isInteger(v)
+            ? BigInt(v).toString()
+            : typeof v === 'string'
+              ? v.trim()
+              : '';
+      return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
+    };
+    const sx = s(x),
+      sy = s(y);
+    return sx === sy
+      ? 0
+      : !sx
+        ? 1
+        : !sy
+          ? -1
+          : sx.length !== sy.length
+            ? sx.length - sy.length
+            : sx < sy
+              ? -1
+              : 1;
+  };
   var isArr = Array.isArray;
   var isInt = Number.isInteger;
   var isSafeInt = Number.isSafeInteger;
@@ -385,32 +413,7 @@
         pctScore(y) - pctScore(x) ||
         y._zExactVZ - x._zExactVZ ||
         y.battles - x.battles ||
-        ((x, y) => {
-          const s = (v) => {
-            const t =
-              typeof v === 'bigint'
-                ? v.toString()
-                : typeof v === 'number' && Number.isInteger(v)
-                  ? BigInt(v).toString()
-                  : typeof v === 'string'
-                    ? v.trim()
-                    : '';
-            return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-          };
-          const sx = s(x),
-            sy = s(y);
-          return sx === sy
-            ? 0
-            : !sx
-              ? 1
-              : !sy
-                ? -1
-                : sx.length !== sy.length
-                  ? sx.length - sy.length
-                  : sx < sy
-                    ? -1
-                    : 1;
-        })(x.tankId, y.tankId),
+        compareTankIdGF(x.tankId, y.tankId),
     );
     rows.forEach((r) => {
       delete r._zExactVZ;
@@ -635,34 +638,7 @@
       // ПDH0206D16-TO05: ничья дельты — бои периода, затем tankId (не день снимка).
       rows.sort(
         (a, b) =>
-          deltaOr(b) - deltaOr(a) ||
-          b.battles - a.battles ||
-          ((x, y) => {
-            const s = (v) => {
-              const t =
-                typeof v === 'bigint'
-                  ? v.toString()
-                  : typeof v === 'number' && Number.isInteger(v)
-                    ? BigInt(v).toString()
-                    : typeof v === 'string'
-                      ? v.trim()
-                      : '';
-              return /^\+?\d+$/.test(t) ? t.replace(/^\+/, '').replace(/^0+(?=\d)/, '') : '';
-            };
-            const sx = s(x),
-              sy = s(y);
-            return sx === sy
-              ? 0
-              : !sx
-                ? 1
-                : !sy
-                  ? -1
-                  : sx.length !== sy.length
-                    ? sx.length - sy.length
-                    : sx < sy
-                      ? -1
-                      : 1;
-          })(a.tankId, b.tankId),
+          deltaOr(b) - deltaOr(a) || b.battles - a.battles || compareTankIdGF(a.tankId, b.tankId),
       );
       rows.forEach((r) => {
         delete r._deltaExactVZ;

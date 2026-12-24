@@ -1,7 +1,13 @@
 // section-a13-wn8-core230.js — 2.3.0, headroom-распил section-a13-wn8.js (599): онбординг покупателя (п.153) и общий isObj вынесены дословно, без изменения поведения; родитель реэкспортирует прежний API (===, порядок ключей прежний), WN8/expected/захват/пара OCR-API остались в нём.
 const KeyLayout = require('./key-layout.js');
 const SectionA = require('./section-a.js'); // EY02-230: parseBattleResultText для детекта
-const { strictNum, strictCount, strictId, normalizeId } = require('./strict-num230.js');
+const {
+  strictNum,
+  strictCount,
+  strictId,
+  normalizeId,
+  TANK_TRANSLIT,
+} = require('./strict-num230.js'); // пакет L дедуп транслита
 
 function isObj(v) {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -427,14 +433,7 @@ function foldOcrHomoglyphs(v) {
   return String(v).replace(/[abcehkmnoptxy]/g, (ch) => OCR_HOMOGLYPHS[ch] || ch);
 }
 // П28KV28-KX13: транслитерация названия танка…
-// biome-ignore format: компактная таблица (лимит строк модуля)
-const TANK_TRANSLIT = {
-  а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z',
-  и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
-  с: 's', т: 't', у: 'u', ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh',
-  щ: 'shch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
-  і: 'i', ї: 'yi', є: 'ye', ґ: 'g',
-};
+// Пакет L дедуп: карта транслита — канон strict-num230 TANK_TRANSLIT.
 function translitTankName(v) {
   return String(v)
     .replace(/[а-яёіїєґ]/gi, (ch) => {

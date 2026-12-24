@@ -327,7 +327,7 @@ window.licenseHtml = function licenseHtml() {
           : rem.kind === 'expires_today'
             ? `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. <b>Истекает сегодня</b> (${rem.dateText}).`
             : rem.kind === 'expires_tomorrow'
-              ? `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. <b>Истекает завтра</b> (${rem.dateText}), осталось меньше суток (около ${rem.hoursLeft} ч.).`
+              ? `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. <b>Истекает завтра</b> (${rem.dateText}), осталось ${rem.hoursLeft > 0 ? 'меньше суток (около ' + rem.hoursLeft + ' ч.)' : 'меньше часа'}.`
               : rem.kind === 'unknown'
                 ? // CG08-230: битый срок — честное «неизвестно», не «null дн.».
                   `<b>Активировано ${S.license.activated ? '<span class="pro-badge">PRO</span>' : '<span class="free-badge">FREE</span>'}</b> — полный доступ на этом ПК. Срок ключа: <b>неизвестно</b> (запись срока повреждена) — проверьте ключ онлайн или напишите продавцу.`

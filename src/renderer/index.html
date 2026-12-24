@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-vOsjd+D5PC5rxVHJUwBvvpVmFJileg1JkYytVp5a5t0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-y+GHy+r5u2lEGx+Od1/LZRmHYUaiRKi+whyLHIcNjl0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -6541,7 +6541,7 @@ function bindProgressExe(){
   }, 'watchMsgExe');
   const bWr = $('btnWatchRefreshExe');
   if (bWr) bWr.onclick = guardedClick(bWr, async () => { try { const rWr = await window.blitz.fetchWatchlistStats(); if (rWr && rWr.ok === false) updateMsg = 'Вотчлист не обновлён: ' + (rWr.message || 'ошибка'); } catch (e) { noteSwallowedError(e); updateMsg = 'Вотчлист не обновлён: ' + ((e && e.message) || 'ошибка'); } load(); }); // ПDH0446D16-VF03 причина отказа называется
-  document.querySelectorAll('[data-del-watch]').forEach((b) => { b.onclick = async () => { if (guardedClickBusy.has('watchlist-save') || isAriaDisabled(b)) return; guardedClickBusy.add('watchlist-save'); const group=[...document.querySelectorAll('[data-del-watch]')]; group.forEach(y=>setAriaDisabled(y, true)); try { const cur = (S.watchlist || []).filter((x) => !(String(x.account_id) === String(b.dataset.delWatch) && String(x.region || '') === String(b.dataset.delWatchRegion || ''))); const saved = await window.blitz.saveWatchlist(cur, S.account ? S.account.account_id : null, S.account ? S.account.region : null); if (saved && saved.ok === false) updateMsg = 'Не удалён: ' + (saved.message || 'ошибка'); } catch (e) { noteSwallowedError(e); updateMsg = 'Не удалось удалить из вотчлиста: ' + (e.message || 'ошибка связи с приложением'); } finally { guardedClickBusy.delete('watchlist-save'); group.forEach(y=>{ if(y.isConnected) setAriaDisabled(y, false); }); } load(); }; }); // удаление вотчлиста одной очередью со снимком
+  document.querySelectorAll('[data-del-watch]').forEach((b) => { b.onclick = async () => { if (guardedClickBusy.has('watchlist-save') || isAriaDisabled(b)) return; const wlEntryY = (S.watchlist || []).find((x) => String(x.account_id) === String(b.dataset.delWatch) && String(x.region || '') === String(b.dataset.delWatchRegion || '')); if (!await askDestructive('delete-watchlist-entry', wlEntryY && wlEntryY.nickname)) return; if (guardedClickBusy.has('watchlist-save') || isAriaDisabled(b)) return; /* ПY0624 */ guardedClickBusy.add('watchlist-save'); const group=[...document.querySelectorAll('[data-del-watch]')]; group.forEach(y=>setAriaDisabled(y, true)); try { const cur = (S.watchlist || []).filter((x) => !(String(x.account_id) === String(b.dataset.delWatch) && String(x.region || '') === String(b.dataset.delWatchRegion || ''))); const saved = await window.blitz.saveWatchlist(cur, S.account ? S.account.account_id : null, S.account ? S.account.region : null); if (saved && saved.ok === false) updateMsg = 'Не удалён: ' + (saved.message || 'ошибка'); } catch (e) { noteSwallowedError(e); updateMsg = 'Не удалось удалить из вотчлиста: ' + (e.message || 'ошибка связи с приложением'); } finally { guardedClickBusy.delete('watchlist-save'); group.forEach(y=>{ if(y.isConnected) setAriaDisabled(y, false); }); } load(); }; }); // удаление вотчлиста одной очередью со снимком
   const bMed = $('btnMedalsFullExe');
   if (bMed) bMed.onclick = guardedClick(bMed, async () => { bMed.textContent = 'Загружаю…'; try { await window.blitz.fetchMedalsFull(); } catch (e) { noteSwallowedError(e);} load(); }); // ПDH0114D16-SV01
   document.querySelectorAll('[data-medal-filter]').forEach((b) => { b.onclick = () => { medalFilterP6 = b.dataset.medalFilter; load(); }; });
@@ -7319,8 +7319,8 @@ function bindRecentChips(inputId, searchBtnId){
   // ПDH0859-WQ06: чип без ID сохраняет общий searchRegion и гасит поверхности.
   const saveChipRegion=(recentRegion)=>{ nextSearchSeq('main'); nextSearchSeq('cmp'); nextSearchSeq('duo'); nextSearchSeq('watch'); nextSearchSeq('clan'); nextSearchSeq('welcome-player'); nextSearchSeq('welcome-clan'); nextSearchSeq('clan-members-main'); nextSearchSeq('clan-members-welcome'); nextSearchSeq('preview'); mainSearchState=null; mainClanMembersState=null; welcomePlayerState=null; welcomeClanState=null; cmpSearchResults=null; duoSearchResults=null; lastClanMembersMain=null; lastClanMembersWelcome=null; clanPreviewWelcome=null; ['mainClanMembers','clanMembers'].forEach((idZAA)=>{ const elZAA=document.getElementById(idZAA); if(elZAA) elZAA.replaceChildren(); }); /* DH0929D16-ZAA01 блоки состава клана прежнего региона чистятся и по чипу */ if(S && S.settings) S.settings.searchRegion=recentRegion; saveSettingsCaught({searchRegion:recentRegion}); /* DH2126D16-ZIV01 отказ региона поиска виден и откатывает S */ };
   // DH0929-DQ06: отказ IPC виден, два клика не гонятся (seq + disabled).
-  document.querySelectorAll('[data-clear-recent]').forEach(b=>b.onclick=async()=>{ setAriaDisabled(b, true); try { await window.blitz.clearRecent(); } catch(e){ noteSwallowedError(e); updateMsg='Не удалось очистить недавние: '+(e.message||'ошибка связи с приложением'); } finally { setAriaDisabled(b, false); } load(); }); // DH2114-O8
-  document.querySelectorAll('[data-del-recent]').forEach(b=>b.onclick=async()=>{ setAriaDisabled(b, true); try { await window.blitz.clearRecent({ nickname: b.dataset.delRecent, account_id: numOr0(b.dataset.delRecentId), region: b.dataset.delRecentRegion || '' }); } catch(e){ noteSwallowedError(e); updateMsg='Не удалось удалить недавнего: '+(e.message||'ошибка связи с приложением'); } finally { setAriaDisabled(b, false); } load(); }); // П23AT-DU06
+  document.querySelectorAll('[data-clear-recent]').forEach(b=>b.onclick=async()=>{ if (isAriaDisabled(b)) return; if (!await askDestructive('clear-recent-nicks')) return; setAriaDisabled(b, true); /* ПY0624 */ try { await window.blitz.clearRecent(); } catch(e){ noteSwallowedError(e); updateMsg='Не удалось очистить недавние: '+(e.message||'ошибка связи с приложением'); } finally { setAriaDisabled(b, false); } load(); }); // DH2114-O8
+  document.querySelectorAll('[data-del-recent]').forEach(b=>b.onclick=async()=>{ if (isAriaDisabled(b)) return; if (!await askDestructive('delete-recent-nick', b.dataset.delRecent)) return; setAriaDisabled(b, true); /* ПY0624 */ try { await window.blitz.clearRecent({ nickname: b.dataset.delRecent, account_id: numOr0(b.dataset.delRecentId), region: b.dataset.delRecentRegion || '' }); } catch(e){ noteSwallowedError(e); updateMsg='Не удалось удалить недавнего: '+(e.message||'ошибка связи с приложением'); } finally { setAriaDisabled(b, false); } load(); }); // П23AT-DU06
   document.querySelectorAll('[data-recent]').forEach(b=>b.onclick=async()=>{
     // ПР п.1: есть ID — выбираем аккаунт по ID, без повторного
     // startswith-поиска, где похожий ник может подмениться.
@@ -7505,6 +7505,7 @@ function bindSettingsModal(){
         const k = document.getElementById('inAiKey').value;
         const en = document.getElementById('inAiEnabled').checked;
         const curKey = k==='••••••••' ? undefined : k; // П29QM29-QM07 пустое поле удаляет ключ, маска — без изменений
+        if (!k.trim() && S.aiSettings && S.aiSettings.hasKey && !await askDestructive('delete-ai-key')) break; /* ПY0624 */
         const rAi = await saveSettingsChecked({aiProvider:p, aiEnabled:en, ...(curKey!==undefined?{aiKey:curKey}:{})});
         // П23BH-FE08: updateMsg переживает load(); отказ по длине (4096) назван.
         updateMsg = (rAi && rAi.rejectedSettings && rAi.rejectedSettings.includes('aiKey'))
@@ -7518,6 +7519,7 @@ function bindSettingsModal(){
       case 'btnSaveGemini': {
         const k = document.getElementById('inGeminiKey').value;
         if (k === '••••••••') { updateMsg = 'Ключ Gemini уже задан и не изменён. Чтобы удалить — очистите поле и сохраните.'; load(); break; } // П29QM29-QM06 маска не удаляет
+        if (!k.trim() && S.aiSettings && S.aiSettings.hasGeminiKey && !await askDestructive('delete-gemini-key')) break; /* ПY0624 */
         const curKey = k;
         const rGem = await saveSettingsChecked({geminiKey:curKey});
         updateMsg = (rGem && rGem.rejectedSettings && rGem.rejectedSettings.includes('geminiKey'))
@@ -7529,6 +7531,7 @@ function bindSettingsModal(){
       case 'btnSaveAnalytics': {
         const k = document.getElementById('inAnalyticsKey').value;
         if (k === '••••••••') { updateMsg = 'Ключ аналитики уже задан и не изменён. Чтобы удалить — кнопка «Удалить ключ аналитики».'; load(); break; }
+        if (!k.trim() && S.settings && S.settings.hasAnalyticsKey && !await askDestructive('delete-analytics-key')) break; /* ПY0624 */
         const rAn = await saveSettingsChecked({analyticsKey:k});
         updateMsg = (rAn && rAn.rejectedSettings && rAn.rejectedSettings.includes('analyticsKey'))
           ? 'Ключ аналитики НЕ сохранён: слишком длинный (лимит 256 символов).'
@@ -7537,6 +7540,8 @@ function bindSettingsModal(){
         break;
       }
       case 'btnDeleteAnalytics': {
+        if (!(S.settings && S.settings.hasAnalyticsKey)) { updateMsg = 'Ключ аналитики не задан — удалять нечего.'; load(); break; } /* ПY0624 */
+        if (!await askDestructive('delete-analytics-key')) break; /* ПY0624 */
         await saveSettingsChecked({analyticsKey:''});
         updateMsg = 'Ключ аналитики удалён — аналитика молчит.';
         load();

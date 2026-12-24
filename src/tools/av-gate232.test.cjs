@@ -1323,8 +1323,11 @@ test('П23MS234 известные ID заявок 2.3.3 не зеленеют �
     swapped.problems.some((p) => p.includes('переставлены')),
     'перестановка названа',
   );
-  const own = submissionVerdict(oldSetup, oldPortable, 'clean', 'clean', '2.3.3');
-  assert.equal(own.ok, true, 'свои ID за свою версию не ломаются');
+  const own = submissionVerdict(oldSetup, oldPortable, 'clean', 'clean', '2.3.3', null, {
+    setup: '2026-12-22T21:06:29+01:00',
+    portable: '2026-12-22T21:09:56+01:00',
+  });
+  assert.equal(own.ok, true, 'свои ID за свою версию с известными датами подачи не ломаются');
 });
 
 test('П23MS234 проводка workflow: ранний шаг передаёт версию гейту (QC 17:04)', (t) => {
@@ -1469,5 +1472,688 @@ test('П23SA234: дата подачи новой заявки поименно,
     'MS_PORTABLE_SUBMITTED_AT: ${{ inputs.microsoft_submitted_at_portable }}',
   ]) {
     assert.ok(wf.includes(needle), 'workflow без проводки даты подачи: ' + needle);
+  }
+});
+
+// П23KP234 (QC 06:04 CET 24 Dec 2026): настоящий ID Portable 2.3.2
+// не был в списке известных заявок и зеленил гейт за Setup 2.3.4, а
+// пара с общим хвостом из 20 hex-символов тоже была зелёной. Обе
+// мутации красные поименно на всех путях доказательства Microsoft
+// исполнением настоящего кода: submission, сборка evidence (в
+// памяти и из каталога), channel, channel-list CLI и publish.
+// Честное доказательство с двумя разными новыми ID остаётся зелёным.
+test('П23KP234: ID Portable 2.3.2 и общий хвост пары красные на всех путях', () => {
+  const { buildEvidence, buildEvidenceFromDir } = require('./av-gate232.cjs');
+  const { spawnSync } = require('node:child_process');
+  const now = Math.floor(Date.now() / 1000);
+  // Общий хвост ровно 20 hex-символов с MS_SETUP_ID, префикс другой;
+  // хвост из 19 символов — граница, честная пара зелёная.
+  const suffixTwin = '7b2e9d41-5c6a-4e6f-8a7b-9c0d1e2f3a4b';
+  const suffix19 = '7b2e9d41-5c6a-4f6f-8a7b-9c0d1e2f3a4b';
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input234 = {
+    version: '2.3.4',
+    hashes: HASHES,
+    vtPayloads: {
+      setup: payload(HASHES.setup),
+      portable: payload(HASHES.portable),
+      repair: payload(HASHES.repair),
+    },
+    defender: boundDefender({ version: '2.3.4' }),
+    setupId: MS_SETUP_ID,
+    portableId: MS_PORTABLE_ID,
+    setupResult: 'clean',
+    portableResult: 'clean',
+    setupDeterminedAt: new Date().toISOString(),
+    portableDeterminedAt: new Date().toISOString(),
+    setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+    portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+  };
+  const evidence234 = () => {
+    const ev = evidence();
+    ev.version = '2.3.4';
+    ev.defender.version = '2.3.4';
+    return ev;
+  };
+  // Честное доказательство 2.3.4 зелёное на сборке и канале.
+  assert.equal(buildEvidence(input234, now).ok, true, 'честная сборка 2.3.4 зелёная');
+  assert.equal(channelVerdict(evidence234(), '2.3.4', HASHES, now).ok, true);
+  assert.equal(submissionVerdict(MS_SETUP_ID, suffix19, 'clean', 'clean', '2.3.4').ok, true);
+  // Собственная версия известного ID не ломается: Portable 2.3.2 с
+  // хэшами зелёный (хэша этой заявки в дереве нет), как Setup — красный.
+  assert.equal(
+    submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean', '2.3.2', HASHES).ok,
+    true,
+    'известный ID за свою версию и вид с хэшами зелёный',
+  );
+  assert.match(
+    submissionVerdict(MS_REAL_ID, MS_PORTABLE_ID, 'clean', 'clean', '2.3.2').problems.join(' '),
+    /известная заявка Portable версии 2\.3\.2.*переставлены/,
+  );
+  // Мутации поименно: старый настоящий ID в обеих позициях и в
+  // верхнем регистре, пара с общим хвостом.
+  const mutations = [
+    {
+      name: 'ID Portable 2.3.2 за Setup 2.3.4',
+      setupId: MS_REAL_ID,
+      portableId: MS_PORTABLE_ID,
+      named: /известная заявка Portable версии 2\.3\.2.*за версию 2\.3\.4/,
+    },
+    {
+      name: 'ID Portable 2.3.2 за Portable 2.3.4',
+      setupId: MS_SETUP_ID,
+      portableId: MS_REAL_ID.toUpperCase(),
+      named: /известная заявка Portable версии 2\.3\.2.*за версию 2\.3\.4/,
+    },
+    {
+      name: 'пара с общим хвостом 20',
+      setupId: MS_SETUP_ID,
+      portableId: suffixTwin,
+      named: /пара-счётчик: общий хвост последних 20 шестнадцатеричных символов/,
+    },
+  ];
+  for (const m of mutations) {
+    const sub = submissionVerdict(m.setupId, m.portableId, 'clean', 'clean', '2.3.4', HASHES);
+    assert.equal(sub.ok, false, m.name + ': submission зелёный');
+    assert.match(sub.problems.join(' '), m.named, m.name + ': submission без имени причины');
+    const built = buildEvidence({ ...input234, setupId: m.setupId, portableId: m.portableId }, now);
+    assert.equal(built.ok, false, m.name + ': сборка evidence зелёная');
+    assert.equal(built.evidence, null, m.name + ': evidence написано при красной сборке');
+    assert.match(built.problems.join(' '), m.named, m.name + ': сборка без имени причины');
+    const ev = evidence234();
+    ev.files.setup.microsoft.submissionId = m.setupId;
+    ev.files.portable.microsoft.submissionId = m.portableId;
+    const chan = channelVerdict(ev, '2.3.4', HASHES, now);
+    assert.equal(chan.ok, false, m.name + ': channel зелёный');
+    assert.match(chan.problems.join(' '), m.named, m.name + ': channel без имени причины');
+  }
+  // Сборка из каталога артефактов и ручная публикация теми же мутациями.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-gate-kp234-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'av-gate'));
+    fs.writeFileSync(
+      path.join(dir, 'av-gate', 'sha256.txt'),
+      [
+        HASHES.setup + '  av-gate/BlitzStats-Setup-2.3.4.exe',
+        HASHES.portable + '  av-gate/BlitzStats-Portable-2.3.4.exe',
+        HASHES.repair + '  av-gate/BlitzStats-Repair-2.3.4.zip',
+      ].join('\n') + '\n',
+    );
+    for (const name of ['setup', 'portable', 'repair']) {
+      fs.writeFileSync(
+        path.join(dir, 'vt-' + HASHES[name] + '.json'),
+        JSON.stringify(payload(HASHES[name])),
+      );
+    }
+    fs.writeFileSync(
+      path.join(dir, 'defender.json'),
+      JSON.stringify(boundDefender({ version: '2.3.4' })),
+    );
+    const fromDirHonest = buildEvidenceFromDir(
+      dir,
+      '2.3.4',
+      MS_SETUP_ID,
+      MS_PORTABLE_ID,
+      'clean',
+      'clean',
+      now,
+    );
+    assert.equal(fromDirHonest.ok, true, fromDirHonest.problems.join('; '));
+    for (const m of mutations) {
+      const fromDir = buildEvidenceFromDir(
+        dir,
+        '2.3.4',
+        m.setupId,
+        m.portableId,
+        'clean',
+        'clean',
+        now,
+      );
+      assert.equal(fromDir.ok, false, m.name + ': сборка из каталога зелёная');
+      assert.match(fromDir.problems.join(' '), m.named, m.name + ': каталог без имени причины');
+    }
+    // publish: хэши от самих файлов, мутации красные, честный зелёный.
+    const files = {};
+    const evPub = evidence234();
+    for (const name of ['setup', 'portable', 'repair']) {
+      files[name] = path.join(dir, name + '.bin');
+      fs.writeFileSync(files[name], 'bytes-kp234-' + name);
+      evPub.files[name].sha256 = crypto
+        .createHash('sha256')
+        .update(fs.readFileSync(files[name]))
+        .digest('hex');
+      evPub.files[name].virustotal.sha256 = evPub.files[name].sha256;
+      if (evPub.files[name].microsoft)
+        evPub.files[name].microsoft.sha256 = evPub.files[name].sha256;
+      evPub.defender.files[name].sha256 = evPub.files[name].sha256;
+    }
+    assert.equal(publishVerdict(evPub, '2.3.4', files).ok, true, 'честный publish зелёный');
+    for (const m of mutations) {
+      const ev = JSON.parse(JSON.stringify(evPub));
+      ev.files.setup.microsoft.submissionId = m.setupId;
+      ev.files.portable.microsoft.submissionId = m.portableId;
+      const pub = publishVerdict(ev, '2.3.4', files);
+      assert.equal(pub.ok, false, m.name + ': publish зелёный');
+      assert.match(pub.problems.join(' '), m.named, m.name + ': publish без имени причины');
+    }
+    // CLI channel-list и submission исполнением настоящего инструмента.
+    const evCli = evidence234();
+    evCli.files.setup.microsoft.submissionId = MS_REAL_ID;
+    fs.writeFileSync(path.join(dir, 'evidence.json'), JSON.stringify(evCli));
+    const cliChannel = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, 'av-gate232.cjs'),
+        'channel-list',
+        path.join(dir, 'evidence.json'),
+        '2.3.4',
+        path.join(dir, 'av-gate', 'sha256.txt'),
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(cliChannel.status, 1, 'channel-list CLI зелёный на старом ID');
+    assert.match(cliChannel.stderr, /известная заявка Portable версии 2\.3\.2/);
+    const cliSuffix = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, 'av-gate232.cjs'),
+        'submission',
+        MS_SETUP_ID,
+        suffixTwin,
+        'clean',
+        'clean',
+        '2.3.4',
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(cliSuffix.status, 1, 'submission CLI зелёный на общем хвосте');
+    assert.match(cliSuffix.stderr, /общий хвост последних 20/);
+    const cliHonest = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, 'av-gate232.cjs'),
+        'submission',
+        MS_SETUP_ID,
+        MS_PORTABLE_ID,
+        'clean',
+        'clean',
+        '2.3.4',
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(cliHonest.status, 0, 'честный submission CLI красный: ' + cliHonest.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// П24AB234 (QC 06:49 CET 24 Dec 2026): заявленная дата подачи
+// известной заявки Microsoft не сверялась со списком — известные
+// заявки 2.3.3 со свежей заявленной датой зеленили гейт за свою
+// версию, а через 40 суток свежая дата обходила границу давности
+// 30 суток. Теперь дата подачи известной заявки обязана совпадать
+// с известной поименно на всех путях исполнением настоящего кода:
+// submission, сборка evidence (в памяти и из каталога), channel,
+// channel-list CLI и publish. Честные известные даты зелёные, тот
+// же момент в другой зоне — тот же момент.
+test('П24AB234: дата подачи известной заявки сверяется поименно на всех путях', () => {
+  const { buildEvidence, buildEvidenceFromDir } = require('./av-gate232.cjs');
+  const { spawnSync } = require('node:child_process');
+  const setupId = '1d414b18-2a8b-45e1-ae12-61561cf0ba38';
+  const portableId = 'bc769b43-faec-4a40-b929-867444c0a7de';
+  const knownHashes = {
+    setup: '1d3a6997a9639170126254052b66eaf599b1e634b69da5804903fd8b6bb0c1d4',
+    portable: '52dbe06cfa57f96ad4fcf6d0d7d3b95c93b3874a1e25137d9a32651a0ab56ed3',
+    repair: 'db524d17d270883bbb7d5bf6a718ce55018ccafd290f9316d9768c02458025f9',
+  };
+  const knownDates = {
+    setup: '2026-12-22T21:06:29+01:00',
+    portable: '2026-12-22T21:09:56+01:00',
+  };
+  const fresh = '2026-12-24T06:49:00+01:00';
+  const now = Math.floor(Date.parse('2026-12-24T12:00:00+01:00') / 1000);
+  const namedSetup = /дата подачи известной заявки Microsoft Setup версии 2\.3\.3/;
+  const namedPortable = /дата подачи известной заявки Microsoft Portable версии 2\.3\.3/;
+  const evidence233 = (dates) => ({
+    version: '2.3.3',
+    builtAt: new Date(now * 1000).toISOString(),
+    files: {
+      setup: {
+        sha256: knownHashes.setup,
+        microsoft: {
+          submissionId: setupId,
+          result: 'clean',
+          sha256: knownHashes.setup,
+          determinedAt: new Date(now * 1000).toISOString(),
+          submittedAt: dates.setup,
+        },
+        virustotal: vtEvidence(knownHashes.setup, now - 3600),
+      },
+      portable: {
+        sha256: knownHashes.portable,
+        microsoft: {
+          submissionId: portableId,
+          result: 'clean',
+          sha256: knownHashes.portable,
+          determinedAt: new Date(now * 1000).toISOString(),
+          submittedAt: dates.portable,
+        },
+        virustotal: vtEvidence(knownHashes.portable, now - 3600),
+      },
+      repair: {
+        sha256: knownHashes.repair,
+        virustotal: vtEvidence(knownHashes.repair, now - 3600),
+      },
+    },
+    defender: {
+      verdict: 'clean',
+      version: '2.3.3',
+      scannedAt: new Date(now * 1000).toISOString(),
+      files: {
+        setup: { sha256: knownHashes.setup },
+        portable: { sha256: knownHashes.portable },
+        repair: { sha256: knownHashes.repair },
+      },
+    },
+  });
+  // Честные известные даты зелёные; тот же момент в UTC — тот же.
+  assert.equal(channelVerdict(evidence233(knownDates), '2.3.3', knownHashes, now).ok, true);
+  assert.equal(
+    channelVerdict(
+      evidence233({ setup: '2026-12-22T20:06:29Z', portable: '2026-12-22T20:09:56Z' }),
+      '2.3.3',
+      knownHashes,
+      now,
+    ).ok,
+    true,
+    'тот же момент подачи в другой зоне честный',
+  );
+  assert.equal(
+    submissionVerdict(setupId, portableId, 'clean', 'clean', '2.3.3', knownHashes, knownDates).ok,
+    true,
+  );
+  // Мутации поименно: свежая дата у обеих, только у Setup, только у
+  // Portable (дата Setup у Portable), даты отсутствуют, верхний
+  // регистр ID со свежей датой.
+  const mutations = [
+    { name: 'свежая дата у обеих', dates: { setup: fresh, portable: fresh }, named: namedSetup },
+    {
+      name: 'свежая дата только у Setup',
+      dates: { setup: fresh, portable: knownDates.portable },
+      named: namedSetup,
+    },
+    {
+      name: 'дата Setup заявлена у Portable',
+      dates: { setup: knownDates.setup, portable: knownDates.setup },
+      named: namedPortable,
+    },
+    { name: 'даты подачи отсутствуют', dates: {}, named: namedSetup },
+  ];
+  for (const m of mutations) {
+    const sub = submissionVerdict(
+      setupId,
+      portableId,
+      'clean',
+      'clean',
+      '2.3.3',
+      knownHashes,
+      m.dates,
+    );
+    assert.equal(sub.ok, false, m.name + ': submission зелёный');
+    assert.match(sub.problems.join(' '), m.named, m.name + ': submission без имени причины');
+    const chan = channelVerdict(evidence233(m.dates), '2.3.3', knownHashes, now);
+    assert.equal(chan.ok, false, m.name + ': channel зелёный');
+    assert.match(chan.problems.join(' '), m.named, m.name + ': channel без имени причины');
+  }
+  const noDates = submissionVerdict(setupId, portableId, 'clean', 'clean', '2.3.3', knownHashes);
+  assert.equal(noDates.ok, false, 'известные ID без дат подачи зелёные');
+  assert.match(noDates.problems.join(' '), namedPortable);
+  const upper = channelVerdict(
+    evidence233({ setup: fresh, portable: fresh }),
+    '2.3.3',
+    knownHashes,
+    now,
+  );
+  assert.match(upper.problems.join(' '), namedSetup);
+  const evUpper = evidence233({ setup: fresh, portable: knownDates.portable });
+  evUpper.files.setup.microsoft.submissionId = setupId.toUpperCase();
+  assert.match(
+    channelVerdict(evUpper, '2.3.3', knownHashes, now).problems.join(' '),
+    namedSetup,
+    'верхний регистр известного ID со свежей датой зелёный',
+  );
+  // Через 40 суток свежая заявленная дата границу 30 суток не
+  // обходит, а честная известная дата красная по давности.
+  const future = now + 40 * 24 * 3600;
+  const evFuture = evidence233({ setup: fresh, portable: fresh });
+  evFuture.builtAt = new Date(future * 1000).toISOString();
+  evFuture.defender.scannedAt = evFuture.builtAt;
+  for (const name of ['setup', 'portable', 'repair']) {
+    evFuture.files[name].virustotal.lastAnalysisDate = future - 3600;
+  }
+  for (const name of ['setup', 'portable']) {
+    evFuture.files[name].microsoft.submittedAt = new Date((future - 7200) * 1000).toISOString();
+    evFuture.files[name].microsoft.determinedAt = evFuture.builtAt;
+  }
+  const futureVerdict = channelVerdict(evFuture, '2.3.3', knownHashes, future);
+  assert.equal(futureVerdict.ok, false, 'свежая дата известной заявки через 40 суток зелёная');
+  assert.match(futureVerdict.problems.join(' '), namedSetup);
+  // Сборка evidence в памяти: честная зелёная, свежая дата красная.
+  const payload = (hash) => {
+    const p = vt({}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input233 = {
+    version: '2.3.3',
+    hashes: knownHashes,
+    vtPayloads: {
+      setup: payload(knownHashes.setup),
+      portable: payload(knownHashes.portable),
+      repair: payload(knownHashes.repair),
+    },
+    defender: evidence233(knownDates).defender,
+    setupId,
+    portableId,
+    setupResult: 'clean',
+    portableResult: 'clean',
+    setupDeterminedAt: new Date(now * 1000).toISOString(),
+    portableDeterminedAt: new Date(now * 1000).toISOString(),
+    setupSubmittedAt: knownDates.setup,
+    portableSubmittedAt: knownDates.portable,
+  };
+  assert.equal(buildEvidence(input233, now).ok, true, 'честная сборка 2.3.3 красная');
+  const builtFresh = buildEvidence({ ...input233, setupSubmittedAt: fresh }, now);
+  assert.equal(builtFresh.ok, false, 'сборка со свежей датой известной заявки зелёная');
+  assert.equal(builtFresh.evidence, null);
+  assert.match(builtFresh.problems.join(' '), namedSetup);
+  // Сборка из каталога, publish и CLI теми же мутациями.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-gate-ab234-'));
+  const savedEnv = { ...process.env };
+  try {
+    fs.mkdirSync(path.join(dir, 'av-gate'));
+    fs.writeFileSync(
+      path.join(dir, 'av-gate', 'sha256.txt'),
+      [
+        knownHashes.setup + '  av-gate/BlitzStats-Setup-2.3.3.exe',
+        knownHashes.portable + '  av-gate/BlitzStats-Portable-2.3.3.exe',
+        knownHashes.repair + '  av-gate/BlitzStats-Repair-2.3.3.zip',
+      ].join('\n') + '\n',
+    );
+    for (const name of ['setup', 'portable', 'repair']) {
+      fs.writeFileSync(
+        path.join(dir, 'vt-' + knownHashes[name] + '.json'),
+        JSON.stringify(payload(knownHashes[name])),
+      );
+    }
+    fs.writeFileSync(
+      path.join(dir, 'defender.json'),
+      JSON.stringify(evidence233(knownDates).defender),
+    );
+    process.env.MS_SETUP_DETERMINED_AT = new Date(now * 1000).toISOString();
+    process.env.MS_PORTABLE_DETERMINED_AT = new Date(now * 1000).toISOString();
+    process.env.MS_SETUP_SUBMITTED_AT = fresh;
+    process.env.MS_PORTABLE_SUBMITTED_AT = knownDates.portable;
+    const fromDir = buildEvidenceFromDir(dir, '2.3.3', setupId, portableId, 'clean', 'clean', now);
+    assert.equal(fromDir.ok, false, 'сборка из каталога со свежей датой зелёная');
+    assert.match(fromDir.problems.join(' '), namedSetup);
+    process.env.MS_SETUP_SUBMITTED_AT = knownDates.setup;
+    const fromDirHonest = buildEvidenceFromDir(
+      dir,
+      '2.3.3',
+      setupId,
+      portableId,
+      'clean',
+      'clean',
+      now,
+    );
+    assert.equal(fromDirHonest.ok, true, fromDirHonest.problems.join('; '));
+    // publish: дата известной заявки называется поименно и там.
+    const files = {};
+    for (const name of ['setup', 'portable', 'repair']) {
+      files[name] = path.join(dir, name + '.bin');
+      fs.writeFileSync(files[name], 'bytes-ab234-' + name);
+    }
+    const pub = publishVerdict(evidence233({ setup: fresh, portable: fresh }), '2.3.3', files);
+    assert.equal(pub.ok, false, 'publish со свежей датой известной заявки зелёный');
+    assert.match(pub.problems.join(' '), namedSetup);
+    // CLI submission и channel-list исполнением настоящего инструмента.
+    const cliFresh = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, 'av-gate232.cjs'),
+        'submission',
+        setupId,
+        portableId,
+        'clean',
+        'clean',
+        '2.3.3',
+        fresh,
+        knownDates.portable,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(cliFresh.status, 1, 'submission CLI зелёный на свежей дате');
+    assert.match(cliFresh.stderr, namedSetup);
+    const cliHonest = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, 'av-gate232.cjs'),
+        'submission',
+        setupId,
+        portableId,
+        'clean',
+        'clean',
+        '2.3.3',
+        knownDates.setup,
+        knownDates.portable,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(cliHonest.status, 0, 'честный submission CLI красный: ' + cliHonest.stderr);
+    fs.writeFileSync(
+      path.join(dir, 'evidence.json'),
+      JSON.stringify(evidence233({ setup: fresh, portable: fresh })),
+    );
+    const cliChannel = spawnSync(
+      process.execPath,
+      [
+        path.join(__dirname, 'av-gate232.cjs'),
+        'channel-list',
+        path.join(dir, 'evidence.json'),
+        '2.3.3',
+        path.join(dir, 'av-gate', 'sha256.txt'),
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(cliChannel.status, 1, 'channel-list CLI зелёный на свежей дате');
+    assert.match(cliChannel.stderr, namedSetup);
+    // Проводка workflow: ранний шаг передаёт даты подачи поименно.
+    const wf = fs.readFileSync(
+      path.join(__dirname, '..', '..', '.github', 'workflows', 'av-release-gate.yml'),
+      'utf8',
+    );
+    assert.ok(
+      wf.includes('"$' + '{MS_SETUP_SUBMITTED_AT}" "$' + '{MS_PORTABLE_SUBMITTED_AT}"'),
+      'ранний шаг submission без дат подачи поименно',
+    );
+    assert.equal(
+      wf.split('MS_SETUP_SUBMITTED_AT: $' + '{{ inputs.microsoft_submitted_at_setup }}').length - 1,
+      2,
+      'дата подачи Setup не в двух шагах поименно',
+    );
+    assert.equal(
+      wf.split('MS_PORTABLE_SUBMITTED_AT: $' + '{{ inputs.microsoft_submitted_at_portable }}')
+        .length - 1,
+      2,
+      'дата подачи Portable не в двух шагах поименно',
+    );
+  } finally {
+    for (const key of [
+      'MS_SETUP_DETERMINED_AT',
+      'MS_PORTABLE_DETERMINED_AT',
+      'MS_SETUP_SUBMITTED_AT',
+      'MS_PORTABLE_SUBMITTED_AT',
+    ]) {
+      if (savedEnv[key] === undefined) delete process.env[key];
+      else process.env[key] = savedEnv[key];
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// П24AC234 (QC 06:54 CET 24 Dec 2026, кандидаты среза 06:49 CET):
+// лишняя и неизвестная категории VirusTotal с пятью детектами
+// игнорировались, список хэшей с одинаковым SHA-256 установщика и
+// переносной сборки был зелёным. Теперь категории — закрытый список
+// поименно, дубль хэша в списке красный уже в parseHashList.
+// Пробы исполнением настоящего кода на всех путях: vtVerdict,
+// сборка evidence, channel, publish, buildEvidenceFromDir и CLI
+// vt/hashes/channel-list; честные входы остаются зелёными.
+test('П24AC234: неизвестные категории VirusTotal и дубль хэша в списке красные поименно', () => {
+  const { buildEvidence, buildEvidenceFromDir, parseHashList } = require('./av-gate232.cjs');
+  const { spawnSync } = require('node:child_process');
+  const now = Math.floor(Date.now() / 1000);
+  // Лишняя, неизвестная и вариант регистра известной категории.
+  for (const [key, value] of [
+    ['malicious-extra', 5],
+    ['detected', 5],
+    ['Malicious', 5],
+    ['brand-new-category', 0],
+  ]) {
+    const v = vtVerdict(vt({ [key]: value }), NOW);
+    assert.equal(v.ok, false, `категория ${key} зелёная`);
+    assert.match(v.problems.join(' '), new RegExp(`неизвестная категория VirusTotal «${key}»`));
+  }
+  assert.match(vtVerdict(vt({ detected: 5 }), NOW).problems.join(' '), /«detected»=5/);
+  // Честный скан со всеми восемью категориями зелёный.
+  assert.equal(vtVerdict(vt({ 'type-unsupported': 5 }), NOW).ok, true);
+  // Channel: лишняя категория в evidence одного файла красная поименно.
+  const evExtra = evidence();
+  evExtra.files.portable.virustotal.stats.detected = 5;
+  const channelExtra = channelVerdict(evExtra, '2.3.2', HASHES, now);
+  assert.equal(channelExtra.ok, false);
+  assert.match(channelExtra.problems.join(' '), /VirusTotal для portable: неизвестная категория/);
+  assert.equal(channelVerdict(evidence(), '2.3.2', HASHES, now).ok, true);
+  // Сборка evidence: ответ с лишней категорией красный поименно.
+  const payload = (hash, extra) => {
+    const p = vt(extra || {}, now - 3600);
+    p.data.id = hash;
+    p.data.attributes.sha256 = hash;
+    return p;
+  };
+  const input = {
+    version: '2.3.2',
+    hashes: HASHES,
+    vtPayloads: {
+      setup: payload(HASHES.setup),
+      portable: payload(HASHES.portable),
+      repair: payload(HASHES.repair),
+    },
+    defender: boundDefender(),
+    setupId: MS_SETUP_ID,
+    portableId: MS_PORTABLE_ID,
+    setupResult: 'clean',
+    portableResult: 'clean',
+    setupDeterminedAt: new Date().toISOString(),
+    portableDeterminedAt: new Date().toISOString(),
+    setupSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+    portableSubmittedAt: new Date(Date.now() - 3600000).toISOString(),
+  };
+  assert.equal(buildEvidence(input, now).ok, true);
+  const builtExtra = buildEvidence(
+    {
+      ...input,
+      vtPayloads: { ...input.vtPayloads, repair: payload(HASHES.repair, { detected: 5 }) },
+    },
+    now,
+  );
+  assert.equal(builtExtra.ok, false);
+  assert.match(builtExtra.problems.join(' '), /VirusTotal для repair: неизвестная категория/);
+  // Список хэшей: дубль любой пары и вариант регистра красные.
+  const line = (hash, file) => `${hash}  ${file}`;
+  const files = {
+    setup: 'BlitzStats-Setup-2.3.4.exe',
+    portable: 'BlitzStats-Portable-2.3.4.exe',
+    repair: 'BlitzStats-Repair-2.3.4.zip',
+  };
+  const list = (hashes) =>
+    [
+      line(hashes.setup, files.setup),
+      line(hashes.portable, files.portable),
+      line(hashes.repair, files.repair),
+    ].join('\n');
+  assert.equal(parseHashList(list(HASHES), '2.3.4').ok, true);
+  for (const [hashes, pair] of [
+    [{ ...HASHES, portable: HASHES.setup }, /setup и portable одинаковые/],
+    [{ ...HASHES, repair: HASHES.setup }, /setup и repair одинаковые/],
+    [{ ...HASHES, repair: HASHES.portable }, /portable и repair одинаковые/],
+    [{ ...HASHES, portable: HASHES.setup.toUpperCase() }, /setup и portable одинаковые/],
+  ]) {
+    const parsed = parseHashList(list(hashes), '2.3.4');
+    assert.equal(parsed.ok, false, 'дубль хэша в списке зелёный');
+    assert.match(parsed.problems.join(' '), /список хэшей: SHA-256 файлов/);
+    assert.match(parsed.problems.join(' '), pair);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'av-ac234-'));
+  try {
+    // Сборка evidence из каталога с дублем хэша красная поименно.
+    fs.mkdirSync(path.join(dir, 'av-gate'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'av-gate', 'sha256.txt'),
+      list({ ...HASHES, portable: HASHES.setup }),
+    );
+    const fromDir = buildEvidenceFromDir(
+      dir,
+      '2.3.4',
+      MS_SETUP_ID,
+      MS_PORTABLE_ID,
+      'clean',
+      'clean',
+      now,
+    );
+    assert.equal(fromDir.ok, false);
+    assert.match(fromDir.problems.join(' '), /список хэшей: SHA-256 файлов setup и portable/);
+    // Publish: одинаковые байты установщика и переносной сборки.
+    const pubFiles = {};
+    for (const name of ['setup', 'portable', 'repair']) {
+      pubFiles[name] = path.join(dir, name + '.bin');
+      fs.writeFileSync(pubFiles[name], name === 'repair' ? 'bytes-repair' : 'bytes-same');
+    }
+    const pub = publishVerdict(evidence(), '2.3.2', pubFiles);
+    assert.equal(pub.ok, false);
+    assert.match(pub.problems.join(' '), /SHA-256 файлов setup и portable одинаковые/);
+    // CLI исполнением настоящего инструмента: vt, hashes, channel-list.
+    const cli = (args) =>
+      spawnSync(process.execPath, [path.join(__dirname, 'av-gate232.cjs'), ...args], {
+        encoding: 'utf8',
+      });
+    fs.writeFileSync(path.join(dir, 'vt.json'), JSON.stringify(vt({ detected: 5 }, now - 3600)));
+    const cliVt = cli(['vt', path.join(dir, 'vt.json'), String(now)]);
+    assert.equal(cliVt.status, 1, 'CLI vt зелёный на неизвестной категории');
+    assert.match(cliVt.stderr, /неизвестная категория VirusTotal «detected»=5/);
+    const cliHashes = cli(['hashes', path.join(dir, 'av-gate', 'sha256.txt'), '2.3.4']);
+    assert.equal(cliHashes.status, 1, 'CLI hashes зелёный на дубле хэша');
+    assert.match(cliHashes.stderr, /список хэшей: SHA-256 файлов setup и portable/);
+    fs.writeFileSync(path.join(dir, 'evidence.json'), JSON.stringify(evidence()));
+    const cliChannel = cli([
+      'channel-list',
+      path.join(dir, 'evidence.json'),
+      '2.3.4',
+      path.join(dir, 'av-gate', 'sha256.txt'),
+    ]);
+    assert.equal(cliChannel.status, 1, 'CLI channel-list зелёный на дубле хэша');
+    assert.match(cliChannel.stderr, /setup и portable одинаковые/);
+    fs.writeFileSync(path.join(dir, 'av-gate', 'sha256.txt'), list(HASHES));
+    const cliHonest = cli(['hashes', path.join(dir, 'av-gate', 'sha256.txt'), '2.3.4']);
+    assert.equal(cliHonest.status, 0, 'честный CLI hashes красный: ' + cliHonest.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

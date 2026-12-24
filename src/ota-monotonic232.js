@@ -22,12 +22,35 @@
 //    легитимное снятие публикуется новой датой).
 // Отказ честно называется устаревшим каналом, а не «последней
 // версией»: скачивание не начинается, запомненная пара не трогается.
+//
+// Границы даты (P3 контроля качества 24 Dec 2026 05:34 CET):
+// дата выпуска дальше допуска в сутки от текущего момента — та же
+// граница, что у инструмента подписи и верификатора перед
+// публикацией, — считается неназванной и не запоминается: иначе
+// одна пара с датой на год вперёд (перекос часов подписывающей
+// машины, ручная подпись в обход инструмента) блокировала бы
+// даже остановку той же версии настоящей датой. Граница применяется
+// на всех входах: входящая пара, прямое решение и уже запомненная
+// пара из store (отравленная будущая дата прежней версии клиента
+// лечится при чтении, версия и процент сохраняются). Запомненная
+// дата не затирается бездатной парой той же версии: память о дате
+// не теряется одним бездатным чтением.
 
 const { compareVersions } = require('./ota-decisions230.js');
 // Одна грамматика YAML с основным разбором канала (ota-max230.js):
 // версия и дата пары читаются тем же channelTopScalar232, что
 // stagingPercentage, а не узким regex (P3 QC 22 Dec 2026 17:05 CET).
 const { channelTopScalar232, decodeChannelStringScalar232 } = require('./ota-max230.js');
+
+// Допуск будущей даты — сутки, как у sign-latest-yml и
+// verify-release-channel (расхождение часов сборщика и клиента).
+const CHANNEL_FUTURE_DATE_TOLERANCE_MS = 24 * 60 * 60 * 1000;
+
+function boundedChannelDateMs(ms, nowMs) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  return ms > now + CHANNEL_FUTURE_DATE_TOLERANCE_MS ? null : ms;
+}
 
 // Строгий разбор даты канала/flags/остановки (P3 контроля качества
 // 22 Dec 2026 15:17 CET): Date.parse молча сдвигает несуществующие
@@ -78,7 +101,7 @@ function strictChannelDateMs(raw) {
 // (P3 контроля качества 22 Dec 2026 17:05 CET). Дубль ключа, битый
 // документ, чужой тег и битая дата — null, а не выдуманное значение
 // (решение ниже без даты консервативно).
-function signedChannelPair(ymlText, staging) {
+function signedChannelPair(ymlText, staging, nowMs) {
   const text = typeof ymlText === 'string' ? ymlText : '';
   const scalar = (key) => {
     const r = channelTopScalar232(text, key);
@@ -86,8 +109,9 @@ function signedChannelPair(ymlText, staging) {
   };
   const version = scalar('version');
   const rawDate = scalar('releaseDate');
-  // Несуществующая дата — null, а не сдвинутый вперёд момент.
-  const releaseDateMs = strictChannelDateMs(rawDate);
+  // Несуществующая дата — null, а не сдвинутый вперёд момент;
+  // дата дальше допуска в сутки — неназванная (P3 QC 05:34 CET).
+  const releaseDateMs = boundedChannelDateMs(strictChannelDateMs(rawDate), nowMs);
   const pct =
     staging && staging.kind === 'valid' && Number.isInteger(staging.pct)
       ? staging.pct
@@ -98,16 +122,16 @@ function signedChannelPair(ymlText, staging) {
 }
 
 // Запомненная пара из store: мусор не доверяется и не роняет решение.
-function sanitizeSeenChannelPair(raw) {
+// Будущая дата дальше допуска в сутки, запомненная прежним клиентом,
+// при чтении считается неназванной — иначе отравленная пара навсегда
+// блокировала бы остановку той же версии (P3 QC 05:34 CET).
+function sanitizeSeenChannelPair(raw, nowMs) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const version = typeof raw.version === 'string' ? raw.version.trim() : '';
   if (!version || Number.isNaN(compareVersions(version, version))) return null;
   const pct = Number.isInteger(raw.pct) && raw.pct >= 0 && raw.pct <= 100 ? raw.pct : null;
   if (pct === null) return null;
-  const releaseDateMs =
-    typeof raw.releaseDateMs === 'number' && Number.isFinite(raw.releaseDateMs)
-      ? raw.releaseDateMs
-      : null;
+  const releaseDateMs = boundedChannelDateMs(raw.releaseDateMs, nowMs);
   return { version, releaseDateMs, pct };
 }
 
@@ -124,8 +148,8 @@ function staleChannelMessage(seen, pair) {
 // Решение: { ok, remember, reason, message }.
 // remember — пара, которую вызывающий обязан сохранить в store
 // (null при отказе: запомненное не откатывается устаревшей парой).
-function decideChannelMonotonic(seenRaw, pair) {
-  const seen = sanitizeSeenChannelPair(seenRaw);
+function decideChannelMonotonic(seenRaw, pair, nowMs) {
+  const seen = sanitizeSeenChannelPair(seenRaw, nowMs);
   if (!pair || typeof pair !== 'object' || !pair.version || pair.pct === null) {
     return {
       ok: false,
@@ -137,10 +161,9 @@ function decideChannelMonotonic(seenRaw, pair) {
   }
   const clean = {
     version: String(pair.version).trim(),
-    releaseDateMs:
-      typeof pair.releaseDateMs === 'number' && Number.isFinite(pair.releaseDateMs)
-        ? pair.releaseDateMs
-        : null,
+    // Та же граница будущей даты и при прямом вызове решения,
+    // минуя signedChannelPair (полный проход класса).
+    releaseDateMs: boundedChannelDateMs(pair.releaseDateMs, nowMs),
     pct: pair.pct,
   };
   if (Number.isNaN(compareVersions(clean.version, clean.version))) {
@@ -179,7 +202,14 @@ function decideChannelMonotonic(seenRaw, pair) {
   }
   // Дата не новее (равна или не названа): процент только вниз или тот же.
   if (clean.pct <= seen.pct) {
-    return { ok: true, remember: clean, reason: 'same-or-lower-pct', message: '' };
+    // Бездатная пара той же версии не затирает запомненную дату:
+    // иначе старая датированная пара того же процента снова
+    // принималась бы после одного бездатного чтения (P3 QC 05:34).
+    const remember =
+      clean.releaseDateMs === null && seen.releaseDateMs !== null
+        ? { ...clean, releaseDateMs: seen.releaseDateMs }
+        : clean;
+    return { ok: true, remember, reason: 'same-or-lower-pct', message: '' };
   }
   return {
     ok: false,
@@ -190,6 +220,8 @@ function decideChannelMonotonic(seenRaw, pair) {
 }
 
 module.exports = Object.freeze({
+  CHANNEL_FUTURE_DATE_TOLERANCE_MS,
+  boundedChannelDateMs,
   strictChannelDateMs,
   signedChannelPair,
   sanitizeSeenChannelPair,

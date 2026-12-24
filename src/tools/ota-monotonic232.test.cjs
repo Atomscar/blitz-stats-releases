@@ -397,3 +397,209 @@ test('проводка main: единый гейт подписи, память 
     );
   }
 });
+
+/* P3 контроля качества 24 Dec 2026 05:34 CET: клиент монотонности
+ * не ограничивал дату выпуска из будущего — запомненная пара с
+ * датой на год вперёд блокировала даже остановку той же версии
+ * настоящей датой; бездатная пара того же процента затирала
+ * запомненную дату, и старая датированная пара снова принималась.
+ * Ремонт: та же граница в сутки, что у подписи и верификатора,
+ * на всех входах (входящая пара, решение, запомненная пара из
+ * store), запомненная дата бездатной парой не затирается. Все
+ * канальные файлы (latest.yml, beta.yml, заглушки платформ) идут
+ * через единый гейт verifyChannelSignature в main, поэтому ремонт
+ * модуля покрывает каждый путь чтения канала. */
+const NOW_Q = Date.parse('2026-12-24T05:34:00.000Z');
+const pairQ = (version, date, pct) =>
+  M.signedChannelPair(yml(version, date, pct), staging(pct), NOW_Q);
+const datelessQ = (version, pct) =>
+  M.signedChannelPair(
+    'version: ' + version + '\nstagingPercentage: ' + pct + '\n',
+    staging(pct),
+    NOW_Q,
+  );
+
+test('P3 QC 05:34: дата на год вперёд неназванная, остановка настоящей датой принимается', () => {
+  const future = pairQ('2.3.3', '2027-12-22T00:00:00.000Z', 100);
+  assert.equal(future.releaseDateMs, null, 'будущая дата названа в паре');
+  const first = M.decideChannelMonotonic(null, future, NOW_Q);
+  assert.equal(first.ok, true);
+  assert.equal(first.remember.releaseDateMs, null, 'будущая дата запомнилась');
+  // Законная остановка той же версии настоящей датой — принимается.
+  const stop = M.decideChannelMonotonic(
+    first.remember,
+    pairQ('2.3.3', '2026-12-24T04:00:00.000Z', 0),
+    NOW_Q,
+  );
+  assert.equal(stop.ok, true, 'остановка после будущей пары отклонена');
+  assert.equal(stop.remember.pct, 0);
+  // И повторная публикация той же версии настоящей датой — тоже.
+  const republished = M.decideChannelMonotonic(
+    first.remember,
+    pairQ('2.3.3', '2026-12-24T04:00:00.000Z', 100),
+    NOW_Q,
+  );
+  assert.equal(republished.ok, true, 'повторная публикация после будущей пары отклонена');
+  // Будущая остановка процентом по-прежнему останавливает.
+  const futureStop = M.decideChannelMonotonic(
+    null,
+    pairQ('2.3.3', '2027-12-22T00:00:00.000Z', 0),
+    NOW_Q,
+  );
+  assert.equal(futureStop.remember.pct, 0);
+  assert.equal(
+    M.decideChannelMonotonic(
+      futureStop.remember,
+      pairQ('2.3.3', '2026-12-24T04:00:00.000Z', 100),
+      NOW_Q,
+    ).ok,
+    false,
+    'снятие будущей остановки настоящей датой прошло по проценту',
+  );
+});
+
+test('P3 QC 05:34: граница ровно сутки, как у подписи и верификатора', () => {
+  assert.equal(M.CHANNEL_FUTURE_DATE_TOLERANCE_MS, 24 * 60 * 60 * 1000);
+  const atBound = new Date(NOW_Q + M.CHANNEL_FUTURE_DATE_TOLERANCE_MS).toISOString();
+  const pastBound = new Date(NOW_Q + M.CHANNEL_FUTURE_DATE_TOLERANCE_MS + 1).toISOString();
+  assert.equal(pairQ('2.3.3', atBound, 100).releaseDateMs, NOW_Q + 86400000);
+  assert.equal(pairQ('2.3.3', pastBound, 100).releaseDateMs, null);
+  // Паритет границы с инструментом подписи и верификатором поименно.
+  for (const rel of ['sign-latest-yml.js', 'verify-release-channel.js']) {
+    const src = fs.readFileSync(path.join(__dirname, rel), 'utf8');
+    assert.match(src, /24 \*\s*\n?\s*60 \*\s*\n?\s*60 \*\s*\n?\s*1000|24 \* 60 \* 60 \* 1000/, rel);
+  }
+});
+
+test('P3 QC 05:34: отравленная будущая дата в store лечится при чтении', () => {
+  const poisoned = {
+    version: '2.3.3',
+    releaseDateMs: Date.parse('2027-12-22T00:00:00.000Z'),
+    pct: 100,
+  };
+  const healed = M.sanitizeSeenChannelPair(poisoned, NOW_Q);
+  assert.equal(healed.releaseDateMs, null, 'будущая дата store не вылечена');
+  assert.equal(healed.version, '2.3.3');
+  assert.equal(healed.pct, 100);
+  const stop = M.decideChannelMonotonic(
+    poisoned,
+    pairQ('2.3.3', '2026-12-24T04:00:00.000Z', 0),
+    NOW_Q,
+  );
+  assert.equal(stop.ok, true, 'остановка после отравленного store отклонена');
+  // Отравленная остановка процентом не снимается настоящей датой.
+  const poisonedStop = { ...poisoned, pct: 0 };
+  assert.equal(
+    M.decideChannelMonotonic(poisonedStop, pairQ('2.3.3', '2026-12-24T04:00:00.000Z', 100), NOW_Q)
+      .ok,
+    false,
+  );
+  // Прямой вызов решения минуя signedChannelPair — та же граница.
+  const direct = M.decideChannelMonotonic(
+    null,
+    { version: '2.3.3', releaseDateMs: poisoned.releaseDateMs, pct: 100 },
+    NOW_Q,
+  );
+  assert.equal(direct.remember.releaseDateMs, null, 'прямой вызов запомнил будущую дату');
+});
+
+test('P3 QC 05:34: бездатная пара не затирает запомненную дату', () => {
+  const dated = pairQ('2.3.3', '2026-12-22T00:00:00.000Z', 100);
+  const nodate = M.decideChannelMonotonic(dated, datelessQ('2.3.3', 100), NOW_Q);
+  assert.equal(nodate.ok, true);
+  assert.equal(
+    nodate.remember.releaseDateMs,
+    dated.releaseDateMs,
+    'бездатная пара того же процента стёрла дату',
+  );
+  // Старая датированная пара после бездатного чтения — отказ.
+  const old = M.decideChannelMonotonic(
+    nodate.remember,
+    pairQ('2.3.3', '2026-12-21T00:00:00.000Z', 100),
+    NOW_Q,
+  );
+  assert.equal(old.ok, false, 'старая датированная пара принята после бездатной');
+  assert.equal(old.reason, 'stale-release-date');
+  // Бездатная остановка дату тоже сохраняет, снятие старой датой — отказ.
+  const nodateStop = M.decideChannelMonotonic(dated, datelessQ('2.3.3', 0), NOW_Q);
+  assert.equal(nodateStop.remember.releaseDateMs, dated.releaseDateMs);
+  assert.equal(nodateStop.remember.pct, 0);
+  assert.equal(
+    M.decideChannelMonotonic(
+      nodateStop.remember,
+      pairQ('2.3.3', '2026-12-21T00:00:00.000Z', 100),
+      NOW_Q,
+    ).ok,
+    false,
+  );
+  // Будущая дата поверх датированной пары дату не отравляет и не стирает.
+  const futureOver = M.decideChannelMonotonic(
+    dated,
+    pairQ('2.3.3', '2027-12-22T00:00:00.000Z', 100),
+    NOW_Q,
+  );
+  assert.equal(futureOver.ok, true);
+  assert.equal(futureOver.remember.releaseDateMs, dated.releaseDateMs);
+});
+
+test('P3 QC 05:34: seeded-мутации границы и сохранения даты красные', () => {
+  const src = fs.readFileSync(path.join(SRC, 'ota-monotonic232.js'), 'utf8');
+  const load = (code) => {
+    const mod = { exports: {} };
+    new Function('module', 'exports', 'require', code)(mod, mod.exports, (id) =>
+      require(path.join(SRC, id)),
+    );
+    return mod.exports;
+  };
+  // Мутация 1: граница будущей даты снята — мутант запоминает год
+  // вперёд и блокирует остановку, значит пробы выше его ловят.
+  const noBound = src.replace(
+    'return ms > now + CHANNEL_FUTURE_DATE_TOLERANCE_MS ? null : ms;',
+    'return ms;',
+  );
+  assert.notEqual(noBound, src, 'мутация границы не применилась — детектор слеп');
+  const MutB = load(noBound);
+  const mutFirst = MutB.decideChannelMonotonic(
+    null,
+    MutB.signedChannelPair(yml('2.3.3', '2027-12-22T00:00:00.000Z', 100), staging(100), NOW_Q),
+    NOW_Q,
+  );
+  assert.notEqual(mutFirst.remember.releaseDateMs, null, 'мутация границы не воспроизвелась');
+  assert.equal(
+    MutB.decideChannelMonotonic(
+      mutFirst.remember,
+      MutB.signedChannelPair(yml('2.3.3', '2026-12-24T04:00:00.000Z', 0), staging(0), NOW_Q),
+      NOW_Q,
+    ).ok,
+    false,
+    'мутант без границы не блокирует остановку — проба нечувствительна',
+  );
+  // Мутация 2: сохранение даты снято — мутант стирает дату
+  // бездатной парой и принимает старую датированную.
+  const noKeep = src.replace(
+    'clean.releaseDateMs === null && seen.releaseDateMs !== null',
+    'false',
+  );
+  assert.notEqual(noKeep, src, 'мутация сохранения даты не применилась — детектор слеп');
+  const MutK = load(noKeep);
+  const mutDated = MutK.signedChannelPair(
+    yml('2.3.3', '2026-12-22T00:00:00.000Z', 100),
+    staging(100),
+    NOW_Q,
+  );
+  const mutNodate = MutK.decideChannelMonotonic(
+    mutDated,
+    MutK.signedChannelPair('version: 2.3.3\nstagingPercentage: 100\n', staging(100), NOW_Q),
+    NOW_Q,
+  );
+  assert.equal(mutNodate.remember.releaseDateMs, null, 'мутация сохранения не воспроизвелась');
+  assert.equal(
+    MutK.decideChannelMonotonic(
+      mutNodate.remember,
+      MutK.signedChannelPair(yml('2.3.3', '2026-12-21T00:00:00.000Z', 100), staging(100), NOW_Q),
+      NOW_Q,
+    ).ok,
+    true,
+    'мутант без сохранения не принимает старую пару — проба нечувствительна',
+  );
+});
