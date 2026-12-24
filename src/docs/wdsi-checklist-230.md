@@ -28,6 +28,11 @@ WDSI (Windows Defender Security Intelligence) процесс в чеклист �
    `microsoft_determined_at_setup` для Setup и
    `microsoft_determined_at_portable` для Portable (ISO-дата финального
    определения по каждому файлу поименно, не перепутать файлы).
+   Даты подачи заявок обязательны так же поименно: входы
+   `microsoft_submitted_at_setup` и `microsoft_submitted_at_portable`
+   (П23SA234); давность подачи и определения — не старше 30 суток
+   (П23SB234), долгое ожидание ответа дольше срока требует новой
+   заявки, а не старого доказательства.
    Evidence гейта несёт результат Microsoft рядом с ID и привязкой к
    SHA-256 файла; publish-channel и beta-channel без зелёного evidence
    той же версии и тех же хэшей канал не переключают.

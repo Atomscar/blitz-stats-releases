@@ -620,6 +620,19 @@ function channelVerdict(evidence, version, hashes, nowEpoch) {
       nowEpoch,
     ),
     verdictDateProblem('Defender', evidence.defender?.scannedAt, nowEpoch),
+    // П23SB234 (QC 05:19): давность даты подачи — тот же срок 30 суток,
+    // что у определения; подача 2020 года при сегодняшнем определении
+    // не доказывает заявку за эти файлы.
+    verdictDateProblem(
+      'Microsoft setup submitted',
+      evidence.files?.setup?.microsoft?.submittedAt,
+      nowEpoch,
+    ),
+    verdictDateProblem(
+      'Microsoft portable submitted',
+      evidence.files?.portable?.microsoft?.submittedAt,
+      nowEpoch,
+    ),
   ]) {
     if (problem) problems.push(problem);
   }
