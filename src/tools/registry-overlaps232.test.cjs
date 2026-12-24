@@ -401,6 +401,27 @@ function parseIntraClassifications(doc) {
 
 const intraKey = (p) => `${p.left} <> ${p.right}`;
 
+// П23BD234 (QC 05:29): полоса 40–49% под порогом близости раскрыта
+// в честной границе числом пар, детектор сверяет размер полосы
+// поименно; новая пара полосы без обновления границы краснеет.
+function bandPairs(systemic, list) {
+  const rows = [
+    ...systemic.map((r) => ({ id: `SYS:${r.title}`, title: r.title })),
+    ...list.map((r) => ({ id: `REQ:${r.item}`, title: r.title })),
+  ];
+  let n = 0;
+  for (let i = 0; i < rows.length; i += 1) {
+    const a = tokens(rows[i].title);
+    for (let j = i + 1; j < rows.length; j += 1) {
+      const b = tokens(rows[j].title);
+      const common = [...a].filter((w) => b.has(w));
+      const score = common.length / Math.max(1, Math.min(a.size, b.size));
+      if (common.length >= 2 && score >= 0.4 && score < 0.5) n += 1;
+    }
+  }
+  return n;
+}
+
 // П23FM234 остаток 23:14: форма таблиц классификаций строгая —
 // лишняя ячейка или неканоническая запись пункта краснеет поименно,
 // а не пропускается молча мимо разбора.
@@ -634,6 +655,10 @@ function checkDoc(doc, titlesText) {
     intraClassified.length,
     intraClassifiedKeys.size,
     'классификация пары внутри раздела продублирована поименно',
+  );
+  assert.ok(
+    doc.includes(`в полосе 40–49% под порогом близости — ${bandPairs(systemic, list)} пар`),
+    `честная граница не называет размер полосы 40–49% поименно: по пересчёту ${bandPairs(systemic, list)} пар (П23BD234)`,
   );
   checkStatusClaims(classified, intraClassified, systemic, list);
   checkTransitive(classified, intraClassified); // П23TC234
