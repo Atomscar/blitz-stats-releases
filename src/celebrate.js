@@ -435,7 +435,21 @@
       var isWin =
         e &&
         !winFalse &&
-        !['loss', 'losses', 'defeat', 'lost', 'lose', 'поражение', 'поражения', 'поражений', 'проиграл', 'поразка', 'поразки', 'поразок', 'програв'].includes(resultNorm) &&
+        ![
+          'loss',
+          'losses',
+          'defeat',
+          'lost',
+          'lose',
+          'поражение',
+          'поражения',
+          'поражений',
+          'проиграл',
+          'поразка',
+          'поразки',
+          'поразок',
+          'програв',
+        ].includes(resultNorm) &&
         !['draw', 'draws', 'drawn', 'ничья', 'ничьи', 'ничей', 'нічия', 'нічиї'].includes(
           resultNorm,
         ) /* DH0026D17-ZKY04 словарь исхода ядра */ &&
@@ -445,7 +459,21 @@
           ((e.battles == null || battlesNorm === 1) &&
             (e.wins == null || winsNorm === 1) &&
             ((battlesNorm === 1 && winsNorm === 1) ||
-              ['win', 'wins', 'won', 'victory', 'победа', 'победы', 'побед', 'победил', 'выиграл', 'перемога', 'перемоги', 'перемог', 'виграв'].includes(resultNorm) /* DH0026D17-ZKY04 */ ||
+              [
+                'win',
+                'wins',
+                'won',
+                'victory',
+                'победа',
+                'победы',
+                'побед',
+                'победил',
+                'выиграл',
+                'перемога',
+                'перемоги',
+                'перемог',
+                'виграв',
+              ].includes(resultNorm) /* DH0026D17-ZKY04 */ ||
               winTrue)));
       if (!isWin) break;
       // GW18-230: id/at-объекты не сворачиваются в '[object Object]' —
