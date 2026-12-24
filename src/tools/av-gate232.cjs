@@ -206,6 +206,8 @@ function longestHexRun(hex, step) {
 // известных ID между Setup и Portable. Список пополняется при
 // каждой новой подаче (чеклист docs/wdsi-checklist-230.md).
 const KNOWN_PAST_SUBMISSION_IDS = new Map([
+  // П23KP234 (QC 06:04): настоящий ID Portable 2.3.2 из дерева.
+  ['ceead783-00be-4834-91db-054e652a6718', { version: '2.3.2', kind: 'Portable' }],
   [
     '1d414b18-2a8b-45e1-ae12-61561cf0ba38',
     {
@@ -329,7 +331,10 @@ function counterPairProblem(setupId, portableId) {
     if (hexA[i] !== hexB[i]) differing++;
     else if (differing === 0) prefix++;
   }
-  if (absDiff > 255n && differing > 2 && prefix < 20) return null;
+  let suffix = 0;
+  for (let i = hexA.length - 1; i >= 0 && hexA[i] === hexB[i]; i--) suffix++;
+  // П23KP234 общий хвост той же длины — та же пара-счётчик.
+  if (absDiff > 255n && differing > 2 && prefix < 20 && suffix < 20) return null;
   return (
     'идентификаторы отправки Setup и Portable — пара-счётчик: последовательные ' +
     'или почти одинаковые значения (различаются только счётчиком), а не две ' +

@@ -881,11 +881,12 @@ test('15:59 CET: заглушки ID Microsoft красные поименно, 
     assert.ok(v.problems.join(' ').includes(bad));
   }
   // Настоящий ID из дерева и пара UUID-фикстур зелёные, регистр не важен.
-  assert.equal(submissionVerdict(MS_REAL_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean', '2.3.2').ok, true); // П23KP234 известный ID зелёный только за свою версию и вид
   assert.equal(
-    submissionVerdict(MS_REAL_ID.toUpperCase(), MS_PORTABLE_ID, 'clean', 'clean').ok,
+    submissionVerdict(MS_SETUP_ID, MS_REAL_ID.toUpperCase(), 'clean', 'clean', '2.3.2').ok,
     true,
   );
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean', '2.3.4').ok, false);
   assert.equal(submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
   // Sweep путей: та же заглушка красная в evidence канала и в сборке.
   const evSetup = evidence();
@@ -1032,8 +1033,8 @@ test('16:49 CET: канонические примеры, версия/вари�
     /пара-счётчик/,
   );
   // Настоящий ID из дерева зелёный в обеих позициях, фикстуры тоже.
-  assert.equal(submissionVerdict(MS_REAL_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
-  assert.equal(submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean').ok, true);
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean', '2.3.2').ok, true); // П23KP234 известный ID зелёный только за свою версию и вид
+  assert.equal(submissionVerdict(MS_SETUP_ID, MS_REAL_ID, 'clean', 'clean', '2.3.2').ok, true);
   assert.equal(submissionVerdict(MS_SETUP_ID, MS_PORTABLE_ID, 'clean', 'clean').ok, true);
   // Sweep путей: канонический пример в evidence канала и
   // пара-счётчик в сборке evidence красные тем же валидатором.
