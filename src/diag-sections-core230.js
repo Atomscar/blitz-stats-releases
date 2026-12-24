@@ -113,7 +113,6 @@ function dateOrNull(v) {
   if (/^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s)) return null;
   const t = new Date(s);
   if (Number.isNaN(t.getTime())) return null;
-  // Даты до 2020 для диагностики приложения — не доказательство (секунды, прочитанные как мс, давали именно 1970).
   return t.getTime() >= 1577836800000 && t.getTime() < 4102444800000 ? t : null;
 }
 function fmtDate(v) {
@@ -152,7 +151,6 @@ function clean(text, max) {
   } catch {
     s = '';
   }
-  // П28MI28-MI01..03: сначала основной скраб целиком (клан/адрес/IP/ IBAN/ssh/inviteCode/player/CLI/seed и весь его класс), затем свои правила секций ниже — clean больше не слабая копия.
   try {
     s = mainScrubText230(s);
   } catch {
@@ -176,7 +174,6 @@ function clean(text, max) {
     .replace(/\\x3d/gi, '=')
     .replace(/\\x3a/gi, ':');
   s = s.replace(/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}/g, '[скрыто]');
-  // П25DE-RM04: пароль из userinfo URL — как основной scrub.
   s = s.replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/@\s"']+@/gi, '$1[скрыто]@');
   // П25DE-RM02: телефон по метке, включая латинское tel, — паритет scrub.
   s = s.replace(
@@ -430,8 +427,8 @@ function updateSection(s) {
   let action = '';
   // IF08-230: версии канала с prerelease принимаются, как attemptVersion.
   const versionRe =
-    /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/; /* DH1429D16-ZED01 build-метаданные — та же версия канала */
-  const version = typeof s.version === 'string' && versionRe.test(s.version) ? s.version : null;
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/; /* DH1429D16-ZED01 build-метаданные — та же версия канала */
+  const version = typeof s.version === 'string' && versionRe.test(s.version.trim().replace(/^v/, '')) ? s.version.trim().replace(/^v/, '') : null; // П23VF234 форма как OTA-сравнение
   // IF04-230: свежесть проверки канала судится, как прочих доказательств.
   const checkDate = dateOrNull(s.lastCheckAt);
   const checkFuture = checkDate && checkDate.getTime() > Date.now() + 5 * 60000;
@@ -460,10 +457,9 @@ function updateSection(s) {
       ])
     : null;
   const attemptVersion = (v) =>
-    typeof v === 'string' &&
-    /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(v)
-      ? v
-      : null; /* DH1429D16-ZED01 */
+    typeof v === 'string' && versionRe.test(v.trim().replace(/^v/, ''))
+      ? v.trim().replace(/^v/, '')
+      : null; /* П23VF234 та же строгая форма, что OTA-сравнение */
   let attemptOutcome = null;
   if (s.lastAttempt === null) {
     parts.push('Попыток обновления ещё не было.');
