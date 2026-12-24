@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gIZ0hG0fRK5N7/JIEczg1g2RaxE7ESU2JB3nJ9fgizQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-FCIYDu6IA6bOxsRo7CXAmBUR8nlicb3V8ycR4l702U8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -6628,7 +6628,7 @@ function bindProgressExe(){
     try { saved = JSON.parse(localStorage.getItem('blitz-mixer-today-v1') || 'null'); } catch (e) { noteSwallowedError(e); }
     const done = (text) => { setQuizState({ kind: 'mixer', text, options: [] }); box.textContent = text; const ob3 = $('quiz-options-exe'); if (ob3) ob3.replaceChildren(); }; // ПDH0214D16-TO03
     // DH0514-AU6: «на сегодня» стабилен весь календарный день.
-    if (saved && (!saved.owner || saved.owner !== ((S.account ? S.account.account_id : null) + '|' + ((S.account && typeof S.account.region === 'string' ? S.account.region.trim().toLowerCase() : '') === 'com' ? 'na' : (S.account && typeof S.account.region === 'string' ? S.account.region.trim().toLowerCase() : ''))))) { try { localStorage.removeItem('blitz-mixer-today-v1'); } catch (e) { /* П23MX234 legacy без владельца удаляется */ } saved = null; } // П23MX234+П29RC29-RC04 миксер чужого/legacy аккаунта
+    if (saved && (!saved.owner || saved.owner !== ((S.account ? S.account.account_id : null) + '|' + ((S.account && typeof S.account.region === 'string' ? S.account.region.trim().toLowerCase() : '') === 'com' ? 'na' : (S.account && typeof S.account.region === 'string' ? S.account.region.trim().toLowerCase() : ''))))) { try { localStorage.removeItem('blitz-mixer-today-v1'); } catch (e) { noteSwallowedError(e); } /* П23MX234 */ saved = null; } // П23MX234+П29RC29-RC04 миксер чужого/legacy аккаунта
     let pick = saved && saved.date === today ? (S.topTanks || []).find(t => String(t.tankId) === String(saved.tankId)) : null;
     if (!pick) {
       if (!window.P1Features) { done(tr('quiz.moduleMissing', 'Викторина недоступна — модуль викторины не загрузился.')); return; }
