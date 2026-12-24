@@ -31,6 +31,22 @@
 // названий и в честной границе документа пересечений, инвентарь
 // сверяется поименно, новое обрезанное название краснеет поименно,
 // а слепота критерия близости к отрезанным хвостам названа прямо.
+// 24 Dec 2026 05:29 CET (пакет P): полоса 40–49% под порогом
+// близости — 39 пар, классифицирована была одна (п. 36 и 48),
+// остальные 38 детектор не требовал и честная граница размер полосы
+// не называла. Теперь полоса тем же проходом между и внутри
+// разделов: каждая пара полосы классифицирована поименно, размер
+// полосы раскрыт в честной границе и сверяется пересчётом, новая
+// пара на 43% без классификации краснеет поименно.
+// 24 Dec 2026 06:14 CET (пакет W): последняя строка честной
+// границы противоречила ремонту полосы — утверждала, что из 39 пар
+// классифицирована одна, а остальные 38 детектор не требует, хотя
+// абзацем выше все 39 классифицированы поименно. Детектор проверял
+// наличие новой фразы, а не отсутствие устаревшей. Теперь устаревшее
+// предложение удалено из обоих деревьев, а детектор проверяет
+// отсутствие поименных устаревших фраз честной границы в документе
+// пересечений и в заголовке файла названий; возвращённая фраза
+// краснеет поименно, включая вариант с другим числом.
 // Запуск: node --test tools/registry-overlaps232.test.cjs
 'use strict';
 const test = require('node:test');
@@ -336,8 +352,10 @@ function checkTruncatedTitles(systemic, list, titlesHeader, doc) {
 }
 
 // Близкая пара поименно: не менее двух общих значимых слов и общие
-// слова составляют не менее 50% меньшего названия.
-function closePairs(systemic, list) {
+// слова составляют не менее 50% меньшего названия. Полоса под
+// порогом (пакет P, QC 05:29 CET): те же не менее двух общих слов
+// и доля от 40% до 50% меньшего названия, не включая 50%.
+function closePairs(systemic, list, minScore = 0.5, maxScore = Infinity) {
   const pairs = [];
   for (const sys of systemic) {
     const a = tokens(sys.title);
@@ -345,7 +363,7 @@ function closePairs(systemic, list) {
       const b = tokens(req.title);
       const common = [...a].filter((w) => b.has(w));
       const score = common.length / Math.max(1, Math.min(a.size, b.size));
-      if (common.length >= 2 && score >= 0.5) {
+      if (common.length >= 2 && score >= minScore && score < maxScore) {
         pairs.push({ sys: sys.title, item: req.item });
       }
     }
@@ -355,7 +373,7 @@ function closePairs(systemic, list) {
 
 // Близкие пары внутри одного раздела тем же критерием поименно:
 // системные строки между собой и пункты списка между собой.
-function intraClosePairs(systemic, list) {
+function intraClosePairs(systemic, list, minScore = 0.5, maxScore = Infinity) {
   const pairs = [];
   const scan = (rows, idOf) => {
     for (let i = 0; i < rows.length; i += 1) {
@@ -364,7 +382,7 @@ function intraClosePairs(systemic, list) {
         const b = tokens(rows[j].title);
         const common = [...a].filter((w) => b.has(w));
         const score = common.length / Math.max(1, Math.min(a.size, b.size));
-        if (common.length >= 2 && score >= 0.5) {
+        if (common.length >= 2 && score >= minScore && score < maxScore) {
           pairs.push({ left: idOf(rows[i]), right: idOf(rows[j]) });
         }
       }
@@ -586,20 +604,54 @@ function checkStatusClaims(classified, intraClassified, systemic, list) {
   return claims;
 }
 
+// Пакет W (QC 06:14 CET 24 Dec 2026): отсутствие устаревшей
+// противоречащей прозы честной границы поименно, по образцу
+// проверки отсутствия шаблонных причин. Число в фразе не зашито:
+// вариант с другим числом остатка краснеет так же.
+const STALE_BOUNDARY_PHRASES234 = [
+  /остальные \d+ детектор классифицировать не требует/,
+  /из них классифицирована поименно одна/,
+  /классифицирована поименно только одна/,
+  /детектор классифицировать не требует/,
+];
+function checkStaleBoundaryProse(text, source) {
+  const normalized = normalizeSpace(text);
+  for (const pattern of STALE_BOUNDARY_PHRASES234) {
+    const found = normalized.match(pattern);
+    assert.ok(
+      !found,
+      `устаревшая противоречащая проза честной границы вернулась поименно в ${source}: «${found?.[0]}» (пакет W)`,
+    );
+  }
+}
+
 function checkDoc(doc, titlesText) {
   const { systemic, list } = parseTitles(titlesText);
   const titlesHeader = titlesText.split(/^(?:SYS|REQ)\|/m)[0];
+  checkStaleBoundaryProse(doc, 'документе пересечений');
+  checkStaleBoundaryProse(titlesHeader, 'заголовке файла названий');
   checkTruncatedTitles(systemic, list, titlesHeader, doc);
   const close = closePairs(systemic, list);
+  const band = closePairs(systemic, list, 0.4, 0.5);
   checkClassificationForm(doc); // П23FM234 остаток 23:14
   const classified = parseClassifications(doc);
   const closeKeys = new Set(close.map(key));
+  const bandKeys = new Set(band.map(key));
   const classifiedKeys = new Set(classified.map(key));
   for (const p of close) {
     assert.ok(classifiedKeys.has(key(p)), `непомеченная близкая пара между разделами: ${key(p)}`);
   }
+  for (const p of band) {
+    assert.ok(
+      classifiedKeys.has(key(p)),
+      `непомеченная пара полосы 40–49% между разделами: ${key(p)}`,
+    );
+  }
   for (const p of classified) {
-    assert.ok(closeKeys.has(key(p)), `классификация без близкой пары в названиях: ${key(p)}`);
+    assert.ok(
+      closeKeys.has(key(p)) || bandKeys.has(key(p)),
+      `классификация без близкой пары в названиях: ${key(p)}`,
+    );
     assert.ok(
       p.kind === 'одна работа' || p.kind === 'разные работы',
       `пара не классифицирована поименно: ${key(p)}`,
@@ -617,13 +669,21 @@ function checkDoc(doc, titlesText) {
     'классификация пары продублирована поименно',
   );
   const intraClose = intraClosePairs(systemic, list);
+  const intraBand = intraClosePairs(systemic, list, 0.4, 0.5);
   const intraClassified = parseIntraClassifications(doc);
   const intraCloseKeys = new Set(intraClose.map(intraKey));
+  const intraBandKeys = new Set(intraBand.map(intraKey));
   const intraClassifiedKeys = new Set(intraClassified.map(intraKey));
   for (const p of intraClose) {
     assert.ok(
       intraClassifiedKeys.has(intraKey(p)),
       `непомеченная близкая пара внутри раздела: ${intraKey(p)}`,
+    );
+  }
+  for (const p of intraBand) {
+    assert.ok(
+      intraClassifiedKeys.has(intraKey(p)),
+      `непомеченная пара полосы 40–49% внутри раздела: ${intraKey(p)}`,
     );
   }
   for (const declared of INTRA_DECLARED) {
@@ -634,7 +694,9 @@ function checkDoc(doc, titlesText) {
   }
   for (const p of intraClassified) {
     assert.ok(
-      intraCloseKeys.has(intraKey(p)) || INTRA_DECLARED.has(intraKey(p)),
+      intraCloseKeys.has(intraKey(p)) ||
+        intraBandKeys.has(intraKey(p)) ||
+        INTRA_DECLARED.has(intraKey(p)),
       `классификация внутри раздела без близкой пары в названиях: ${intraKey(p)}`,
     );
     assert.ok(
@@ -655,10 +717,6 @@ function checkDoc(doc, titlesText) {
     intraClassified.length,
     intraClassifiedKeys.size,
     'классификация пары внутри раздела продублирована поименно',
-  );
-  assert.ok(
-    doc.includes(`в полосе 40–49% под порогом близости — ${bandPairs(systemic, list)} пар`),
-    `честная граница не называет размер полосы 40–49% поименно: по пересчёту ${bandPairs(systemic, list)} пар (П23BD234)`,
   );
   checkStatusClaims(classified, intraClassified, systemic, list);
   checkTransitive(classified, intraClassified); // П23TC234
@@ -718,17 +776,49 @@ function checkDoc(doc, titlesText) {
     ['итого N строк', `итого ${NUM} строк`, rowTotal, true],
     ['registry-N-', `registry-${NUM}-`, rowTotal, true],
   ]);
+  // Полоса 40–49% раскрыта в честной границе числом пар по
+  // пересчёту поименно (пакет P): новая пара полосы без
+  // классификации краснеет выше, а устаревшее раскрытое число —
+  // здесь, даже если классификация новой пары добавлена.
+  const bandTotal = band.length + intraBand.length;
+  assert.equal(
+    bandTotal,
+    bandPairs(systemic, list),
+    'размер полосы 40–49% двумя пересчётами разошёлся поименно (П23BD234)',
+  );
+  assert.ok(
+    normalizeSpace(doc).includes(
+      `${bandTotal} пар в полосе 40–49% под порогом близости, и все они классифицированы поименно`,
+    ),
+    `честная граница не раскрывает полосу 40–49% поименно: пар по пересчёту ${bandTotal} ` +
+      `(между разделами ${band.length}, внутри разделов ${intraBand.length})`,
+  );
   assert.ok(
     !doc.includes('Дельта/rollout/kill-switch в коде есть; авто-откат и докачку доказать'),
     'шаблонное доказательство системных строк вернулось',
   );
-  return { close, classified, intraClose, intraClassified, counts, total, rowCounts, rowTotal };
+  return {
+    close,
+    band,
+    classified,
+    intraClose,
+    intraBand,
+    intraClassified,
+    counts,
+    total,
+    rowCounts,
+    rowTotal,
+  };
 }
 
 test('пересечения реестра 338: названия прочитаны, пары классифицированы', () => {
   const result = checkDoc(readDoc(), readTitles());
   assert.ok(result.close.length > 3, 'детектор не сканирует названия разделов');
   assert.ok(result.intraClose.length > 3, 'детектор не сканирует пары внутри разделов');
+  assert.ok(
+    result.band.length + result.intraBand.length > 3,
+    'детектор не сканирует полосу 40–49% под порогом близости',
+  );
   checkLink(fs.readFileSync(AGENTS, 'utf8'), result.rowTotal, result.total);
 });
 
@@ -815,10 +905,82 @@ test('seeded: новая непомеченная пара и двойной с�
       ),
     new RegExp(`работ не более ${total + 1}`),
   );
-  // Снятая классификация внутреннего дубля 36/48 — красный поименно.
+  // Снятая классификация внутреннего дубля 36/48 — красный поименно:
+  // пара лежит в полосе 40–49% (пакет P), поэтому краснеет как пара
+  // полосы; объявленный дубль стережёт её и вне полосы.
   assert.throws(
     () => checkDoc(doc.replace('| REQ:36 | REQ:48 |', '| REQ:36 | REQ:47 |'), titles),
-    /внутренний дубль вне критерия не классифицирован поименно: REQ:36 <> REQ:48/,
+    /непомеченная пара полосы 40–49% внутри раздела: REQ:36 <> REQ:48/,
+  );
+  // Полоса 40–49% (пакет P, QC 05:29 CET): снятая классификация
+  // пары полосы между разделами — красный поименно.
+  assert.throws(
+    () =>
+      checkDoc(
+        doc.replace(
+          '| Прогноз Platt/Brier честная калибровка | п. 46 |',
+          '| Прогноз Platt/Brier | п. 46 |',
+        ),
+        titles,
+      ),
+    /непомеченная пара полосы 40–49% между разделами: Прогноз Platt\/Brier честная калибровка <> п\. 46/,
+  );
+  // Снятая классификация пары полосы внутри раздела — красный поименно.
+  assert.throws(
+    () => checkDoc(doc.replace('| REQ:18 | REQ:126 |', '| REQ:18 | REQ:125 |'), titles),
+    /непомеченная пара полосы 40–49% внутри раздела: REQ:18 <> REQ:126/,
+  );
+  // Новая пара на 43% в названиях без классификации — красный поименно.
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace(
+          /^REQ\|24\|.*$/m,
+          'REQ|24|Синхронизация сессии с ПК: журнал переноса профиля на устройства|частично',
+        ),
+      ),
+    /непомеченная пара полосы 40–49% внутри раздела: REQ:24 <> REQ:27/,
+  );
+  // Устаревшее раскрытое число полосы в честной границе — красный.
+  const { band, intraBand } = checkDoc(doc, titles);
+  const bandTotal = band.length + intraBand.length;
+  assert.throws(
+    () =>
+      checkDoc(doc.replace(`${bandTotal} пар в полосе`, `${bandTotal - 1} пар в полосе`), titles),
+    new RegExp(
+      `честная граница не раскрывает полосу 40–49% поименно: пар по пересчёту ${bandTotal}`,
+    ),
+  );
+  // Пакет W (QC 06:14 CET): возвращённая устаревшая фраза честной
+  // границы краснеет поименно, включая вариант с другим числом и
+  // заголовок файла названий; нынешний документ выше зелёный целиком.
+  assert.throws(
+    () =>
+      checkDoc(
+        `${doc}\nв полосе 40–49% под порогом близости — 39 пар, из них классифицирована поименно одна, остальные 38 детектор классифицировать не требует.\n`,
+        titles,
+      ),
+    /устаревшая противоречащая проза честной границы вернулась поименно в документе пересечений: «остальные 38 детектор классифицировать не требует»/,
+  );
+  assert.throws(
+    () => checkDoc(`${doc}\nостальные 37 детектор классифицировать не требует.\n`, titles),
+    /устаревшая противоречащая проза честной границы вернулась поименно в документе пересечений: «остальные 37 детектор классифицировать не требует»/,
+  );
+  assert.throws(
+    () => checkDoc(`${doc}\nиз них классифицирована поименно одна.\n`, titles),
+    /устаревшая противоречащая проза честной границы вернулась поименно в документе пересечений: «из них классифицирована поименно одна»/,
+  );
+  assert.throws(
+    () =>
+      checkDoc(
+        doc,
+        titles.replace(
+          '# Реестр 338',
+          '# Реестр 338\nостальные 38 детектор классифицировать не требует',
+        ),
+      ),
+    /устаревшая противоречащая проза честной границы вернулась поименно в заголовке файла названий: «остальные 38 детектор классифицировать не требует»/,
   );
   // П23RG234 проба (QC 20:14): ложное заявление о статусах краснеет.
   assert.throws(
