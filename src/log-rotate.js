@@ -613,11 +613,12 @@ function pruneCrashDumps(dir, opts) {
   } catch (_e) {
     // IB15-230: контракт «никогда не бросает» — и на битых аргументах.
     if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(_e);
-    return { scanned: 0, removed: [], kept: 0 };
+    return { scanned: 0, removed: [], kept: 0, failedRemovals: 0 };
   }
 }
 function pruneCrashDumpsInner(dir, opts) {
-  if (typeof dir !== 'string' || !dir) return { scanned: 0, removed: [], kept: 0 };
+  if (typeof dir !== 'string' || !dir)
+    return { scanned: 0, removed: [], kept: 0, failedRemovals: 0 };
   // П31ZLW: поля opts читаются один раз; бросающий геттер — чистка
   // не идёт вслепую по дефолтам.
   const o = {};
@@ -626,7 +627,7 @@ function pruneCrashDumpsInner(dir, opts) {
       o[k] = opts && (typeof opts === 'object' || typeof opts === 'function') ? opts[k] : undefined;
     } catch (e) {
       if (globalThis.__blitzNoteSwallowed) globalThis.__blitzNoteSwallowed(e);
-      return { scanned: 0, removed: [], kept: 0 };
+      return { scanned: 0, removed: [], kept: 0, failedRemovals: 0 };
     }
   }
   // DQ-F26-230: дробный keep (0.5) — не явный keep=0: дефолт.

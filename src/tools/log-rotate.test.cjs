@@ -156,9 +156,20 @@ test('дампы: нет каталога / пустой каталог — че
       scanned: 0,
       removed: [],
       kept: 0,
+      failedRemovals: 0,
     });
-    assert.deepEqual(LogRotate.pruneCrashDumps(dir), { scanned: 0, removed: [], kept: 0 });
-    assert.deepEqual(LogRotate.pruneCrashDumps(''), { scanned: 0, removed: [], kept: 0 });
+    assert.deepEqual(LogRotate.pruneCrashDumps(dir), {
+      scanned: 0,
+      removed: [],
+      kept: 0,
+      failedRemovals: 0,
+    });
+    assert.deepEqual(LogRotate.pruneCrashDumps(''), {
+      scanned: 0,
+      removed: [],
+      kept: 0,
+      failedRemovals: 0,
+    });
   } finally {
     cleanup(dir);
   }
