@@ -1,4 +1,4 @@
-
+// biome-ignore-all format: уплотнённый модуль.
 window.diagnosticsHtml = function diagnosticsHtml() {
   const d = S.diagnostics || {};
   const checks = Array.isArray(d.checks) ? d.checks.slice() : [];
@@ -284,7 +284,6 @@ window.licenseHtml = function licenseHtml() {
     expiresAt: null,
     dateText: null,
   };
-  // П23BN-FT04/FT01: жёсткий статус ключа — своим именем до триальных веток (EL05).
   const hardKeyLines = {
     frozen:
       '<b>Ключ временно заморожен.</b> Pro отключён — напишите продавцу. Пробный период при сохранённом ключе не начнётся и не сгорит.',
