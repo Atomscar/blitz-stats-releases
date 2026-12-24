@@ -156,3 +156,94 @@ test('web: «Новая сессия» с чужой вкладки не мер�
   assert.equal(els.tabSession.clicks, 1, 'перехода на вкладку «Сессия» нет');
   assert.equal(btn.clicks, 1, 'кнопка сброса сессии не нажата после перехода');
 });
+
+// ПAY234 (QC 09:54): повторная команда, пока поле/кнопка не появились,
+// не плодит параллельные интервалы и стопку одинаковых тостов —
+// общая ручка гасит прежнее ожидание, предупреждение ровно одно.
+function runCmdRepeat(code, id, els, extra) {
+  const timers = new Map();
+  let nextId = 1;
+  const sandbox = Object.assign(
+    {
+      document: { getElementById: (x) => els[x] || null },
+      setTimeout: () => 0,
+      setInterval: (fn) => {
+        const tid = nextId++;
+        timers.set(tid, fn);
+        return tid;
+      },
+      clearInterval: (tid) => timers.delete(tid),
+      S: { account: { nickname: 'Nick' }, settings: {} },
+      window: {},
+      console,
+    },
+    extra || {},
+  );
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(code, sandbox);
+  return {
+    sandbox,
+    timers,
+    call: () => sandbox.runPremiumCommand(id),
+    tick: (n) => {
+      for (let i = 0; i < n; i++) for (const fn of [...timers.values()]) fn();
+    },
+  };
+}
+
+for (const [name, code] of [
+  ['exe', () => extractRun(read(path.join(SRC, 'renderer', 'cmdk-palette232.js')))],
+  ['web', () => extractRun(read(path.join(WEB, 'cmdk-palette-web232.js')))],
+]) {
+  test(name + ': повторный «Найти игрока» — один интервал, один тост', (t) => {
+    if (name === 'web' && !HAS_WEB)
+      return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+    const toasts = [];
+    const els = { tabMain: el() };
+    const h = runCmdRepeat(code(), 'search', els, {
+      showGenericToast: (x) => toasts.push(x),
+      announceLive() {},
+    });
+    h.call();
+    h.call();
+    h.call();
+    assert.equal(h.timers.size, 1, 'параллельные интервалы ожидания: ' + h.timers.size);
+    h.tick(50);
+    assert.equal(h.timers.size, 0, 'интервал не погашен по пределу попыток');
+    assert.equal(toasts.length, 1, 'стопка одинаковых предупреждений: ' + toasts.length);
+    // После предела ручка свободна: новый вызов снова ждёт и предупреждает один раз.
+    h.call();
+    assert.equal(h.timers.size, 1, 'повтор после предела не завёл ожидание');
+    h.tick(50);
+    assert.equal(toasts.length, 2, 'второе ожидание не дало своё одно предупреждение');
+    // Поле появилось во время ожидания: фокус один раз, тоста нет.
+    const field = el();
+    h.call();
+    h.call();
+    els.inNickMain = field;
+    h.tick(3);
+    assert.equal(field.focused, 1, 'фокус поля не один раз: ' + field.focused);
+    assert.equal(toasts.length, 2, 'лишний тост при появившемся поле');
+    assert.equal(h.timers.size, 0, 'интервал жив после фокуса');
+  });
+}
+
+test('web: повторная «Новая сессия» — один интервал, один тост', (t) => {
+  if (!HAS_WEB)
+    return t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
+  const code = extractRun(read(path.join(WEB, 'cmdk-palette-web232.js')));
+  const toasts = [];
+  const els = { tabSession: el() };
+  const h = runCmdRepeat(code, 'new-session', els, {
+    showGenericToast: (x) => toasts.push(x),
+    announceLive() {},
+  });
+  h.call();
+  h.call();
+  h.call();
+  assert.equal(h.timers.size, 1, 'параллельные интервалы ожидания сессии: ' + h.timers.size);
+  h.tick(50);
+  assert.equal(h.timers.size, 0, 'интервал сессии не погашен по пределу');
+  assert.equal(toasts.length, 1, 'стопка предупреждений сессии: ' + toasts.length);
+});

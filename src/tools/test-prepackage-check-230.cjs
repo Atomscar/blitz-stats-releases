@@ -112,7 +112,12 @@ try {
   const helper = path.join(pkgDir, 'helper.js');
   write(helper, "'use strict';\nmodule.exports = 1;\n");
   const app = path.join(pkgDir, 'app.js');
-  write(app, "'use strict';\nconst helper = require('./helper.js');\nconsole.log(helper);\n");
+  // AX: чистые фикстуры (app/noted/main ниже) чисты для biome при любом
+  // конфиге — без 'use strict' (дефолт: noRedundantUseStrict) и без
+  // кавычек в строках (проект single, дефолт double: format краснел бы
+  // при любом одном выборе). Предмет проверки здесь не strict/кавычки,
+  // а require в build.files; грязный пакет по-прежнему FAIL поименно.
+  write(app, 'const helper = require(`./helper.js`);\nconsole.log(helper);\n');
   const base = ['--package-json', packageJson, '--registry', registry];
 
   /* 1. Чистый пакет: PASS, exit 0, FAIL=0 (SKIP ручного чеклиста честно есть). */
@@ -157,14 +162,11 @@ try {
   write(
     noted,
     [
-      "'use strict';",
-      "const label = 'catch {} в строке не код';",
+      // AX: однострочная форма без вложенных блоков — отступы проекта
+      // (2 пробела) и дефолта biome (таб) несовместимы в одном файле.
+      'const label = `catch {} в строке не код`;',
       'function noteSwallowed(_e) {}',
-      'try {',
-      '  throw new Error(label);',
-      '} catch (e) {',
-      '  noteSwallowed(e);',
-      '}',
+      'Promise.reject(new Error(label)).catch((e) => noteSwallowed(e));',
       '',
     ].join('\n'),
   );
@@ -219,7 +221,7 @@ try {
 
   /* 9. main.js ratchet: вырос — FAIL, не вырос — PASS, нет файла — SKIP. */
   const mainJs = path.join(pkgDir, 'main.js');
-  write(mainJs, `'use strict';\n${'console.log(1);\n'.repeat(9)}`);
+  write(mainJs, 'console.log(1);\n'.repeat(10)); // AX: 10 строк без 'use strict' (см. app.js)
   const ratchet = path.join(root, 'main-ratchet.json');
   write(ratchet, `${JSON.stringify({ mainJsLines: 5 })}\n`);
   r = runGate([...base, '--id', 'ZZ', '--ratchet', ratchet, '--files', mainJs]);

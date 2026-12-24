@@ -469,16 +469,28 @@ function runPremiumCommand(id) {
       }
       return false;
     };
-    if (focusSearch232()) return;
+    if (focusSearch232()) {
+      if (window.__cmdkSearchWait234) {
+        clearInterval(window.__cmdkSearchWait234);
+        window.__cmdkSearchWait234 = null;
+      }
+      return;
+    }
     var tab232 = document.getElementById('tabMain');
     if (tab232)
       tab232.click(); /* П23CMDK232 поле поиска только на вкладке «Статистика»: с чужих вкладок команда переходит туда и ждёт поле, а не умирает молча */
+    // ПAY234 (QC 09:54): общая ручка ожидания — повторная команда
+    // гасит прежний интервал, а не плодит параллельные со стопкой
+    // одинаковых предупреждений; предупреждение ровно одно.
+    if (window.__cmdkSearchWait234) clearInterval(window.__cmdkSearchWait234);
     var tries232 = 0;
     var iv232 = setInterval(function () {
       if (focusSearch232()) {
         clearInterval(iv232);
+        if (window.__cmdkSearchWait234 === iv232) window.__cmdkSearchWait234 = null;
       } else if (++tries232 > 40) {
         clearInterval(iv232);
+        if (window.__cmdkSearchWait234 === iv232) window.__cmdkSearchWait234 = null;
         if (typeof showGenericToast === 'function')
           showGenericToast(
             'Поле поиска игрока не появилось — откройте вкладку «Статистика».',
@@ -486,6 +498,7 @@ function runPremiumCommand(id) {
           );
       }
     }, 50);
+    window.__cmdkSearchWait234 = iv232;
     return;
   }
 }

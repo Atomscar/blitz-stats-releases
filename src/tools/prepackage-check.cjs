@@ -666,9 +666,25 @@ function biomeConfigFor(opts, target, packageDir) {
     const parent = path.dirname(dir);
     dir = parent === dir ? null : parent;
   }
+  // AX (CI coverage 2e5ccc1): фикстуры пакета лежат в /tmp вне дерева,
+  // поиск вверх конфига не находит, а exeV2Join зависит от имени папки
+  // workspace (blitz-stats-exe-v2 рядом) — в CI checkout называется
+  // иначе, fallback промахивался и biome брал дефолтный конфиг:
+  // 'use strict' + одинарные кавычки чистых фикстур краснели
+  // (noRedundantUseStrict + format, 47/4 вместо 51/0), локально тот же
+  // тест зелёный. Конфиг проекта ищем детерминированно от самого
+  // инструмента: tools/../ (конфиг в дереве приложения) и tools/../../
+  // (корень репозитория над src-build — раскладка CI и локальная);
+  // exeV2Join остаётся последним legacy-кандидатом.
   return firstExisting([
     packageDir && path.join(packageDir, 'biome.json'),
+    packageDir && path.join(packageDir, 'biome.jsonc'),
     packageDir && path.join(packageDir, '..', 'biome.json'),
+    packageDir && path.join(packageDir, '..', 'biome.jsonc'),
+    path.join(__dirname, '..', 'biome.json'),
+    path.join(__dirname, '..', 'biome.jsonc'),
+    path.join(__dirname, '..', '..', 'biome.json'),
+    path.join(__dirname, '..', '..', 'biome.jsonc'),
     ...exeV2Join('biome.json'),
   ]);
 }
