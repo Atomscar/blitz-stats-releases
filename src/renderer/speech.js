@@ -1,12 +1,8 @@
 // Blitz Stats — озвучка «Умного разбора» (идея №20).
 // Web Speech API (speechSynthesis) — встроен в Chromium/Electron,
-// бесплатно, без сервера и без ключа. Кнопка «Прослушать разбор» —
-// опция, а не замена текста: русских голосов в системе может не быть
 // (тогда честно говорим об этом, а не молчим).
-// Модуль живёт в РЕНДЕРЕ (renderer), не в main: speechSynthesis есть
 // только в окне Chromium. UMD: работает и в браузере, и в Node
 // (в Node — isSupported() === false, speak() возвращает честную ошибку).
-// Никаких звёздочек и markdown в озвучке: текст чистится перед чтением.
 
 ((root, factory) => {
   if (typeof module === 'object' && module.exports) module.exports = factory();
