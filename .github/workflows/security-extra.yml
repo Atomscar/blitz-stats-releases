@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -91,7 +91,7 @@ jobs:
         # steps.osv.outcome (см. Upload SARIF ниже) на него больше
         # никто не ссылается; мёртвый id не оставляем.
         if: steps.lockfile.outputs.path != ''
-        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+        uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
         with:
           # Путь lockfile — из шага выше (P2 (e)): он совпадает с тем,
           # что реально есть в репозитории, а не захардкожен в src/.
@@ -127,7 +127,7 @@ jobs:
         # шаг visibly skipped, а не молчаливый провал. Защита от
         # устаревшего файла — rm -f osv.sarif в шаге lockfile выше.
         if: github.repository == 'Atomscar/blitz-stats-releases' && steps.lockfile.outputs.path != '' && hashFiles('osv.sarif') != ''
-        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: osv.sarif
         # Фаза57 фронтE: continue-on-error убран — условие выше уже
@@ -173,7 +173,7 @@ jobs:
     # step-level и маскировал checkout); находки скана advisory через
     # || true в шаге, инфра-провалы (curl/sha256/tar) краснеют видимо.
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -185,7 +185,7 @@ jobs:
           tar -xzf /tmp/betterleaks.tar.gz -C /tmp betterleaks
           /tmp/betterleaks git --redact --report-format sarif --report-path betterleaks.sarif . || true
           ls -l betterleaks.sarif || echo "SARIF не создан — см. лог выше"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: betterleaks-sarif
