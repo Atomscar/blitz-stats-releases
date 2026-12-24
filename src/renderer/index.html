@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-FCIYDu6IA6bOxsRo7CXAmBUR8nlicb3V8ycR4l702U8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-CXYzClSmNY63S8F5hQIA3ChwaU3hj2U4EytH1VdyLQ0='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -3091,7 +3091,7 @@ function applyUiZoom(z, announce){
   try { document.documentElement.style.zoom = String(__uiZoom); document.documentElement.style.setProperty('--ui-zoom', String(__uiZoom)); if (__uiZoomWritten !== __uiZoom) { localStorage.setItem(__uiZoomKey, String(__uiZoom)); __uiZoomWritten = __uiZoom; } } catch (e) { noteSwallowedError(e); }
   persistUiZoom230(); // П27GW-WZ03
   // DH1714-LN05: граница названа честно, кнопки на границах отключены.
-  if (announce) announceLive(__uiZoom === __prevZoom && z !== __uiZoom ? 'Масштаб интерфейса ' + Math.round(__uiZoom * 100) + '% — ' + (__uiZoom >= 2 ? 'максимум' : 'минимум') : 'Масштаб интерфейса ' + Math.round(__uiZoom * 100) + '%');
+  if (announce) announceLive((__uiZoom <= 0.5 || __uiZoom >= 2) ? /* П23ZB234 граница названа и при удержании */ 'Масштаб интерфейса ' + Math.round(__uiZoom * 100) + '% — ' + (__uiZoom >= 2 ? 'максимум' : 'минимум') : 'Масштаб интерфейса ' + Math.round(__uiZoom * 100) + '%');
   const zv = document.getElementById('uiZoomVal'); if (zv) zv.textContent = Math.round(__uiZoom * 100) + '%'; // П23U-BH5
   const __zm = document.getElementById('btnUiZoomMinus'); if (__zm) setAriaDisabled(__zm, __uiZoom <= 0.5); /* П25BX-NX04: фокус не падает на body на границе */
   const __zp = document.getElementById('btnUiZoomPlus'); if (__zp) setAriaDisabled(__zp, __uiZoom >= 2);
@@ -3108,7 +3108,7 @@ if (typeof MODE !== 'undefined') {
     if (typeof S !== 'undefined' && S && S.settings) S.settings.widgetScale = next;
     clearTimeout(__wScaleGestureTimer230);
     __wScaleGestureTimer230 = setTimeout(() => { try { saveSettingsCaught({ widgetScale: next }); } catch (e) { noteSwallowedError(e); } }, 250);
-    if (announce) announceLive('Масштаб виджета ' + Math.round(next * 100) + '%' + (next === cur && target !== next ? (next >= 2 ? ' — максимум' : ' — минимум') : ''));
+    if (announce) announceLive('Масштаб виджета ' + Math.round(next * 100) + '%' + (next <= 0.9 || next >= 2 ? (next >= 2 ? ' — максимум' : ' — минимум') : '') /* П23ZB234 */);
     return next;
   };
   let __uiNarrowRaf = 0; // П23BJ-FI04: resize только узкая раскладка, слияние в кадр, без записи зума
