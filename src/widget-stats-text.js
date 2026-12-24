@@ -230,7 +230,7 @@ function createWidgetStatsText(deps) {
     const nick = cleanNick(d.nickname);
     lines.push('Blitz Stats' + (nick ? ' — ' + nick : ''));
     const c = d.career || null;
-    let careerBattles = null; // HX03-230: граница серии ниже
+    let subsetBound = null; // AR234: граница сессии/серии ниже
     if (c) {
       const parts = [];
       // ПАQ230: битый totalBattles не прячет валидный regularBattles.
@@ -243,7 +243,10 @@ function createWidgetStatsText(deps) {
         totalCount != null && regularCount != null
           ? Math.max(totalCount, regularCount)
           : (totalCount ?? regularCount);
-      careerBattles = bCount;
+      // AR234 (QC 08:54): сессия и серия — подмножество обычных боёв
+      // (дельта/журнал обычных), не всех режимов: граница — обычные,
+      // когда известны, иначе total как единственный известный потолок.
+      subsetBound = regularCount != null ? regularCount : totalCount;
       // П28NT28DH-NT02: винрейт/средний — обычных боёв, рядом с ними
       // обычные бои всегда, и при большем total; total — отдельной частью.
       const mainCount = regularCount != null ? regularCount : bCount;
@@ -291,7 +294,7 @@ function createWidgetStatsText(deps) {
     const s = d.session || null;
     const sBattles = s ? strictCount(s.battles) : null;
     // IS14-230: сессия больше карьеры — противоречие, не два факта.
-    if (sBattles != null && !(careerBattles != null && sBattles > careerBattles)) {
+    if (sBattles != null && !(subsetBound != null && sBattles > subsetBound)) {
       if (sBattles > 0) {
         const parts = [
           fmtCount(sBattles, copyLang) +
@@ -352,8 +355,7 @@ function createWidgetStatsText(deps) {
       d.streak && typeof d.streak.kind === 'string' ? d.streak.kind.trim().toUpperCase() : null;
     // JQ10b-230: сессия скрыта как противоречие (больше карьеры) —
     // серия из той же сессии не печатается отдельным «фактом».
-    const sessionContradiction =
-      sBattles != null && careerBattles != null && sBattles > careerBattles;
+    const sessionContradiction = sBattles != null && subsetBound != null && sBattles > subsetBound;
     // IS15-230: счётчик карьеры присутствует, но невозможен (>COUNT_MAX):
     // серия без границы сессии не факт.
     const careerCountInvalid =
@@ -390,7 +392,7 @@ function createWidgetStatsText(deps) {
       streakN > 0 &&
       (sBattles == null || streakN <= sBattles) &&
       // HX03-230: серия длиннее известной карьеры — противоречие.
-      (careerBattles == null || streakN <= careerBattles) &&
+      (subsetBound == null || streakN <= subsetBound) &&
       (!careerCountInvalid || (sBattles != null && streakN <= sBattles)) &&
       (streakKind === 'W' || streakKind === 'L') &&
       streakWinsOkZFW /* DH1729D16-ZFW04 */

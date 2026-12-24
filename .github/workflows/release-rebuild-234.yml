@@ -1,4 +1,5 @@
 name: Release rebuild 2.3.4 (QC fixes before channel)
+# Пересборка: skip-allowlist и граница копируемой статистики AR, QC 08:54 CET 24 Dec 2026.
 # Пересборка: ремонт регрессий catch-baseline и HI02, пакет AP, 24 Dec 2026.
 # Пересборка: ремонт красных гейтов AN и сторож заглушек AO, QC 08:24 CET 24 Dec 2026.
 # Пересборка: перебор AD–AM, QC 07:09–07:59 CET 24 Dec 2026, гейты AF.

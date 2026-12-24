@@ -102,7 +102,7 @@ test('ПAG234 exe: настоящий страж — чужая подпись, 
 test('ПAG234 web: совет тренера и разбор аккаунта/сессии со стражем показа', (t) => {
   const webMain = path.join(WEB, 'web-blitz.js');
   if (!fs.existsSync(webMain)) {
-    t.skip('дерево сайта не найдено рядом — сверка только локально');
+    t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
     return;
   }
   const main = fs.readFileSync(webMain, 'utf8');

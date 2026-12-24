@@ -55,7 +55,7 @@ test('П23AC234 достижения не округляются до порог
     ['web', path.join(web, 'index.html')],
   ]) {
     if (!fs.existsSync(p)) {
-      t.skip(name + ' дерево недоступно');
+      t.skip('второе дерево не найдено рядом (blitz-stats-web) — сверка только локально');
       continue;
     }
     const { ctx, src } = achievementFormatters(p);
