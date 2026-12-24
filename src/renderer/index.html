@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-6iZpbGqkxHUTMrCTtrMD0UOEKQfIszvjbBEb+Bt0p4s='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-gIZ0hG0fRK5N7/JIEczg1g2RaxE7ESU2JB3nJ9fgizQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; media-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <title>Blitz Stats</title>
 <link rel="preload" href="../assets/fonts/inter-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="../assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -5421,11 +5421,11 @@ function renderInner(){
   document.body.dataset.uiStyle = S.settings.uiStyle || 'classic';
   const ach = [
     {t:'Ветеран', d:'30 000 обычных боёв', got: Number.isSafeInteger(c.regularBattles) && c.regularBattles>=30000 && c.regularBattles<=1000000, /* DH1654-LA02 домен */ cur: fmt(c.regularBattles)+' / 30 000'},
-    {t:'Снайпер', d:'Точность 80%+', got: typeof c.hitRate==='number' && Number.isFinite(c.hitRate) && 80<=c.hitRate && c.hitRate<=100, cur: pct(c.hitRate)}, /* ПDH1059D15-YU05 строка не открывает */
-    {t:'Несокрушимый', d:'Выживаемость 45%+', got: typeof c.survival==='number' && Number.isFinite(c.survival) && 45<=c.survival && c.survival<=100, cur: pct(c.survival)}, /* ПDH1059D15-YU05 */
-    {t:'Гроза танков', d:'Коэффициент уничтожения 1,80+', got: c.destructionRatio === Infinity || (Number.isFinite(c.destructionRatio) && c.destructionRatio>=1.8 && c.destructionRatio<=700), /* QC232 */ cur: fmtDec230(c.destructionRatio, 2, true)} /* П23BW-GU06 */,
+    {t:'Снайпер', d:'Точность 80%+', got: typeof c.hitRate==='number' && Number.isFinite(c.hitRate) && 80<=c.hitRate && c.hitRate<=100, cur: pctVsTarget230(c.hitRate, 80)} /* П23AC234 */, /* ПDH1059D15-YU05 строка не открывает */
+    {t:'Несокрушимый', d:'Выживаемость 45%+', got: typeof c.survival==='number' && Number.isFinite(c.survival) && 45<=c.survival && c.survival<=100, cur: pctVsTarget230(c.survival, 45)} /* П23AC234 */, /* ПDH1059D15-YU05 */
+    {t:'Гроза танков', d:'Коэффициент уничтожения 1,80+', got: c.destructionRatio === Infinity || (Number.isFinite(c.destructionRatio) && c.destructionRatio>=1.8 && c.destructionRatio<=700), /* QC232 */ cur: fmtDec230(c.destructionRatio, c.destructionRatio < 1.8 ? 3 : 2, true)} /* П23AC234 */ /* П23BW-GU06 */,
     {t:'Рекордный бой', d:'7 000+ урона за бой', got: typeof c.recordDamage==='number' && Number.isFinite(c.recordDamage) && 7000<=c.recordDamage && c.recordDamage<=50000, cur: fmt(c.recordDamage)}, /* ПDH1059D15-YU05 кап боя 50000 П28LD28-LD02 */
-    {t:'Огневая сессия', d:'Средний урон сессии 2 000+ (мин. 3 боя)', got: !!(ses && Number.isSafeInteger(ses.battles) && ses.battles >= 3 && typeof ses.avgDamage === 'number' && Number.isFinite(ses.avgDamage) && ses.avgDamage >= 2000 && ses.avgDamage <= 20000), cur: ses && ses.avgDamage != null ? fmt(ses.avgDamage) : '—' /* П23BW-GU07 */}
+    {t:'Огневая сессия', d:'Средний урон сессии 2 000+ (мин. 3 боя)', got: !!(ses && Number.isSafeInteger(ses.battles) && ses.battles >= 3 && typeof ses.avgDamage === 'number' && Number.isFinite(ses.avgDamage) && ses.avgDamage >= 2000 && ses.avgDamage <= 20000), cur: ses && ses.avgDamage != null ? numVsTarget230(ses.avgDamage, 2000) : '—' /* П23AC234 */ /* П23BW-GU07 */}
   ];
   const goals = S.goals && S.goals.length ? S.goals : []; // ПDH0846-BX03 фантомной цели по умолчанию нет
   // 2.2.3: текущее значение цели — ВСЕГДА живая цифра карьеры по
@@ -11208,7 +11208,6 @@ function applyHoverDim() {
 // никуда (курсор ушёл в игру/на другой монитор), потеря фокуса окном
 // и скрытие окна. Затухание — CSS transition, reduced-motion его гасит.
 function setWidgetHover(on) {
-  // UX 13 Dec: сквозной режим пропускает клики только по пустому фону; кнопки/плашка всегда кликабельны, hover не прячем.
   if (wHover && !on) wHoverOffAt = Date.now(); // ПН: окно затухания для intent-сторожа
   wHover = !!on;
   document.documentElement.classList.toggle('w-hover', wHover);
@@ -12767,7 +12766,6 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
       // HQ05-230: ручка с клавиатуры — Enter/Space тот же док, что двойной клик.
       grip.addEventListener('keydown', async (e) => { if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing) return; const dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }; const d = dirs[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); const step = e.shiftKey ? 50 : 10; const r = window.blitz.moveWidgetBy ? await window.blitz.moveWidgetBy(d[0] * step, d[1] * step).catch(() => null) : null; if (typeof announceLive === 'function') announceLive(r && r.ok ? 'Плашка виджета: x ' + r.x + ', y ' + r.y : r && r.reason === 'locked' ? 'Перемещение плашки заблокировано в настройках виджета' : 'Не удалось переместить плашку виджета'); return; } if(e.shiftKey||e.repeat) return; if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); e.stopPropagation(); const before234 = !!(S.settings && S.settings.widgetDocked); const r234 = window.blitz.toggleWidgetDock ? await window.blitz.toggleWidgetDock().catch(() => before234) : before234; if (r234 === before234 && typeof announceLive === 'function') announceLive('Переключить док виджета не удалось', { assertive: true }); renderDirect(); }); // DH1519 П23WP234-JC05 П28KU28-KW02 стрелки двигают плашку
     }
-    // П234-HOVER: авто-непрозрачность при наведении убрана — владелец проверял прозрачность мышью над плашкой и видел сплошной фон при любом ползунке (побег 23 Dec 13:51).
     // widget-v2 p.10: first-run chooser — one-time, three cards.
     document.querySelectorAll('[data-obview]').forEach((b) => { b.addEventListener('click', async () => {
       const view = b.dataset.obview;
@@ -13077,7 +13075,6 @@ function renderWidget(c, ses, rated, careerBattles, careerWinrate, careerDmg){
     ? `<span class="w-goal"${IS_WIDGET_SETTINGS?'':' tabindex="0"'} data-tip="${escTipHtml(S.widgetGoal.title)}"><span class="lab">Цель дня</span>${pctRingHtml(S.widgetGoal.pct, S.widgetGoal.done ? '#2ee66b' : '#5aa2ff', 'Прогресс цели дня', 36)}<span class="w-goal-txt">${escHtml(S.widgetGoal.label)}${S.widgetGoal.done ? ' ✓' : ''}</span></span>` : '';
   const sparkHtml = (S.widgetSpark && !isCompact && !(S.settings && S.settings.widgetAutoCompactActive) && ['main','session','career','tanks'].indexOf(v) >= 0)
     ? `<span class="w-spark"${IS_WIDGET_SETTINGS?'':' tabindex="0"'} data-tip="Винрейт сессии по боям: сейчас ${pct(S.widgetSpark.data.winrate)} (${fmt(S.widgetSpark.data.battles)} ${plural(S.widgetSpark.data.battles, 'бой', 'боя', 'боёв')})"><span class="lab">Тренд</span>${S.widgetSpark.svg}</span>` : '';
-  // П26DM-230 SD01: syncLine объявляется в renderWidget (раньше шаблон ссылался на переменную чужой функции — ReferenceError полного рендера).
   const syncLine = (S.sessionSync && S.sessionSync.note && ['main','session','tanks'].indexOf(v) >= 0) ? `<div class="w-stale"${IS_WIDGET_SETTINGS?'':' tabindex="0"'} data-tip="${escHtml(S.sessionSync.note)}. Сводка сессии и строки танков берутся из одного снимка; подпись честно называет, какой источник ещё догоняет">${escHtml(S.sessionSync.note)}</div>` : '';
   document.getElementById('app').innerHTML = (IS_WIDGET_SETTINGS ? '<div inert aria-hidden="true" style="display:contents">' : '') + `<div class="${stripCls}${itemsArr.length >= 4 ? ' w-items-4' : ''}" style="--w-ts:${wTextScale}" data-tip="Виджет: вид ${vName}. ${(S.settings && S.settings.widgetLocked) ? 'Перетаскивание заблокировано в настройках' : 'Перетаскивайте за любую область'}, двойной клик — полная версия, правый клик — меню">${head}${items}${goalHtml}${sparkHtml}${controls}</div>${tiltLine}${adviceLine}${tanksBlock}${syncLine}${subLine}${wStale ? `<div class="w-stale"${IS_WIDGET_SETTINGS?'':' tabindex="0"'} data-tip="${escHtml(wStale.label)}. Статистика не обновлялась с этого времени — показаны последние успешные данные">${escHtml(wStale.label)}</div>` : ''}${onboard}` + (IS_WIDGET_SETTINGS ? '</div>' : ''); /* DH1009D16-ZAQ04 превью целиком инертно и скрыто от AT */
   bindStrip();
