@@ -5581,6 +5581,16 @@ Section "Uninstall"
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MsgRunning)" /SD IDCANCEL IDRETRY un_check_running
     Abort
   ${EndIf}
+  ; П23UD234 (QC 04:14): вопрос об удалении данных задаётся ДО
+  ; удаления файлов программы, пока приложение ещё можно открыть и
+  ; деактивировать ключ на вкладке «Лицензия» для переноса. Раньше
+  ; совет из вопроса приходил после сноса exe. Тихий режим /SD IDNO
+  ; данные сохраняет без вопросов, как раньше.
+  StrCpy $WipeData 0
+  MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "$(MsgDeleteData)" /SD IDNO IDYES un_wipe_data IDNO un_keep_data
+  un_wipe_data:
+    StrCpy $WipeData 1
+  un_keep_data:
   ; 2.2.7 пакет 6д: автозапуск не переживает удаление приложения.
   ; Electron пишет значение electron.app.<app name> в HKCU Run;
   ; Windows при отключении в Параметрах добавляет деактивацию в
@@ -5826,16 +5836,15 @@ Delete "$SMPROGRAMS\${APPNAME}\Видалити ${APPNAME}.lnk" ; ПDH0626D16-XE
   ${If} $3 == 0
     RMDir /r "$LOCALAPPDATA\blitz-stats"
   ${EndIf}
-  StrCpy $WipeData 0
-  MessageBox MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION "$(MsgDeleteData)" /SD IDNO IDYES un_wipe_data IDNO un_keep_data
-  un_wipe_data:
-    StrCpy $WipeData 1
+  ; П23UD234: ответ на вопрос о данных получен в начале секции,
+  ; здесь только исполнение по $WipeData.
+  ${If} $WipeData == 1
     System::Call 'kernel32::GetFileAttributesW(w "$APPDATA\${APPNAME}") i.r2'
     IntOp $3 $2 & 1024
     ${If} $3 == 0
       RMDir /r "$APPDATA\${APPNAME}"
     ${EndIf}
-  un_keep_data:
+  ${EndIf}
   ; П06UP232: профили для кэша, данных и списка переходов — тот же
   ; список ProfileList реестра и известные папки куста, что у ярлыков
   ; ниже, а не перебор папок ProfilesDirectory: папка-копия рядом с
