@@ -265,9 +265,13 @@ test('15:14 откат установщика возвращает дату ус
     require('node:path').join(__dirname, '..', '..', 'installer.nsi'),
     'utf8',
   );
+  // ПBA234: запись и удаление даты — один раз в едином макросе
+  // полей, макрос вставлен в оба отката поименно.
   const restores =
     nsi.match(/WriteRegStr HKLM "\$\{UNINST_KEY\}" "InstallDate" "\$PrevInstallDate"/g) || [];
-  assert.equal(restores.length, 2);
+  assert.equal(restores.length, 1);
   const deletes = nsi.match(/DeleteRegValue HKLM "\$\{UNINST_KEY\}" "InstallDate"/g) || [];
-  assert.equal(deletes.length, 2);
+  assert.equal(deletes.length, 1);
+  const inserts = nsi.match(/!insertmacro RestorePrevRegistrationFields234/g) || [];
+  assert.equal(inserts.length, 2);
 });

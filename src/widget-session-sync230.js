@@ -1,37 +1,8 @@
-// widget-session-sync230.js — единый снимок сессии виджета (2.3.0,
-// факт владельца на ПК 13 Dec 2026 15:21 CET: поражение 2244 урона,
-// виджет сверху «бои сессии 0», метрики прочерки, «ожидание боёв»,
-// данные 15:10; второй скриншот — Charlemagne 1 бой 0,00% 2244 внизу
-// уже есть, верхняя сессия всё ещё 0).
-//
-// Корень расхождения: два пути обновления одной сессии.
-// 1) Верхняя сводка (sessionStats и total в computeTrackingView)
-//    считается дельтой КАРЬЕРЫ (account/info) от базы сессии.
-// 2) Танковые строки считаются дельтой ТАНКОВ (tanks/stats) от базы
-//    отслеживания.
-// WG отдаёт эти ответы с разным кэшем: tanks/stats уже видит бой, а
-// account/info (и лёгкий предзапрос last_battle_time) ещё нет —
-// refreshStats честно пропускает полный запрос как «нет новых боёв»,
-// а строка танка уже обновилась. Итог на экране: внизу 1 бой, сверху
-// 0 и прочерки. Плюс танковый опрос троттлился полом 30 с, а бой,
-// найденный по карьере, не дёргал танковый опрос сразу — строка
-// ждала следующего тика планировщика.
-//
-// Лечение классом, а не заплаткой под скриншот:
-// - Один снимок: reconcileTracking приводит total к сумме строк,
-//   когда строки впереди карьеры (и честно помечает отставание
-//   танков, когда впереди карьера). Расхождение «верх 0 / строка 1»
-//   невозможно по построению внутри отслеживания.
-// - reconcileSession приводит верхнюю сессию к тому же снимку,
-//   когда базы сессии и отслеживания начаты вместе (выбор аккаунта,
-//   сброс сессии). Базы начаты в разное время (сессия игрового дня
-//   против отслеживания с запуска игры) — цифры НЕ смешиваются,
-//   расхождение честно помечается подписью, а не подгоняется.
-// - Немедленный push: бой записан любым путём — main сразу дёргает
-//   второй источник и broadcast, опрос остаётся страховкой.
-//   Пол танкового троттла — TRACKING_MIN_INTERVAL_MS, а не 30 с.
-// Чистый модуль без Electron: время инжектится, тестируется в node.
-
+// widget-session-sync230.js — единый снимок сессии виджета (2.3.0, факт владельца 13 Dec 2026: строка танка уже с боем, верхняя сессия 0 и прочерки).
+// Корень: верхняя сводка — дельта карьеры (account/info), танковые строки — дельта танков (tanks/stats), WG отдаёт их с разным кэшем.
+// Лечение классом: reconcileTracking приводит total к сумме строк, когда строки впереди (и помечает отставание танков, когда впереди карьера);
+// reconcileSession приводит верхнюю сессию к тому же снимку только при базах, начатых вместе, иначе расхождение честно помечается подписью;
+// бой любым путём — немедленный push второго источника, опрос страховка, пол троттла TRACKING_MIN_INTERVAL_MS. Чистый модуль, время инжектится.
 const TRACKING_MIN_INTERVAL_MS = 5000; // пол опроса танков: интервал пользователя, но не чаще 5 с
 const BASE_ALIGN_MS = 15 * 60 * 1000; // базы «начаты вместе»: выбор аккаунта/сброс ставят обе за секунды
 
@@ -219,33 +190,28 @@ function ownerCanon(v) {
     nickConflict: nickKeys.size > 1,
   };
 }
+// П24BB234 (QC 10:19): доказательство — пара номер+регион либо ник+регион с обеих сторон; ник без региона/неизвестный владелец — нет, конфликт поля ломает, переименование при паре честно.
+function ownerProvenSame(ac, bc) {
+  if (!ac || !bc || ac.nickConflict || bc.nickConflict) return false;
+  if ((ac.idGiven && !ac.idKey) || (bc.idGiven && !bc.idKey)) return false;
+  if ((ac.regGiven && !ac.regKey) || (bc.regGiven && !bc.regKey)) return false;
+  if (!ac.regKey || ac.regKey !== bc.regKey) return false;
+  if (ac.idKey && bc.idKey) return ac.idKey === bc.idKey;
+  return !!(ac.nickKey && ac.nickKey === bc.nickKey);
+}
+const ownerKnown = (c) => !!(c && (c.idKey || c.regKey || c.nickKey));
+const OWNER_KEYS_BB =
+  'accountId account_id ownerAccountId owner_account_id region ownerRegion owner_region nickname nick playerName'.split(
+    ' ',
+  );
 function rowForeignOwner(row, viewCanon, established) {
   const rc = ownerCanon(row);
   if (rc.nickConflict) return true;
   if ((rc.idGiven && !rc.idKey) || (rc.regGiven && !rc.regKey)) return true;
+  if (!ownerKnown(rc)) return false; // без владельца решает контейнер/установленный (rowsTotals)
   const vc = viewCanon || {};
-  if (rc.idKey && vc.idKey && rc.idKey !== vc.idKey) return true;
-  if (rc.regKey && vc.regKey && rc.regKey !== vc.regKey) return true;
-  if (rc.nickKey && vc.nickKey && rc.nickKey !== vc.nickKey && !(rc.idKey && rc.idKey === vc.idKey))
-    return true;
-  if (
-    rc.idKey &&
-    !vc.idKey &&
-    (vc.nickKey || vc.regKey) &&
-    !(rc.nickKey && rc.nickKey === vc.nickKey)
-  )
-    return true;
-  if (established) {
-    if (rc.idKey && established.idKey && rc.idKey !== established.idKey) return true;
-    if (rc.regKey && established.regKey && rc.regKey !== established.regKey) return true;
-    if (
-      rc.nickKey &&
-      established.nickKey &&
-      rc.nickKey !== established.nickKey &&
-      !(rc.idKey && rc.idKey === established.idKey)
-    )
-      return true;
-  }
+  if (ownerKnown(vc) && !ownerProvenSame(rc, vc)) return true;
+  if (established && !ownerProvenSame(rc, established)) return true;
   return false;
 }
 
@@ -253,6 +219,11 @@ function rowForeignOwner(row, viewCanon, established) {
 function rowsTotals(rows, view) {
   const viewCanon = ownerCanon(view);
   let establishedOwner = null;
+  // П24BB234: владелец источника виден до первой строки (любой порядок); вид с владельцем — контейнер.
+  const sourceHasRowOwner = (Array.isArray(rows) ? rows : []).some(
+    (r) =>
+      r && typeof r === 'object' && count(safeGet(r, 'battles')) > 0 && ownerKnown(ownerCanon(r)),
+  );
   const out = {
     battles: 0,
     wins: 0,
@@ -312,6 +283,11 @@ function rowsTotals(rows, view) {
     /* DH1829D16-ZGP01: строка чужого владельца не суммируется и
        помечает источник противоречием, а не чужими боями как своими. */
     if (b != null && b > 0 && rowForeignOwner(r, viewCanon, establishedOwner)) {
+      out.contradiction = true;
+      continue;
+    }
+    // П24BB234: без владельца при пустом виде и чужом установленном — противоречие.
+    if (b > 0 && !ownerKnown(viewCanon) && sourceHasRowOwner && !ownerKnown(ownerCanon(r))) {
       out.contradiction = true;
       continue;
     }
@@ -429,10 +405,21 @@ function totalsOf(total) {
 function reconcileTracking(view) {
   if (!view || typeof view !== 'object') return view;
   const viewTotal = safeGet(view, 'total'); // ZDN02
-  const rows = rowsTotals(
-    safeGet(view, 'rows'),
-    view,
-  ); /* DH1829D16-ZGP01 владелец вида для строк */
+  // П24BB234: владелец total/stats против вида — та же пара; при пустом виде total — контейнер строк.
+  const viewCanonBB = ownerCanon(view);
+  const totalCanonBB = ownerCanon(viewTotal);
+  const statsCanonBB = ownerCanon(safeGet(viewTotal, 'stats'));
+  const clashBB = (x, y) => ownerKnown(x) && ownerKnown(y) && !ownerProvenSame(x, y);
+  const ownerClashBB =
+    clashBB(totalCanonBB, viewCanonBB) ||
+    clashBB(statsCanonBB, viewCanonBB) ||
+    clashBB(statsCanonBB, totalCanonBB);
+  let rowsViewBB = view;
+  if (!ownerKnown(viewCanonBB) && ownerKnown(totalCanonBB)) {
+    rowsViewBB = safeSpread(view);
+    for (const k of OWNER_KEYS_BB) rowsViewBB[k] = safeGet(viewTotal, k);
+  }
+  const rows = rowsTotals(safeGet(view, 'rows'), rowsViewBB); // DH1829D16-ZGP01
   const career = totalsOf(viewTotal) || {
     battles: 0,
     wins: null,
@@ -489,6 +476,7 @@ function reconcileTracking(view) {
       (career.damage != null && rows.damage !== career.damage));
   const inputContradiction = !!(
     equalBattlesDiffZFZ ||
+    ownerClashBB || // П24BB234 владелец итога/stats против вида — та же пара
     career.contradiction ||
     totalBad ||
     flagBlocks(safeGet(view, 'contradiction')) || // ПDH1746D15-NR03
@@ -662,20 +650,8 @@ function startedMs(v) {
 }
 
 function sameIdentity(a, b) {
-  /* П28LD28-LD04/П28LJ28-LM04 + DH1829D16-ZGP09: ник из nickname/nick/playerName одним каноном,
-     конфликт алиасов — не тот же аккаунт; ID/регион — ownerCanon. */
-  const ac = ownerCanon(a);
-  const bc = ownerCanon(b);
-  if (ac.nickConflict || bc.nickConflict) return false;
-  if ((ac.regGiven && !ac.regKey) || (bc.regGiven && !bc.regKey)) return false;
-  if (ac.regKey && bc.regKey && ac.regKey !== bc.regKey) return false;
-  if ((ac.idGiven && !ac.idKey) || (bc.idGiven && !bc.idKey))
-    return !!(ac.nickKey && bc.nickKey && ac.nickKey === bc.nickKey);
-  if (ac.idKey && bc.idKey) return ac.idKey === bc.idKey;
-  if (ac.nickKey && bc.nickKey) return ac.nickKey === bc.nickKey;
-  const aKnown = !!(ac.idKey || ac.nickKey);
-  const bKnown = !!(bc.idKey || bc.nickKey);
-  return !aKnown && !bKnown;
+  // П28LD28-LD04/DH1829D16-ZGP09 канон алиасов; П24BB234 доказательство — только ownerProvenSame.
+  return ownerProvenSame(ownerCanon(a), ownerCanon(b));
 }
 
 // Верхняя сессия и танковый снимок — один источник, когда базы

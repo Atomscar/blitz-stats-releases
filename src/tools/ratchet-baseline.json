@@ -107,7 +107,7 @@
     "widget-extras.js": 940,
     "widget-profiles.js": 605,
     "widget-reliability.js": 645,
-    "widget-session-sync230.js": 937,
+    "widget-session-sync230.js": 913,
     "widget-ux230.js": 1304,
     "wiring-obs230.js": 602,
     "wiring230.js": 724
@@ -217,7 +217,7 @@
     "update-journal230.js": 53933,
     "wg-accuracy.js": 45055,
     "widget-extras.js": 44375,
-    "widget-session-sync230.js": 46048,
+    "widget-session-sync230.js": 45357,
     "widget-ux230.js": 61837
   }
 }

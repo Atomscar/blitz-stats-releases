@@ -338,10 +338,14 @@ test('OT07/OT08: нулевая строка не блокирует, будущ
   );
   assert.strictEqual(future.sync.aligned, false);
   const nowIso = new Date().toISOString();
+  // П24BB234: честное выравнивание несёт доказанную пару номер+регион
+  // с обеих сторон; неизвестный владелец с обеих сторон не выравнивает.
   const honest = sync.reconcileSession(
-    { battles: 0, startedAt: nowIso },
+    { battles: 0, startedAt: nowIso, accountId: 111, region: 'eu' },
     {
       startedAt: nowIso,
+      accountId: 111,
+      region: 'eu',
       rows: [{ tankId: 1, battles: 1, wins: 1, damage: 2000 }],
       total: { battles: 0 },
     },

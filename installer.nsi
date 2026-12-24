@@ -1960,6 +1960,28 @@ Var PrevEstimatedSize
 Var PrevInstallDate
 Var PrevUrlInfoAbout ; П23RB234 снимок ссылок для отката переезда
 Var PrevHelpLink
+; ПBA234 (QC 10:14 CET 24 Dec 2026): рабочие переменные единой
+; валидации снимка регистрации — дата, версия и ссылки проверяются
+; одними функциями из любого источника (реестр любого куста/вида,
+; файл-маркер прежней папки, запасной HKLM), а не по-разному.
+Var PrevSnapValue ; вход/выход валидаторов снимка: невалидное очищается
+Var PrevSnapOk
+Var PrevSnapIdx
+Var PrevSnapLen
+Var PrevSnapChar
+Var PrevSnapPrev
+Var PrevSnapDots
+Var PrevSnapHyphens
+Var PrevSnapLetters
+Var PrevSnapYear
+Var PrevSnapMonth
+Var PrevSnapDay
+Var PrevSnapDaysInMonth
+Var PrevSnapLeap
+Var PrevSnapTodayDay
+Var PrevSnapTodayMonth
+Var PrevSnapTodayYear
+Var PrevSnapTmp
 Var ArpKeyLocationZHH ; DH1914D16-ZHH02 InstallLocation проверяемого ключа ARP
 Var AssocReplayOwnsZHH ; DH1914D16-ZHH04 владение ассоциацией .wotbreplay отдельно
 Var AssocLicenseOwnsZHH ; DH1914D16-ZHH04 владение ассоциацией .blitz-license отдельно
@@ -3717,51 +3739,69 @@ LangString MsgSetupMutexSquatted ${LANG_UKRAINIAN} "Установка оста�
     SetShellVarContext all
   ${EndIf}
 !macroend
-!macro RestorePrevRegistration
+; ПBA234 (QC 10:14 CET 24 Dec 2026): все двенадцать полей
+; регистрации и EstimatedSize восстанавливаются одним макросом в
+; обоих откатах — переезда (DIR = папка прежней копии) и поверх той
+; же папки с backup (DIR = $INSTDIR). Раньше откат поверх той же
+; папки возвращал только версию и дату: ссылки, уже перезаписанные
+; секцией каноническими, и размер оставались от неудавшейся
+; установки, а откат переезда при нулевом снимке размера размер не
+; удалял, в отличие от остальных полей. Пустой снимок поля удаляет
+; значение неудавшейся установки поименно; DisplayName выводится из
+; проверенной версии снимка, UninstallString/QuietUninstallString/
+; InstallLocation/DisplayIcon пересобираются из проверенной папки
+; DIR, а не копируются дословно из реестра (тем более HKCU),
+; Publisher/NoModify/NoRepair — константы регистрации.
+!macro RestorePrevRegistrationFields234 DIR
   ${If} $PrevRegDisplayVersion != ""
     StrCpy $PrevDisplayVersion $PrevRegDisplayVersion
   ${EndIf}
+  ${If} $PrevDisplayVersion != ""
+    WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
+  ${Else}
+    WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME}"
+  ${EndIf}
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"${DIR}\Uninstall.exe$\""
+  WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"${DIR}\Uninstall.exe$\" /S"
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "${DIR}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "${DIR}\icon.ico"
+  ${If} $PrevDisplayVersion != ""
+    WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
+  ${Else}
+    DeleteRegValue HKLM "${UNINST_KEY}" "DisplayVersion" ; П23RB234 пустой снимок — новая версия не остаётся
+  ${EndIf}
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+  ${If} $PrevUrlInfoAbout != ""
+    WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "$PrevUrlInfoAbout"
+  ${Else}
+    DeleteRegValue HKLM "${UNINST_KEY}" "URLInfoAbout"
+  ${EndIf}
+  ${If} $PrevHelpLink != ""
+    WriteRegStr HKLM "${UNINST_KEY}" "HelpLink" "$PrevHelpLink"
+  ${Else}
+    DeleteRegValue HKLM "${UNINST_KEY}" "HelpLink"
+  ${EndIf}
+  ${If} $PrevInstallDate != ""
+    WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate"
+  ${Else}
+    DeleteRegValue HKLM "${UNINST_KEY}" "InstallDate" ; П23BP234 QC15:14 пустой снимок — дата неудавшейся установки не остаётся
+  ${EndIf}
+  ${If} $PrevEstimatedSize != 0
+    WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $PrevEstimatedSize
+  ${Else}
+    DeleteRegValue HKLM "${UNINST_KEY}" "EstimatedSize" ; ПBA234 нулевой снимок размера удаляется, как остальные поля
+  ${EndIf}
+!macroend
+!macro RestorePrevRegistration
   ${If} $PrevInstallLocation != ""
   ${AndIf} $PrevInstallLocation != $INSTDIR
   ${AndIf} ${FileExists} "$PrevInstallLocation\${APPNAME}.exe"
-    ${If} $PrevDisplayVersion != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
-    ${Else}
-      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME}"
-    ${EndIf}
+    ; ПBA234: поля регистрации — единым макросом обоих откатов;
     ; DH2146D16-ZJF01: UninstallString/DisplayIcon пересобираются из
-    ; проверенной папки прежней копии, дословно из реестра (тем более
-    ; HKCU) в HKLM не копируются.
-    WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" "$\"$PrevInstallLocation\Uninstall.exe$\""
-    WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" "$\"$PrevInstallLocation\Uninstall.exe$\" /S"
-    WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$PrevInstallLocation"
-    WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$PrevInstallLocation\icon.ico"
-    ${If} $PrevDisplayVersion != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
-    ${Else}
-      DeleteRegValue HKLM "${UNINST_KEY}" "DisplayVersion" ; П23RB234 пустой снимок — новая версия не остаётся
-    ${EndIf}
-    WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "${COMPANY}"
-    ${If} $PrevUrlInfoAbout != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "URLInfoAbout" "$PrevUrlInfoAbout"
-    ${Else}
-      DeleteRegValue HKLM "${UNINST_KEY}" "URLInfoAbout"
-    ${EndIf}
-    ${If} $PrevHelpLink != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "HelpLink" "$PrevHelpLink"
-    ${Else}
-      DeleteRegValue HKLM "${UNINST_KEY}" "HelpLink"
-    ${EndIf}
-    WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
-    WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
-    ${If} $PrevInstallDate != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate"
-    ${Else}
-      DeleteRegValue HKLM "${UNINST_KEY}" "InstallDate" ; П23BP234 QC15:14 пустой снимок — дата неудавшейся установки не остаётся
-    ${EndIf}
-    ${If} $PrevEstimatedSize != 0
-      WriteRegDWORD HKLM "${UNINST_KEY}" "EstimatedSize" $PrevEstimatedSize
-    ${EndIf}
+    ; проверенной папки прежней копии внутри макроса.
+    !insertmacro RestorePrevRegistrationFields234 $PrevInstallLocation
     !insertmacro RestorePrevCmd wy02_apppath "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "" $PrevAppPath ; DH0744D16-WY02 RestorePrevCmd пишет снимок только поверх своего по CheckRewriteOurs/пустого
     !insertmacro RestorePrevCmd wy02_apppathdir "Software\Microsoft\Windows\CurrentVersion\App Paths\${APPNAME}.exe" "Path" $PrevAppPathDir
     !insertmacro RestorePrevCmd wy02_replay "Software\Classes\BlitzStats.Replay\shell\open\command" "" $PrevReplayCmd
@@ -3830,18 +3870,11 @@ Function RollbackSwap
     StrCpy $RollbackOutcome "backup-restored"
     Delete "$INSTDIR\.blitz-stats-backup"
     RMDir /r "$StagingDir"
-    ${If} $PrevDisplayVersion != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "$PrevDisplayVersion"
-      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME} $PrevDisplayVersion"
-    ${Else}
-      DeleteRegValue HKLM "${UNINST_KEY}" "DisplayVersion" ; П23RB234
-      WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APPNAME}"
-    ${EndIf}
-    ${If} $PrevInstallDate != ""
-      WriteRegStr HKLM "${UNINST_KEY}" "InstallDate" "$PrevInstallDate" ; П23BP234 QC15:14 откат поверх той же папки возвращает прежнюю дату
-    ${Else}
-      DeleteRegValue HKLM "${UNINST_KEY}" "InstallDate"
-    ${EndIf}
+    ; ПBA234 (QC 10:14): откат поверх той же папки возвращает все
+    ; поля регистрации тем же макросом, что откат переезда, — не
+    ; только версию и дату (П23BP234), но и ссылки с размером,
+    ; уже перезаписанные секцией.
+    !insertmacro RestorePrevRegistrationFields234 $INSTDIR
     ; П25CD-OR06 (остаток KM12/NE07): откат с backup восстанавливает
     ; ярлык рабочего стола прежней версии по PrevDesktopShortcut —
     ; снятая в упавшей установке галочка ярлык прежней не хоронит.
@@ -4309,6 +4342,300 @@ Function MoveBackExtras
   Call CheckBackupSubtreeExtras
 FunctionEnd
 
+; ПBA234 (QC 10:14 CET 24 Dec 2026): единая валидация снимка
+; регистрации. Раньше дата проверялась только длиной 8 (мусор при
+; откате писался в реестр как есть), версия из файла-маркера не
+; имела ни капа 32, ни проверки формата в отличие от версии из
+; реестра, а ссылки читались только из HKLM вида по умолчанию.
+; Теперь каждое поле снимка из любого источника проходит одну
+; функцию: $PrevSnapValue на входе, невалидное очищается на выходе,
+; откат пустое поле удаляет, а не пишет мусор.
+Function PrevSnapCharIsDigit234
+  StrCpy $PrevSnapOk 0
+  ${If} $PrevSnapChar == "0"
+  ${OrIf} $PrevSnapChar == "1"
+  ${OrIf} $PrevSnapChar == "2"
+  ${OrIf} $PrevSnapChar == "3"
+  ${OrIf} $PrevSnapChar == "4"
+  ${OrIf} $PrevSnapChar == "5"
+  ${OrIf} $PrevSnapChar == "6"
+  ${OrIf} $PrevSnapChar == "7"
+  ${OrIf} $PrevSnapChar == "8"
+  ${OrIf} $PrevSnapChar == "9"
+    StrCpy $PrevSnapOk 1
+  ${EndIf}
+FunctionEnd
+
+; Версия снимка: кап 32 и формат ядро из 2-4 числовых компонентов
+; через точку, необязательный prerelease -alpha/-beta/-rc.N буквами
+; только после дефиса; первый и последний символы — цифры, точек
+; подряд и точки после дефиса нет, пробелов/кавычек/путей нет.
+; Одна проверка для реестра любого куста/вида и файла-маркера.
+Function ValidatePrevVersion234
+  StrLen $PrevSnapLen $PrevSnapValue
+  ${If} $PrevSnapLen == 0
+  ${OrIf} $PrevSnapLen > 32
+    StrCpy $PrevSnapValue ""
+    Return
+  ${EndIf}
+  StrCpy $PrevSnapDots 0
+  StrCpy $PrevSnapHyphens 0
+  StrCpy $PrevSnapLetters 0
+  StrCpy $PrevSnapPrev ""
+  StrCpy $PrevSnapIdx 0
+  validate_version234_loop:
+    ${If} $PrevSnapIdx >= $PrevSnapLen
+      Goto validate_version234_done
+    ${EndIf}
+    StrCpy $PrevSnapChar $PrevSnapValue 1 $PrevSnapIdx
+    Call PrevSnapCharIsDigit234
+    ${If} $PrevSnapOk == 1
+      Goto validate_version234_next
+    ${EndIf}
+    ${If} $PrevSnapChar == "."
+      ${If} $PrevSnapPrev == ""
+      ${OrIf} $PrevSnapPrev == "."
+      ${OrIf} $PrevSnapPrev == "-"
+        Goto validate_version234_invalid
+      ${EndIf}
+      IntOp $PrevSnapDots $PrevSnapDots + 1
+      ${If} $PrevSnapHyphens == 0
+      ${AndIf} $PrevSnapDots > 3
+        Goto validate_version234_invalid
+      ${EndIf}
+      ${If} $PrevSnapHyphens == 1
+      ${AndIf} $PrevSnapDots > 4
+        Goto validate_version234_invalid
+      ${EndIf}
+      Goto validate_version234_next
+    ${EndIf}
+    ${If} $PrevSnapChar == "-"
+      IntOp $PrevSnapHyphens $PrevSnapHyphens + 1
+      ${If} $PrevSnapHyphens > 1
+        Goto validate_version234_invalid
+      ${EndIf}
+      StrCpy $PrevSnapTmp $PrevSnapPrev
+      StrCpy $PrevSnapChar $PrevSnapPrev
+      Call PrevSnapCharIsDigit234
+      ${If} $PrevSnapOk != 1
+        Goto validate_version234_invalid
+      ${EndIf}
+      StrCpy $PrevSnapChar "-"
+      Goto validate_version234_next
+    ${EndIf}
+    ; Буквы — только строчные и только в prerelease после дефиса.
+    ${If} $PrevSnapHyphens != 1
+      Goto validate_version234_invalid
+    ${EndIf}
+    StrCpy $PrevSnapOk 0
+    ${If} $PrevSnapChar == "a"
+    ${OrIf} $PrevSnapChar == "b"
+    ${OrIf} $PrevSnapChar == "c"
+    ${OrIf} $PrevSnapChar == "d"
+    ${OrIf} $PrevSnapChar == "e"
+    ${OrIf} $PrevSnapChar == "f"
+    ${OrIf} $PrevSnapChar == "g"
+    ${OrIf} $PrevSnapChar == "h"
+    ${OrIf} $PrevSnapChar == "i"
+    ${OrIf} $PrevSnapChar == "j"
+    ${OrIf} $PrevSnapChar == "k"
+    ${OrIf} $PrevSnapChar == "l"
+    ${OrIf} $PrevSnapChar == "m"
+    ${OrIf} $PrevSnapChar == "n"
+    ${OrIf} $PrevSnapChar == "o"
+    ${OrIf} $PrevSnapChar == "p"
+    ${OrIf} $PrevSnapChar == "q"
+    ${OrIf} $PrevSnapChar == "r"
+    ${OrIf} $PrevSnapChar == "s"
+    ${OrIf} $PrevSnapChar == "t"
+    ${OrIf} $PrevSnapChar == "u"
+    ${OrIf} $PrevSnapChar == "v"
+    ${OrIf} $PrevSnapChar == "w"
+    ${OrIf} $PrevSnapChar == "x"
+    ${OrIf} $PrevSnapChar == "y"
+    ${OrIf} $PrevSnapChar == "z"
+      StrCpy $PrevSnapOk 1
+    ${EndIf}
+    ${If} $PrevSnapOk != 1
+      Goto validate_version234_invalid
+    ${EndIf}
+    IntOp $PrevSnapLetters $PrevSnapLetters + 1
+    validate_version234_next:
+    StrCpy $PrevSnapPrev $PrevSnapChar
+    IntOp $PrevSnapIdx $PrevSnapIdx + 1
+    Goto validate_version234_loop
+  validate_version234_done:
+  ; Ядро минимум x.y, последний символ — цифра, prerelease без
+  ; букв (вида 2.3.4-1) форматом не считается.
+  ${If} $PrevSnapDots < 1
+    Goto validate_version234_invalid
+  ${EndIf}
+  ${If} $PrevSnapHyphens == 1
+  ${AndIf} $PrevSnapLetters == 0
+    Goto validate_version234_invalid
+  ${EndIf}
+  StrCpy $PrevSnapChar $PrevSnapPrev
+  Call PrevSnapCharIsDigit234
+  ${If} $PrevSnapOk != 1
+    Goto validate_version234_invalid
+  ${EndIf}
+  Return
+  validate_version234_invalid:
+  StrCpy $PrevSnapValue ""
+FunctionEnd
+
+; Дата установки снимка ГГГГММДД: ровно 8 цифр, существующий
+; календарный день (месяц 01-12, день по месяцу и високосному
+; году), год не раньше 2000 и дата не в будущем против локальной
+; даты установщика. Мусорная дата очищается и при откате удаляется,
+; а не переписывается в реестр как есть.
+Function ValidatePrevInstallDate234
+  StrLen $PrevSnapLen $PrevSnapValue
+  ${If} $PrevSnapLen != 8
+    StrCpy $PrevSnapValue ""
+    Return
+  ${EndIf}
+  StrCpy $PrevSnapIdx 0
+  validate_date234_loop:
+    ${If} $PrevSnapIdx >= 8
+      Goto validate_date234_digits_done
+    ${EndIf}
+    StrCpy $PrevSnapChar $PrevSnapValue 1 $PrevSnapIdx
+    Call PrevSnapCharIsDigit234
+    ${If} $PrevSnapOk != 1
+      Goto validate_date234_invalid
+    ${EndIf}
+    IntOp $PrevSnapIdx $PrevSnapIdx + 1
+    Goto validate_date234_loop
+  validate_date234_digits_done:
+  StrCpy $PrevSnapYear $PrevSnapValue 4
+  StrCpy $PrevSnapMonth $PrevSnapValue 2 4
+  StrCpy $PrevSnapDay $PrevSnapValue 2 6
+  ; Ведущий ноль месяца/дня срезается до числовых сравнений:
+  ; NSIS читает числа с ведущим нулём не как десятичные.
+  StrCpy $PrevSnapChar $PrevSnapMonth 1
+  ${If} $PrevSnapChar == "0"
+    StrCpy $PrevSnapMonth $PrevSnapMonth "" 1
+  ${EndIf}
+  StrCpy $PrevSnapChar $PrevSnapDay 1
+  ${If} $PrevSnapChar == "0"
+    StrCpy $PrevSnapDay $PrevSnapDay "" 1
+  ${EndIf}
+  ${If} $PrevSnapYear < 2000
+  ${OrIf} $PrevSnapMonth < 1
+  ${OrIf} $PrevSnapMonth > 12
+  ${OrIf} $PrevSnapDay < 1
+    Goto validate_date234_invalid
+  ${EndIf}
+  StrCpy $PrevSnapDaysInMonth 31
+  ${If} $PrevSnapMonth == 4
+  ${OrIf} $PrevSnapMonth == 6
+  ${OrIf} $PrevSnapMonth == 9
+  ${OrIf} $PrevSnapMonth == 11
+    StrCpy $PrevSnapDaysInMonth 30
+  ${EndIf}
+  ${If} $PrevSnapMonth == 2
+    StrCpy $PrevSnapDaysInMonth 28
+    StrCpy $PrevSnapLeap 0
+    IntOp $PrevSnapTmp $PrevSnapYear % 4
+    ${If} $PrevSnapTmp == 0
+      StrCpy $PrevSnapLeap 1
+      IntOp $PrevSnapTmp $PrevSnapYear % 100
+      ${If} $PrevSnapTmp == 0
+        StrCpy $PrevSnapLeap 0
+        IntOp $PrevSnapTmp $PrevSnapYear % 400
+        ${If} $PrevSnapTmp == 0
+          StrCpy $PrevSnapLeap 1
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    ${If} $PrevSnapLeap == 1
+      StrCpy $PrevSnapDaysInMonth 29
+    ${EndIf}
+  ${EndIf}
+  ${If} $PrevSnapDay > $PrevSnapDaysInMonth
+    Goto validate_date234_invalid
+  ${EndIf}
+  ; Будущая дата — мусор прежней регистрации, а не дата установки.
+  ${GetTime} "" "L" $PrevSnapTodayDay $PrevSnapTodayMonth $PrevSnapTodayYear $PrevSnapTmp $PrevSnapTmp $PrevSnapTmp $PrevSnapTmp
+  ${If} $PrevSnapTodayYear != ""
+    StrCpy $PrevSnapChar $PrevSnapTodayMonth 1
+    ${If} $PrevSnapChar == "0"
+      StrCpy $PrevSnapTodayMonth $PrevSnapTodayMonth "" 1
+    ${EndIf}
+    StrCpy $PrevSnapChar $PrevSnapTodayDay 1
+    ${If} $PrevSnapChar == "0"
+      StrCpy $PrevSnapTodayDay $PrevSnapTodayDay "" 1
+    ${EndIf}
+    ${If} $PrevSnapYear > $PrevSnapTodayYear
+      Goto validate_date234_invalid
+    ${EndIf}
+    ${If} $PrevSnapYear == $PrevSnapTodayYear
+    ${AndIf} $PrevSnapMonth > $PrevSnapTodayMonth
+      Goto validate_date234_invalid
+    ${EndIf}
+    ${If} $PrevSnapYear == $PrevSnapTodayYear
+    ${AndIf} $PrevSnapMonth == $PrevSnapTodayMonth
+    ${AndIf} $PrevSnapDay > $PrevSnapTodayDay
+      Goto validate_date234_invalid
+    ${EndIf}
+  ${EndIf}
+  Return
+  validate_date234_invalid:
+  StrCpy $PrevSnapValue ""
+FunctionEnd
+
+; Ссылка снимка (URLInfoAbout/HelpLink): только http:// или
+; https://, кап 512, точка в адресе, без пробелов, кавычек и
+; угловых скобок — чужая схема из HKCU в HKLM при откате не едет.
+Function ValidatePrevUrl234
+  StrLen $PrevSnapLen $PrevSnapValue
+  ${If} $PrevSnapLen == 0
+    Return
+  ${EndIf}
+  ${If} $PrevSnapLen > 512
+    Goto validate_url234_invalid
+  ${EndIf}
+  StrCpy $PrevSnapTmp $PrevSnapValue 8
+  ${If} $PrevSnapTmp == "https://"
+    StrCpy $PrevSnapIdx 8
+  ${Else}
+    StrCpy $PrevSnapTmp $PrevSnapValue 7
+    ${If} $PrevSnapTmp == "http://"
+      StrCpy $PrevSnapIdx 7
+    ${Else}
+      Goto validate_url234_invalid
+    ${EndIf}
+  ${EndIf}
+  StrCpy $PrevSnapDots 0
+  validate_url234_loop:
+    ${If} $PrevSnapIdx >= $PrevSnapLen
+      Goto validate_url234_done
+    ${EndIf}
+    StrCpy $PrevSnapChar $PrevSnapValue 1 $PrevSnapIdx
+    ${If} $PrevSnapChar == " "
+    ${OrIf} $PrevSnapChar == "$\""
+    ${OrIf} $PrevSnapChar == "<"
+    ${OrIf} $PrevSnapChar == ">"
+    ${OrIf} $PrevSnapChar == "$\t"
+    ${OrIf} $PrevSnapChar == "$\r"
+    ${OrIf} $PrevSnapChar == "$\n"
+      Goto validate_url234_invalid
+    ${EndIf}
+    ${If} $PrevSnapChar == "."
+      IntOp $PrevSnapDots $PrevSnapDots + 1
+    ${EndIf}
+    IntOp $PrevSnapIdx $PrevSnapIdx + 1
+    Goto validate_url234_loop
+  validate_url234_done:
+  ${If} $PrevSnapDots == 0
+    Goto validate_url234_invalid
+  ${EndIf}
+  Return
+  validate_url234_invalid:
+  StrCpy $PrevSnapValue ""
+FunctionEnd
+
 ; П28JM-ZW06: снимок прежней регистрации из того же куста/вида, где
 ; нашлась прежняя копия (HKLM/HKCU x вид по умолчанию/64), а не только
 ; HKLM вида по умолчанию; поля берутся из одного куста целиком.
@@ -4342,16 +4669,26 @@ FunctionEnd
         ${If} $PrevDisplayIcon != "$PrevInstallLocation\icon.ico"
           StrCpy $PrevDisplayIcon ""
         ${EndIf}
+        ; ПBA234: дата — цифры и календарная валидность, версия —
+        ; кап 32 и формат, ссылки — из того же куста/вида, где
+        ; нашлась прежняя копия (HKCU и 64-битный вид поименно), а
+        ; не только из HKLM вида по умолчанию.
         ReadRegStr $PrevInstallDate ${ROOT} "${UNINST_KEY}" "InstallDate"
-        StrLen $1 $PrevInstallDate
-        ${If} $1 != 8
-          StrCpy $PrevInstallDate ""
-        ${EndIf}
+        StrCpy $PrevSnapValue $PrevInstallDate
+        Call ValidatePrevInstallDate234
+        StrCpy $PrevInstallDate $PrevSnapValue
         ReadRegStr $PrevRegDisplayVersion ${ROOT} "${UNINST_KEY}" "DisplayVersion"
-        StrLen $1 $PrevRegDisplayVersion
-        ${If} $1 > 32
-          StrCpy $PrevRegDisplayVersion ""
-        ${EndIf}
+        StrCpy $PrevSnapValue $PrevRegDisplayVersion
+        Call ValidatePrevVersion234
+        StrCpy $PrevRegDisplayVersion $PrevSnapValue
+        ReadRegStr $PrevUrlInfoAbout ${ROOT} "${UNINST_KEY}" "URLInfoAbout"
+        StrCpy $PrevSnapValue $PrevUrlInfoAbout
+        Call ValidatePrevUrl234
+        StrCpy $PrevUrlInfoAbout $PrevSnapValue
+        ReadRegStr $PrevHelpLink ${ROOT} "${UNINST_KEY}" "HelpLink"
+        StrCpy $PrevSnapValue $PrevHelpLink
+        Call ValidatePrevUrl234
+        StrCpy $PrevHelpLink $PrevSnapValue
         ClearErrors
         ReadRegDWORD $PrevEstimatedSize ${ROOT} "${UNINST_KEY}" "EstimatedSize"
         IfErrors 0 +2
@@ -4458,11 +4795,20 @@ Section "Install"
     ${EndIf}
     SetRegView 32
   ${EndIf}
-  ; HY05: snapshot Run/протокола до перезаписи в секции.
-  ReadRegStr $PrevUrlInfoAbout HKLM "${UNINST_KEY}" "URLInfoAbout"
-  ReadRegStr $PrevHelpLink HKLM "${UNINST_KEY}" "HelpLink"
+  ; ПBA234: версия цепочки кустов проходит ту же валидацию (кап 32
+  ; и формат), что версия снимка и маркера; мусорная версия реестр
+  ; не дополняет, а уступает место маркеру ниже.
+  StrCpy $PrevSnapValue $PrevDisplayVersion
+  Call ValidatePrevVersion234
+  StrCpy $PrevDisplayVersion $PrevSnapValue
+  ; HY05: snapshot Run/протокола до перезаписи в секции. Ссылки
+  ; ПBA234 читаются снимком из куста найденной прежней копии ниже,
+  ; а не только из HKLM вида по умолчанию, как раньше.
   ; П23RB234: пустой снимок версии из реестра дополняется маркером
   ; прежней папки — откат не заявит новую версию поверх прежних файлов.
+  ; ПBA234: версия маркера — с тем же капом 32 и проверкой формата,
+  ; что версия из реестра, дословно в версию и имя программы при
+  ; откате не пишется; хвостовые CR/LF старого маркера срезаются.
   ${If} $PrevDisplayVersion == ""
   ${AndIf} ${FileExists} "$INSTDIR\.blitz-stats-install"
     ClearErrors
@@ -4473,6 +4819,20 @@ Section "Install"
       StrCpy $5 $4 12
       ${If} $5 == "Blitz Stats "
         StrCpy $PrevDisplayVersion $4 "" 12
+        ba234_marker_trim:
+          StrLen $6 $PrevDisplayVersion
+          ${If} $6 > 0
+            IntOp $6 $6 - 1
+            StrCpy $7 $PrevDisplayVersion 1 $6
+            ${If} $7 == "$\r"
+            ${OrIf} $7 == "$\n"
+              StrCpy $PrevDisplayVersion $PrevDisplayVersion $6
+              Goto ba234_marker_trim
+            ${EndIf}
+          ${EndIf}
+        StrCpy $PrevSnapValue $PrevDisplayVersion
+        Call ValidatePrevVersion234
+        StrCpy $PrevDisplayVersion $PrevSnapValue
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -4494,6 +4854,15 @@ Section "Install"
   StrCpy $PrevInstallLocation ""
   StrCpy $PrevInstallLocationSource ""
   StrCpy $PrevRegDisplayVersion ""
+  ; ПBA234: все поля снимка сбрасываются поименно до поиска прежней
+  ; копии — снимок не наследует значения прошлого чтения.
+  StrCpy $PrevInstallDate ""
+  StrCpy $PrevEstimatedSize 0
+  StrCpy $PrevUrlInfoAbout ""
+  StrCpy $PrevHelpLink ""
+  StrCpy $PrevDisplayIcon ""
+  StrCpy $PrevUninstallString ""
+  StrCpy $PrevAppPath ""
   !insertmacro SnapshotPrevInstallLocation HKLM hklm32
   !insertmacro SnapshotPrevInstallLocation HKCU hkcu32
   ${If} ${RunningX64}
@@ -4501,6 +4870,34 @@ Section "Install"
     !insertmacro SnapshotPrevInstallLocation HKLM hklm64
     !insertmacro SnapshotPrevInstallLocation HKCU hkcu64
     SetRegView 32
+  ${EndIf}
+  ; ПBA234: прежняя копия не нашлась ни в одном кусте (например,
+  ; регистрация HKLM без живого InstallLocation поверх той же
+  ; папки) — дата, размер и ссылки запасным снимком берутся из
+  ; HKLM вида по умолчанию, который секция перезапишет, с той же
+  ; валидацией; при найденной копии запасной снимок не примешивается
+  ; к её кусту.
+  ${If} $PrevInstallLocation == ""
+    ReadRegStr $PrevInstallDate HKLM "${UNINST_KEY}" "InstallDate"
+    StrCpy $PrevSnapValue $PrevInstallDate
+    Call ValidatePrevInstallDate234
+    StrCpy $PrevInstallDate $PrevSnapValue
+    ClearErrors
+    ReadRegDWORD $PrevEstimatedSize HKLM "${UNINST_KEY}" "EstimatedSize"
+    IfErrors 0 +2
+      StrCpy $PrevEstimatedSize 0
+    ${If} $PrevEstimatedSize < 0
+    ${OrIf} $PrevEstimatedSize > 10000000
+      StrCpy $PrevEstimatedSize 0
+    ${EndIf}
+    ReadRegStr $PrevUrlInfoAbout HKLM "${UNINST_KEY}" "URLInfoAbout"
+    StrCpy $PrevSnapValue $PrevUrlInfoAbout
+    Call ValidatePrevUrl234
+    StrCpy $PrevUrlInfoAbout $PrevSnapValue
+    ReadRegStr $PrevHelpLink HKLM "${UNINST_KEY}" "HelpLink"
+    StrCpy $PrevSnapValue $PrevHelpLink
+    Call ValidatePrevUrl234
+    StrCpy $PrevHelpLink $PrevSnapValue
   ${EndIf}
   StrCpy $PrevAssocSnapshot 1
   ReadRegStr $PrevReplayCmd HKLM "Software\Classes\BlitzStats.Replay\shell\open\command" ""

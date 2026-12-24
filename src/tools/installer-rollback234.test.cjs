@@ -11,8 +11,13 @@ const test = require('node:test');
 
 function check(text) {
   assert.ok(text.includes('П23RB234'), 'нет ремонта пустого снимка');
+  // ПBA234: поля обоих откатов — одним макросом
+  // RestorePrevRegistrationFields234, вставленным в откат переезда
+  // и в откат поверх той же папки; удаление пустого снимка одно в
+  // макросе, вставок две.
   assert.ok(
-    (text.match(/DeleteRegValue HKLM "\$\{UNINST_KEY\}" "DisplayVersion"/g) || []).length >= 2,
+    (text.match(/DeleteRegValue HKLM "\$\{UNINST_KEY\}" "DisplayVersion"/g) || []).length >= 1 &&
+      (text.match(/!insertmacro RestorePrevRegistrationFields234/g) || []).length >= 2,
     'пустой снимок не удаляет версию в обоих откатах',
   );
   for (const field of ['URLInfoAbout', 'HelpLink']) {
