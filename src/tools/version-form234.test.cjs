@@ -11,8 +11,7 @@ test('П23VF234: диагностика и OTA-сравнение — один �
   const diag = fs.readFileSync(path.join(__dirname, '..', 'diag-sections-core230.js'), 'utf8');
   const m = diag.match(/const versionRe =\s*(\/\^.+?\/);/s);
   assert.ok(m, 'versionRe диагностики найден');
-  // eslint-disable-next-line no-eval
-  const versionRe = eval(m[1]);
+  const versionRe = new RegExp(m[1].slice(1, -1));
   const forms = [
     '2.3.4',
     '2.3.4-beta.1',
