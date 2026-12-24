@@ -62,12 +62,34 @@
         "noAssignInExpressions": "warn",
         "noConsole": "off",
         "noRedundantUseStrict": "off"
+      },
+      "nursery": {
+        "noImpliedEval": "error",
+        "noJsRestrictedProperties": {
+          "level": "error",
+          "options": {
+            "entries": [
+              {
+                "object": "document",
+                "property": "write",
+                "message": "document.write запрещён пакетом BC: используйте DOM API"
+              },
+              {
+                "object": "document",
+                "property": "writeln",
+                "message": "document.writeln запрещён пакетом BC: используйте DOM API"
+              }
+            ]
+          }
+        }
       }
     }
   },
   "overrides": [
     {
-      "includes": ["src/main.js"],
+      "includes": [
+        "src/main.js"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
@@ -81,6 +103,19 @@
       },
       "formatter": {
         "enabled": false
+      }
+    },
+    {
+      "includes": [
+        "src/tools/**",
+        "tools/**"
+      ],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noImpliedEval": "off"
+          }
+        }
       }
     }
   ],
